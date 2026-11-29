@@ -851,6 +851,51 @@ void main() {
       });
     });
 
+    // The line an empty step says is the caller's code, and it runs while
+    // the step is still on the stack: a removal or a move made from there
+    // has to bring the pump back as one made anywhere else does.
+    for (final move in [false, true]) {
+      final what = move ? 'moved to the tail' : 'removed';
+      test('a waiting group of a key $what from the line of an empty step '
+          'lets the next job start', () {
+        fakeAsync((async) {
+          final (controller, pool) = _onePool(2);
+          final log = controller.log;
+          String at() => '${async.elapsed.inMilliseconds}';
+          final likes = pool.collect<int, bool, void>(
+            key: 'a',
+            policy: move ? AccumulationPolicy.replace : AccumulationPolicy.join,
+            timing: AccumulationTiming.debounce(
+              const Duration(milliseconds: 300),
+            ),
+            (ctx, events) async => log.add('start group ${at()}'),
+          );
+          final group = likes.add(true);
+          pool.enqueue<int, void>(
+            key: 'a',
+            (ctx) async => log.add('start a ${at()}'),
+          );
+          final lines = <String>[];
+          Solo.debug = (line) {
+            lines.add(line);
+            if (lines.length > 1 || !line.endsWith('no ready jobs')) return;
+            if (move) {
+              likes.add(false);
+            } else {
+              pool.queue.remove(group);
+            }
+          };
+          async.flushMicrotasks();
+          Solo.debug = null;
+          expect(lines.first, 'p: queue has no ready jobs');
+          expect(log, ['start a 0']);
+
+          async.elapse(const Duration(seconds: 1));
+          expect(log, ['start a 0', if (move) 'start group 300']);
+        });
+      });
+    }
+
     test('a held key costs nothing to the jobs of other keys', () {
       fakeAsync((async) {
         const count = 40000;

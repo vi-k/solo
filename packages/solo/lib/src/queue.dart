@@ -397,7 +397,8 @@ final class _SoloPoolQueue<S extends Object> extends _SoloQueue<S> {
 
   /// Whether the pump is in the step of this pool: a candidate that comes
   /// in there is taken by the same step, and one that comes in elsewhere
-  /// has to bring the pump back.
+  /// has to bring the pump back. A step that will take nothing more lowers
+  /// it before its last line, which runs the caller's code.
   var _stepping = false;
 
   _SoloPoolQueue(super._core);

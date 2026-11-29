@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Fixed
+
+- A waiting job of a pool that a `Solo.debug` callback makes ready on the line
+  `queue has no ready jobs` starts. Removing or moving a waiting group of a key
+  from there used to leave the next job of the key queued until the group's
+  timer fired, or for good when the group was removed.
+
 ### Documentation
 
 - The README asks for `solo_lints: ^0.4.0`, whose rules see the pools of

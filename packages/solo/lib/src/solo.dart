@@ -1530,7 +1530,7 @@ abstract class SoloController<S extends Object> {
   }
 
   /// The work of [_stepPool], done while the queue knows that the pump is
-  /// in the step of the pool.
+  /// in the step of the pool, up to the line of a step that took nothing.
   _StepEnd _fillPool(_SoloPoolCore<S> core) {
     if (isClosed && !_draining) {
       return _stepEnd;
@@ -1552,6 +1552,10 @@ abstract class SoloController<S extends Object> {
         // waiting for its window is said once. The candidates left are
         // all such groups when the step took none of them.
         final waiting = queue._ready.isNotEmpty;
+        // The line runs the caller's code in `Solo.debug`, and this step
+        // takes nothing after it: a job it makes ready has to bring the
+        // pump back.
+        queue._stepping = false;
         if (dropped || (waiting && !core.saidWaiting)) {
           _debug(() => core.said('queue has no ready jobs'));
         }
