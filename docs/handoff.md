@@ -20,28 +20,27 @@
 `2026-11-27-solo-lints-0-4-0-release-report.md`; все три выпуска пула вышли.
 README, переводы и примеры `solo` и `flutter_solo` подняты
 до `solo_lints: ^0.4.0` 2026-11-28, со строкой «Unreleased» в их списках
-изменений; до pub.dev это дойдёт с их следующими выпусками. `flutter_solo`
-выпуска не требует: после выхода `solo` 2.1.0 его три оверрайда сняты, и пакет,
-пример и `camera_example` зелёные против опубликованного `solo`. `gate`
-и `site` CI на релизных коммитах `a23aef7a`, `376416df` и `281d2c9a` зелёные;
-до связки `gate` прогнан на `3d2830db` с полом приложения `camera_example`
-на Flutter 3.44.0.
+изменений; у `solo` это вышло в 2.1.1, у `flutter_solo` дойдёт с его следующим
+выпуском. `flutter_solo` выпуска не требует: после выхода `solo` 2.1.0 его три
+оверрайда сняты, и пакет, пример и `camera_example` зелёные против
+опубликованного `solo`. `gate` и `site` CI на релизных коммитах `a23aef7a`,
+`376416df` и `281d2c9a` зелёные; до связки `gate` прогнан на `3d2830db` с полом
+приложения `camera_example` на Flutter 3.44.0.
 
 Выпуск `solo` 2.1.1 — правка насоса пула по находке модели TLA+ — опубликован
 по слову владельца 2026-11-29 «опубликуй solo 2.1.1»: релизный коммит «Release
 solo 2.1.1», тег `solo-v2.1.1`, запись
-`2026-11-29-solo-2-1-1-release-report.md`. Следом снять оверрайды на `solo`
-у `async_job_lints`, `solo_lints`, `flutter_solo`, его примера
-и `camera_example` и прогнать их против опубликованного `solo`.
+`2026-11-29-solo-2-1-1-release-report.md`. Следом коммит «chore: drop the
+overrides on solo after 2.1.1» снял оверрайды на `solo` у `async_job_lints`,
+`solo_lints`, `flutter_solo`, его примера и `camera_example`; все пять зелёные
+против `solo` 2.1.1 с pub.dev.
 
-На pub.dev на 2026-11-28: `async_job` 1.0.6, `solo` 2.1.0, `flutter_solo`
-2.0.1, `async_job_lints` 0.2.4, `solo_lints` 0.4.0. Пакеты идут против
-опубликованных `async_job` 1.0.6 и `async_job_lints` 0.2.4, а против `solo` —
-через оверрайды на дерево, которые вернул коммит «chore: bring back the
-overrides on solo for the pool fix» до выпуска 2.1.1. На `solo` их сняли
-коммитом «chore: drop the overrides on solo», последний, у `solo_lints`, —
-коммитом «chore: drop the override on async_job_lints». Линии —
-`2026-11-11-solo-lanes-report.md`, выпуски —
+На pub.dev на 2026-11-29: `async_job` 1.0.6, `solo` 2.1.1, `flutter_solo`
+2.0.1, `async_job_lints` 0.2.4, `solo_lints` 0.4.0. Оверрайдов в дереве нет:
+пакеты идут против опубликованных `async_job` 1.0.6, `solo` 2.1.1
+и `async_job_lints` 0.2.4. Последними их сняли коммиты «chore: drop the
+override on async_job_lints» у `solo_lints` и «chore: drop the overrides on
+solo after 2.1.1». Линии — `2026-11-11-solo-lanes-report.md`, выпуски —
 `2026-11-18-solo-2-0-0-release-report.md`,
 `2026-11-18-flutter-solo-2-0-0-release-report.md`,
 `2026-11-18-async-job-1-0-4-release-report.md`,
@@ -167,14 +166,13 @@ overrides on solo for the pool fix» до выпуска 2.1.1. На `solo` их
 
 Не трогать: процессы `codex` на машине — не этой сессии.
 
-Дерево: `main` отправлен 2026-11-29 до `229ba558`: правка пула по находке
-модели и оверрайды на `solo` до выпуска 2.1.1; `gate` и `site` CI по нему
-зелёные, `gate` с полом приложения `camera_example` на Flutter 3.44.0. Релизный
-коммит «Release solo 2.1.1» уходит в origin вместе с подготовкой и записью
-выпуска. Локальный гейт всеми пятью заданиями на `dadc25ee`: `async_job` +1936,
-`solo` +2590, пример `solo` +112, `async_job_lints` +234, `solo_lints` +174,
-`flutter_solo` +344, его пример +6, `camera_example` +291, пол Flutter 3.38.1 —
-7 корней. Полная живость пула с правкой (`livep` записи
+Дерево: `main` отправлен 2026-11-29 до `605418fc` «Release solo 2.1.1» с тегом
+`solo-v2.1.1`; `site` CI по нему зелёный, `gate` шёл при записи этой строки.
+Не отправлен коммит этой строки, снятие оверрайдов на `solo`: `async_job_lints`
++234, `solo_lints` +174, `flutter_solo` +344, его пример +6, `camera_example`
++291 против `solo` 2.1.1 с pub.dev. Локальный гейт всеми пятью заданиями
+на подготовке `dadc25ee`: `async_job` +1936, `solo` +2590, пример `solo` +112,
+пол Flutter 3.38.1 — 7 корней. Полная живость пула с правкой (`livep` записи
 `2026-11-28-solo-queue-tla-pass-callbacks-report.md`) ждёт свободной машины:
 сторож этой сессии запускает её, когда нет чужого TLC и нагрузка ниже 10; итог
 вписать в запись.

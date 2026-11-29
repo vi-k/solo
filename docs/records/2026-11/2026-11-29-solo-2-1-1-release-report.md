@@ -106,3 +106,18 @@ handoff, подготовку и эту запись и не отстаёт.
 Связка: релизный коммит «Release solo 2.1.1», аннотированный тег `solo-v2.1.1`,
 `git push --follow-tags` и `dart pub publish --force` из чистого дерева
 `packages/solo`.
+
+Связка прошла подряд: релизный коммит `605418fc` «Release solo 2.1.1»,
+аннотированный тег `solo-v2.1.1` на нём, `git push --follow-tags` —
+`origin/main` с `229ba558` на `605418fc` вместе с тегом, —
+и `dart pub publish --force` из чистого дерева `packages/solo`: «Successfully
+uploaded https://pub.dev/packages/solo version 2.1.1». API pub.dev отдаёт
+версию 2.1.1 с датой публикации 2026-11-29. Пуш запустил `gate` и `site` CI
+на `605418fc`.
+
+Следом коммит «chore: drop the overrides on solo after 2.1.1» снял оверрайды
+на `solo` у обоих линтов, `flutter_solo`, его примера и `camera_example`.
+Первый `pub get` линтов разрешился на `solo` 2.1.0 по старому списку версий;
+`dart pub upgrade solo` поставил 2.1.1. Против `solo` 2.1.1 с pub.dev,
+по `pubspec.lock` каждого: `async_job_lints` +234, `solo_lints` +174,
+`flutter_solo` +344, его пример +6, `camera_example` +291, анализ чистый.
