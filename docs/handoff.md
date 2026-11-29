@@ -39,9 +39,9 @@ overrides on solo after 2.1.1» снял оверрайды на `solo` у `asyn
 `solo: ^2.0.0` прежняя — опубликован по слову владельца 2026-11-29 «опубликуй
 flutter_solo 2.0.2»: релизный коммит «Release flutter_solo 2.0.2», тег
 `flutter_solo-v2.0.2`, запись
-`2026-11-29-flutter-solo-2-0-2-release-report.md`. На пуше связки задание
-`floor` CI впервые прогоняет пол `camera_example` на Flutter 3.44.0 против
-`solo` 2.1.1 с pub.dev.
+`2026-11-29-flutter-solo-2-0-2-release-report.md`. `gate` и `site` CI
+на `a37c9ad0` зелёные, с полом `camera_example` на Flutter 3.44.0 против `solo`
+2.1.1 с pub.dev.
 
 На pub.dev на 2026-11-29: `async_job` 1.0.6, `solo` 2.1.1, `flutter_solo`
 2.0.1, `async_job_lints` 0.2.4, `solo_lints` 0.4.0. Оверрайдов в дереве нет:
@@ -174,15 +174,16 @@ solo after 2.1.1». Линии — `2026-11-11-solo-lanes-report.md`, выпус
 
 Не трогать: процессы `codex` на машине — не этой сессии.
 
-Дерево: `main` отправлен 2026-11-29 до релизного коммита «Release flutter_solo
-2.0.2» с тегом `flutter_solo-v2.0.2`, вместе со снятием оверрайдов `984ba06e`
-и подготовкой `ef511672`. Локальный гейт всеми пятью заданиями на `ef511672`,
-без оверрайдов: `async_job` +1936, `solo` +2590, пример `solo` +112,
-`async_job_lints` +234, `solo_lints` +174, `flutter_solo` +344, его пример +6,
-`camera_example` +291, пол Flutter 3.38.1 — 7 корней. Полная живость пула
-с правкой (`livep` записи `2026-11-28-solo-queue-tla-pass-callbacks-report.md`)
-ждёт свободной машины: сторож этой сессии запускает её, когда нет чужого TLC
-и нагрузка ниже 10; итог вписать в запись.
+Дерево: `main` отправлен 2026-11-29 до `a37c9ad0` «Release flutter_solo 2.0.2»
+с тегом `flutter_solo-v2.0.2`; `gate` и `site` CI по нему зелёные. Не отправлен
+коммит этой строки, итог связки в записи. Локальный гейт всеми пятью заданиями
+на `ef511672`, без оверрайдов: `async_job` +1936, `solo` +2590, пример `solo`
++112, `async_job_lints` +234, `solo_lints` +174, `flutter_solo` +344, его
+пример +6, `camera_example` +291, пол Flutter 3.38.1 — 7 корней. Полная живость
+пула с правкой (`livep` записи
+`2026-11-28-solo-queue-tla-pass-callbacks-report.md`) ждёт свободной машины:
+сторож этой сессии запускает её, когда нет чужого TLC и нагрузка ниже 10; итог
+вписать в запись.
 
 ## Что стоит помнить
 

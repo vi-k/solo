@@ -98,3 +98,12 @@ flutter_solo 2.0.2», следующим сообщением после док�
 Связка: релизный коммит «Release flutter_solo 2.0.2», аннотированный тег
 `flutter_solo-v2.0.2`, `git push --follow-tags` и `flutter pub publish --force`
 из чистого дерева `packages/flutter_solo`.
+
+Связка прошла подряд: релизный коммит `a37c9ad0` «Release flutter_solo 2.0.2»,
+аннотированный тег `flutter_solo-v2.0.2` на нём, `git push --follow-tags` —
+`origin/main` с `605418fc` на `a37c9ad0` вместе с тегом, —
+и `flutter pub publish --force` из чистого дерева `packages/flutter_solo`:
+«Successfully uploaded https://pub.dev/packages/flutter_solo version 2.0.2».
+API pub.dev отдаёт версию 2.0.2 с датой публикации 2026-11-29. `gate` и `site`
+CI на `a37c9ad0` зелёные; с `gate` пол приложения `camera_example` на Flutter
+3.44.0 прошёл и против `solo` 2.1.1 с pub.dev.
