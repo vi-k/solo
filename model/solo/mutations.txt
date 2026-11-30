@@ -1,0 +1,43 @@
+# The mutations of the solo queue model: each breaks one rule, and TLC must
+# catch it. Fields: name kind base setup accs expected steps tier.
+#   kind   inv (an invariant is violated) or live (a property is violated);
+#          the pair name and kind is the key of the row.
+#   base   a configuration of this directory, without .cfg.
+#   setup  the value of SETUP: pool, lane or both.
+#   accs   all (as in base), none (ACCS = {}), TIMING/POLICY (one ATIMES and
+#          one APOLS) or TIMING/POLICY/cn (and ACNS = {TRUE}).
+#   steps  the states of the trace TLC finds on one worker (inv), - for live.
+#   tier   push (every push) or full (the long runs).
+laneTwo              inv   small  lane  all               LaneSerial              7   push
+poolOverfill         inv   pool   pool  none              PoolBound               10  push
+keyNotHeld           inv   small  pool  all               KeyAlone                7   push
+cancelledFreesKey    inv   small  pool  all               KeyAlone                7   push
+keyStack             inv   small  pool  all               KeyOrder                5   push
+pickLast             inv   small  pool  all               NoOvertake              5   push
+markIgnored          inv   small  pool  all               MarkDecides             8   push
+closeIgnoresRefusal  inv   small  pool  all               RefusalHolds            6   push
+dupQueueOnly         inv   small  pool  all               DroppableAlone          5   push
+keepSparesQueue      inv   small  pool  all               KeepLatest              3   push
+restartNoCancel      inv   small  pool  all               RestartCancels          6   push
+closeKeepsQueue      inv   small  pool  all               NothingQueuedAfterStop  3   push
+drainEndsEarly       inv   small  lane  all               ClosedQuiet             7   push
+drainDropsQueue      inv   small  pool  all               DrainKeeps              3   push
+noPumpOnEnd          inv   small  pool  all               NoIdleStall             9   push
+noPumpOnUnlink       inv   small  pool  all               NoIdleStall             7   push
+noPumpOnDrainDrop    inv   small  pool  all               DrainNotStuck           7   push
+noSealOnTake         inv   small  pool  all               OpenOnlyQueued          4   push
+joinSealed           inv   small  pool  all               SealedTakesNothing      4   push
+adjacentAsJoin       inv   small  pool  all               AdjacentTail            4   push
+throttleIgnored      inv   small  pool  all               ThrottleSpacing         8   push
+dropStopsInterval    inv   pool   pool  throttle/join/cn  ThrottleSpacing         10  full
+debounceIgnored      inv   small  pool  all               DebounceWaits           4   push
+noRestart            inv   small  pool  all               DebounceWaits           4   push
+closeKeepsTimers     inv   small  pool  all               TimersDown              3   push
+noPumpOnDebounce     inv   small  pool  all               NoIdleStall             6   push
+noPumpOnThrottle     inv   small  pool  all               NoIdleStall             6   push
+lineKeepsStepping    inv   small  pool  all               NoIdleStall             7   push
+noPumpOnUnlink       live  livep  pool  debounce/replace  NoStarve                -   full
+noPumpOnDrainDrop    live  livep  pool  debounce/join     CloseEnds               -   full
+noPumpOnDebounce     live  livep  pool  debounce/join     CloseEnds               -   full
+noPumpOnThrottle     live  livep  pool  late/join         CloseEnds               -   full
+lineKeepsStepping    live  livep  pool  debounce/join     NoStarve                -   full

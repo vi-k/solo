@@ -4,21 +4,31 @@
 Run from the repository root:
 
     python3 tool/model_check.py run NAME [--workers N] [--heap MB]
+    python3 tool/model_check.py mutations [--shard K/N] [--tier push|full]
+        [--kind inv|live] [--only NAME ...] [--jobs J] [--heap MB]
 
 NAME is a file in `model/solo/` without `.cfg`: `queue`, `small`, `livefix`.
-The exit code is 0 only when TLC said "No error has been found".
+The exit code of `run` is 0 only when TLC said "No error has been found".
+
+`mutations` runs the rows of `model/solo/mutations.txt`, one TLC thread each,
+J rows at once (by default the number of cores), HEAP megabytes each (by
+default the machine's memory shared by J). The exit code is 0 only when every
+row is caught by its own invariant or property and, for an invariant, by a
+trace of the length in the table.
 
 TLC is the one pinned file, `tla2tools.jar` v1.7.4. `TLA2TOOLS` names a copy
 of it; without that the runner keeps one in `~/.cache/solo-model/`, fetching
 it from `TLA2TOOLS_URL` (by default the GitHub release) when it is missing.
 A file whose SHA-256 differs from the pinned one is never run and never
-deleted. `MODEL_LOG_DIR` names the directory for the full TLC output; without
-it the output goes to a fresh temporary directory.
+deleted. `MODEL_LOG_DIR` names the directory for the full TLC output, one
+`<name>.txt` for each run (`<name>-<kind>.txt` for a mutation); without it the
+output goes to a fresh temporary directory.
 
 Only the standard library is used. Java 11 or newer is required.
 """
 
 import argparse
+import concurrent.futures
 import dataclasses
 import hashlib
 import os
@@ -28,11 +38,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "model" / "solo"
 SPEC = "SoloQueue.tla"
+DOWNLOAD_TIMEOUT = 60
+DOWNLOAD_TIMEOUT = 60
 
 JAR_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 JAR_URL = (
@@ -67,10 +80,15 @@ def parse_tlc_output(text: str) -> Verdict:
                    text),
     )
     states = re.findall(r"^State (\d+): (.*)$", text, re.M)
-    steps = sum(1 for _, rest in states if not rest.startswith("Stuttering"))
-    if "OutOfMemoryError" in text:
+    steps = sum(
+        1 for _, rest in states
+        if not rest.startswith(("Stuttering", "Back to state"))
+    )
+    if re.search(r"OutOfMemoryError|Java ran out of memory|Out Of Memory",
+                 text):
         return Verdict("out_of_memory")
-    if re.search(r"Parse Error|Semantic errors|semantic analysis failed", text):
+    if re.search(r"Parse Error|Semantic errors|semantic analysis failed",
+                 text):
         return Verdict("parse_error")
     m = re.search(r"^Error: Invariant (\S+) is violated", text, re.M)
     if m:
@@ -158,8 +176,13 @@ def tlc_jar() -> pathlib.Path:
     fd, tmp_name = tempfile.mkstemp(dir=cache, prefix=".download-")
     tmp = pathlib.Path(tmp_name)
     try:
-        with os.fdopen(fd, "wb") as out, urllib.request.urlopen(url) as src:
-            shutil.copyfileobj(src, out)
+        try:
+            with os.fdopen(fd, "wb") as out, urllib.request.urlopen(
+                url, timeout=DOWNLOAD_TIMEOUT
+            ) as src:
+                shutil.copyfileobj(src, out)
+        except OSError as e:
+            raise RuntimeError(f"cannot download {url}: {e}") from e
         _verify(tmp)
         os.replace(tmp, target)
     finally:
@@ -217,10 +240,13 @@ def run_tlc(
 ) -> tuple[Verdict, pathlib.Path]:
     """Runs TLC on a configuration; returns the verdict and the full output."""
     check_config(cfg_text)
+    tlc_jar()
     log_root = os.environ.get("MODEL_LOG_DIR")
     if log_root:
-        pathlib.Path(log_root).mkdir(parents=True, exist_ok=True)
-    log_dir = pathlib.Path(tempfile.mkdtemp(prefix="solo-model-log-", dir=log_root))
+        log_dir = pathlib.Path(log_root)
+        log_dir.mkdir(parents=True, exist_ok=True)
+    else:
+        log_dir = pathlib.Path(tempfile.mkdtemp(prefix="solo-model-log-"))
     log = log_dir / f"{name}.txt"
     work = pathlib.Path(tempfile.mkdtemp(prefix="solo-model-"))
     try:
@@ -248,6 +274,182 @@ def run_tlc(
     return verdict, log
 
 
+ACCS_FORM = re.compile(
+    r"(none|debounce|throttle|late)/(join|replace|adjacent)(/cn)?"
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class Mutation:
+    name: str
+    kind: str  # "inv" or "live"
+    base: str  # a configuration of MODEL_DIR, without ".cfg"
+    setup: str  # the value of SETUP
+    accs: str  # "all", "none", "TIMING/POLICY" or "TIMING/POLICY/cn"
+    expected: str  # the invariant or the property that catches it
+    steps: int | None  # the states of the trace; None for "live"
+    tier: str  # "push" or "full"
+
+    @property
+    def key(self) -> str:
+        return f"{self.name}-{self.kind}"
+
+
+def _parse_row(fields: list[str]) -> Mutation:
+    if len(fields) != 8:
+        raise ValueError(f"{len(fields)} fields instead of 8")
+    name, kind, base, setup, accs, expected, steps, tier = fields
+    if kind not in ("inv", "live"):
+        raise ValueError(f"unknown kind {kind!r}")
+    if setup not in ("pool", "lane", "both"):
+        raise ValueError(f"unknown setup {setup!r}")
+    if accs not in ("all", "none") and not ACCS_FORM.fullmatch(accs):
+        raise ValueError(f"unknown accs {accs!r}")
+    if tier not in ("push", "full"):
+        raise ValueError(f"unknown tier {tier!r}")
+    if kind == "live":
+        if steps != "-":
+            raise ValueError("a live row has '-' for steps")
+        count = None
+    elif steps.isdigit():
+        count = int(steps)
+    else:
+        raise ValueError(f"steps {steps!r} is not a number")
+    return Mutation(name, kind, base, setup, accs, expected, count, tier)
+
+
+def load_mutations(path: pathlib.Path) -> list[Mutation]:
+    """Reads the table; a bad row is a `ValueError` with its line number."""
+    rows: list[Mutation] = []
+    seen: set[str] = set()
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        try:
+            row = _parse_row(line.split())
+            if row.key in seen:
+                raise ValueError(f"{row.key} is already in the table")
+        except ValueError as e:
+            raise ValueError(f"{path.name}, line {number}: {e}") from None
+        seen.add(row.key)
+        rows.append(row)
+    return rows
+
+
+def _set_line(text: str, key: str, value: str) -> str:
+    """Replaces `KEY = ...`; a missing line is an error, not a no-op."""
+    text, count = re.subn(
+        rf"^([ \t]*){key}[ \t]*=.*$",
+        lambda m: f"{m.group(1)}{key} = {value}",
+        text,
+        flags=re.M,
+    )
+    if count == 0:
+        raise ValueError(f"no {key} line in the base configuration")
+    return text
+
+
+def mutation_config(base_text: str, m: Mutation) -> str:
+    """The base configuration with the mutation, its setup and accumulator."""
+    text = _set_line(base_text, "MUT", f'"{m.name}"')
+    text = _set_line(text, "SETUP", f'"{m.setup}"')
+    if m.accs == "none":
+        text = _set_line(text, "ACCS", "{}")
+    elif m.accs != "all":
+        timing, policy, *cn = m.accs.split("/")
+        text = _set_line(text, "ATIMES", f'{{"{timing}"}}')
+        text = _set_line(text, "APOLS", f'{{"{policy}"}}')
+        if cn:
+            text = _set_line(text, "ACNS", "{TRUE}")
+    if m.kind == "live":
+        text, count = re.subn(
+            r"^PROPERTIES[ \t]*\n(?:[ \t]+\S.*(?:\n|\Z))*",
+            lambda _: f"PROPERTIES\n  {m.expected}\n",
+            text,
+            flags=re.M,
+        )
+        if count == 0:
+            raise ValueError("no PROPERTIES line in the base configuration")
+    return text
+
+
+def shard(items: list, k: int, n: int) -> list:
+    """Part `k` of `n` (counting from 1): item `i` goes to part `i % n + 1`."""
+    return [x for i, x in enumerate(items) if i % n + 1 == k]
+
+
+def run_mutation(
+    m: Mutation, *, heap_mb: int
+) -> tuple[Verdict, pathlib.Path]:
+    """One TLC thread; no final liveness check, TLC finds the cycle early."""
+    base_text = (MODEL_DIR / f"{m.base}.cfg").read_text()
+    return run_tlc(
+        mutation_config(base_text, m),
+        name=m.key,
+        workers=1,
+        heap_mb=heap_mb,
+        final_liveness=False,
+    )
+
+
+def caught(m: Mutation, v: Verdict) -> bool:
+    """Caught by its own invariant with its own trace, or by a property."""
+    if m.kind == "live":
+        return v.kind == "temporal"
+    return (
+        v.kind == "invariant"
+        and v.invariant == m.expected
+        and v.steps == m.steps
+    )
+
+
+def _select(args: argparse.Namespace) -> list[Mutation]:
+    rows = load_mutations(MODEL_DIR / "mutations.txt")
+    if args.tier:
+        rows = [m for m in rows if m.tier == args.tier]
+    if args.kind:
+        rows = [m for m in rows if m.kind == args.kind]
+    if args.only:
+        unknown = set(args.only) - {m.name for m in rows}
+        if unknown:
+            raise ValueError(f"not in the table: {sorted(unknown)}")
+        rows = [m for m in rows if m.name in args.only]
+    if args.shard:
+        k, _, n = args.shard.partition("/")
+        if not (k.isdigit() and n.isdigit() and 1 <= int(k) <= int(n)):
+            raise ValueError("--shard is K/N with 1 <= K <= N")
+        rows = shard(rows, int(k), int(n))
+    if not rows:
+        raise ValueError("no rows selected")
+    return rows
+
+
+def _mutations_command(args: argparse.Namespace) -> int:
+    rows = _select(args)
+    jobs = max(1, min(args.jobs or os.cpu_count() or 1, len(rows)))
+    heap = args.heap if args.heap is not None else default_heap_mb(jobs)
+
+    def one(m: Mutation) -> tuple[Mutation, Verdict, pathlib.Path, float]:
+        started = time.monotonic()
+        verdict, log = run_mutation(m, heap_mb=heap)
+        return m, verdict, log, time.monotonic() - started
+
+    failed = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        for m, v, log, seconds in pool.map(one, rows):
+            ok = caught(m, v)
+            failed += not ok
+            got = f"{v.invariant or v.kind} ({v.steps} states)"
+            want = f"{m.expected} ({m.steps or '-'} states)"
+            print(
+                f"{'caught' if ok else 'MISSED':6} {m.name:20} {m.kind:4} "
+                f"want {want}, got {got}, {seconds:.0f}s  {log}",
+                flush=True,
+            )
+    print(f"{len(rows) - failed} of {len(rows)} caught")
+    return 1 if failed else 0
+
+
 def _java_ok() -> bool:
     try:
         proc = subprocess.run(
@@ -271,7 +473,24 @@ def main(argv: list[str]) -> int:
     run.add_argument("name")
     run.add_argument("--workers", default="1")
     run.add_argument("--heap", type=int, default=None, help="-Xmx in MB")
+    muts = sub.add_parser("mutations", help="run the rows of mutations.txt")
+    muts.add_argument("--shard", metavar="K/N")
+    muts.add_argument("--tier", choices=["push", "full"])
+    muts.add_argument("--kind", choices=["inv", "live"])
+    muts.add_argument("--only", nargs="+", metavar="NAME")
+    muts.add_argument("--jobs", type=int, default=None)
+    muts.add_argument("--heap", type=int, default=None,
+                      help="-Xmx in MB for each run")
     args = parser.parse_args(argv)
+
+    if args.command == "mutations":
+        if not _java_ok():
+            return 2
+        try:
+            return _mutations_command(args)
+        except (RuntimeError, ValueError) as e:
+            print(f"model_check: {e}", file=sys.stderr)
+            return 2
 
     cfg_path = MODEL_DIR / f"{args.name}.cfg"
     if not cfg_path.is_file():

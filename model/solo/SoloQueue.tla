@@ -11,7 +11,7 @@
 EXTENDS Integers, Sequences, FiniteSets, TLC
 
 CONSTANTS JOBS, KEYS, NOKEY, SETUP, PCAP, POLS, ACCS, ATIMES, APOLS, ACNS,
-          MERGES, MUT, FIXLINE
+          MERGES, MUT
 
 \* The cores in the order of declaration, as the pump walks them.
 Order == CASE SETUP = "pool" -> <<"P">>
@@ -79,10 +79,11 @@ Queued(c) == {j \in JOBS : st[j] = "queued" /\ co[j] = c}
 Running(c) == {j \in JOBS : st[j] = "running" /\ co[j] = c}
 Busy(c) == {j \in JOBS : st[j] \in {"window", "running"} /\ co[j] = c}
 Draining == cl = "draining"
-\* The pool knows it is in its step until the step returns, its last line
-\* included; FIXLINE is the fix that makes it know no longer there.
+\* The pool knows it is in its step until the step returns, but no longer
+\* while the step says its line; MUT = "lineKeepsStepping" is the code before
+\* that fix, where the pool knew it was in its step then too.
 InStep(c) == /\ pass # <<>> /\ Head(pass) = c
-             /\ (FIXLINE => ~said)
+             /\ (MUT = "lineKeepsStepping" \/ ~said)
 
 \* A key is held by the job of the pool that runs with it or whose rules are
 \* asked; a cancelled one that winds down holds it still.
