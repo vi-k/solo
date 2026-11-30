@@ -1,12 +1,12 @@
 > **Состояние на 2026-11-30:** план прошёл независимое ревью и одобрен
 > владельцем в тот же день словами «одобряю, исполняй по задачам с ревью»;
-> задачи 1–4 сделаны:
-> «docs: record the rerun of the solo queue model before the move»
-> (`d497b243`), «feat: move the solo queue model into the tree»
+> сделан целиком: «docs: record the rerun of the solo queue model before the
+> move» (`d497b243`), «feat: move the solo queue model into the tree»
 > (`ac234807`), «feat: check the mutations of the solo queue model»
-> (`f489bb59`), «ci: run the solo queue model in the gate» (`e825c787`) и
-> «fix: address the final review of the solo model move». Задача 5 ждёт пуша
-> по слову владельца.
+> (`f489bb59`), «ci: run the solo queue model in the gate» (`e825c787`)
+> и «fix: address the final review of the solo model move»; задача 5 — первый
+> прогон на GitHub, зелёный, число частей и ярусы прежние, итог
+> в `2026-11-30-solo-model-in-tree-report.md`.
 > **Что это:** план работ по переезду модели очереди `solo` на TLA+ в дерево
 > и в CI: перепрогон на нынешней модели, раннер, таблица мутаций, задания CI,
 > документы.

@@ -4,8 +4,8 @@
 > тем же днём: модель, раннер и задания CI в дереве, коммиты «feat: move the
 > solo queue model into the tree», «feat: check the mutations of the solo
 > queue model» и «ci: run the solo queue model in the gate». Источник правды
-> о модели — `model/solo/SoloQueue.tla`. Первый прогон на GitHub ждёт пуша
-> по слову владельца; итог — в `2026-11-30-solo-model-in-tree-report.md`.
+> о модели — `model/solo/SoloQueue.tla`. Первый прогон на GitHub зелёный,
+> итог — в `2026-11-30-solo-model-in-tree-report.md`.
 > **Что это:** первый шаг постоянной модели очереди `solo` на TLA+: модель,
 > настройки и мутации переезжают из черновика в дерево, раннер на питоне
 > гоняет их, задание CI сторожит их на каждый пуш.
