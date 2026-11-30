@@ -33,13 +33,12 @@ name: gate
 # model of the solo queue in `model/solo/`.
 #
 # What `floor` proves is what `dart`, `flutter` and `snippets` cannot. They
-# resolve the tree: every file in it, the dev dependencies along with the
-# rest, the newest versions the constraints allow. A user gets the archive, without the dev
-# dependencies, and may be on Dart 3.10.0 with `meta` 1.17.0. An annotation
-# that came with a later `meta`, a widget that came with a later Flutter, a
-# library file kept out of the archive by `.pubignore`, a library that
-# imports a dev dependency — each of those is green in them and red
-# there.
+# resolve the tree: every file in it, the dev dependencies along with the rest,
+# the newest versions the constraints allow. A user gets the archive, without
+# the dev dependencies, and may be on Dart 3.10.0 with `meta` 1.17.0. An
+# annotation that came with a later `meta`, a widget that came with a later
+# Flutter, a library file kept out of the archive by `.pubignore`, a library
+# that imports a dev dependency — each of those is green in them and red there.
 #
 # What `snippets` proves is narrow and worth stating: that every fragment
 # of those documents still compiles against the tree and still runs to the
