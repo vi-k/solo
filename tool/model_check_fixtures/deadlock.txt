@@ -1,3 +1,4 @@
+Synthetic: hand-made in the shape of TLC output for this case, not a captured run.
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
 Starting... (2026-11-28 23:12:01)
 Computing initial states...

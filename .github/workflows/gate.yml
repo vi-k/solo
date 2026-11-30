@@ -32,13 +32,13 @@ name: gate
 # SDK the app admits. `model` needs Java and no Dart: it runs TLC on the
 # model of the solo queue in `model/solo/`.
 #
-# What `floor` proves is what the other four cannot. They resolve the tree:
-# every file in it, the dev dependencies along with the rest, the newest
-# versions the constraints allow. A user gets the archive, without the dev
+# What `floor` proves is what `dart`, `flutter` and `snippets` cannot. They
+# resolve the tree: every file in it, the dev dependencies along with the
+# rest, the newest versions the constraints allow. A user gets the archive, without the dev
 # dependencies, and may be on Dart 3.10.0 with `meta` 1.17.0. An annotation
 # that came with a later `meta`, a widget that came with a later Flutter, a
 # library file kept out of the archive by `.pubignore`, a library that
-# imports a dev dependency — each of those is green in the four and red
+# imports a dev dependency — each of those is green in them and red
 # there.
 #
 # What `snippets` proves is narrow and worth stating: that every fragment
@@ -604,7 +604,10 @@ jobs:
       - name: Toolchain
         run: java -version
 
+      # Under the job's ceiling, so a run that hits it fails this step and
+      # the log upload below still runs.
       - name: The model passes and catches its mutations
+        timeout-minutes: 18
         run: |
           MODEL_LOG_DIR="$RUNNER_TEMP/model-logs" \
             python3 tool/model_check.py tier push --shard ${{ matrix.shard }}/3

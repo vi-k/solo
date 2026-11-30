@@ -128,6 +128,20 @@ class JavaVersion(unittest.TestCase):
         )
 
 
+class JavaBinary(unittest.TestCase):
+    def test_java_home_wins(self):
+        with mock.patch.dict(os.environ, {"JAVA_HOME": "/opt/jdk"}):
+            self.assertEqual(
+                model_check.java_binary(),
+                str(pathlib.Path("/opt/jdk") / "bin" / "java"),
+            )
+
+    def test_path_java_without_java_home(self):
+        env = {k: v for k, v in os.environ.items() if k != "JAVA_HOME"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(model_check.java_binary(), "java")
+
+
 class Command(unittest.TestCase):
     def command(self, final_liveness, heap_mb=4096):
         with mock.patch.object(
@@ -656,7 +670,14 @@ class Tier(unittest.TestCase):
 
 class Fixtures(unittest.TestCase):
     def test_made_up_fixtures_say_so(self):
-        for name in ("temporal_lasso.txt", "out_of_memory_tlc.txt"):
+        for name in (
+            "cut_off.txt",
+            "deadlock.txt",
+            "out_of_memory.txt",
+            "parse_error.txt",
+            "temporal_lasso.txt",
+            "out_of_memory_tlc.txt",
+        ):
             with self.subTest(name):
                 first = fixture(name).splitlines()[0]
                 self.assertTrue(first.startswith("Synthetic:"), first)

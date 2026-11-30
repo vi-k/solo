@@ -12,7 +12,8 @@ name: model-full
 # before a release that changed the pump, and after a change to the model.
 #
 # The image is named, `ubuntu-26.04`, for the reason the header of
-# `gate.yml` gives; a move to the next image is one commit for both files.
+# `gate.yml` gives; a move to the next image is one commit for `gate.yml`,
+# this file and `site.yml`.
 
 on:
   schedule:
@@ -60,7 +61,10 @@ jobs:
       - name: Toolchain
         run: java -version
 
+      # Under the job's ceiling, so a run that hits it fails this step and
+      # the log upload below still runs.
       - name: The model holds
+        timeout-minutes: 350
         run: |
           MODEL_LOG_DIR="$RUNNER_TEMP/model-logs" \
             python3 tool/model_check.py tier full --item ${{ matrix.item }}

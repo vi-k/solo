@@ -3,7 +3,7 @@
 
 Run from the repository root:
 
-    python3 tool/model_check.py run NAME [--workers N] [--heap MB]
+    python3 tool/model_check.py run NAME [--workers N|auto] [--heap MB]
     python3 tool/model_check.py mutations [--shard K/N] [--tier push|full]
         [--kind inv|live] [--only NAME ...] [--jobs J] [--heap MB]
     python3 tool/model_check.py tier push [--shard K/N] [--jobs J] [--heap MB]
@@ -137,6 +137,12 @@ def check_config(text: str) -> None:
         )
 
 
+def java_binary() -> str:
+    """`$JAVA_HOME/bin/java` when JAVA_HOME is set, else `java` from PATH."""
+    home = os.environ.get("JAVA_HOME")
+    return str(pathlib.Path(home) / "bin" / "java") if home else "java"
+
+
 def java_major(version_text: str) -> int:
     """The major version from the output of `java -version`."""
     m = re.search(r'version "(\d+)(?:\.(\d+))?', version_text)
@@ -217,7 +223,7 @@ def tlc_command(
 ) -> list[str]:
     """The whole java command line for one TLC run, to run in MODEL_DIR."""
     cmd = [
-        "java",
+        java_binary(),
         "-XX:+UseParallelGC",
         f"-Xmx{heap_mb}m",
         # Each run unpacks the standard modules into its own directory:
@@ -537,7 +543,7 @@ def _tier_command(args: argparse.Namespace) -> int:
 def _java_ok() -> bool:
     try:
         proc = subprocess.run(
-            ["java", "-version"], capture_output=True, text=True
+            [java_binary(), "-version"], capture_output=True, text=True
         )
         major = java_major(proc.stderr + proc.stdout)
     except (OSError, ValueError) as e:
@@ -555,7 +561,11 @@ def main(argv: list[str]) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="run TLC on model/solo/NAME.cfg")
     run.add_argument("name")
-    run.add_argument("--workers", default="1")
+    run.add_argument(
+        "--workers",
+        default="auto",
+        help="TLC -workers: a number or auto (default: auto)",
+    )
     run.add_argument("--heap", type=int, default=None, help="-Xmx in MB")
     muts = sub.add_parser("mutations", help="run the rows of mutations.txt")
     muts.add_argument("--shard", metavar="K/N")
