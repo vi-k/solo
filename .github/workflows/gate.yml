@@ -16,7 +16,7 @@ name: gate
 # without a commit. That is the same news the maintainer would get on the
 # next local run, a few days earlier.
 #
-# Five jobs rather than one, and the split is the point. `dart` never
+# Six jobs rather than one, and the split is the point. `dart` never
 # installs Flutter: that is what keeps `solo` and `async_job` the pure Dart
 # they promise to be, because a stray `package:flutter` import would stop
 # resolving there and nowhere else. `flutter` covers the package that needs it,
@@ -29,7 +29,8 @@ name: gate
 # `packages/solo/doc/accumulation-rules.md` and runs it. `floor` replays the
 # suites from the archives on the lowest SDK the pubspecs admit, and the
 # camera app on the lowest `camera` its constraint admits, on the lowest
-# SDK the app admits.
+# SDK the app admits. `model` needs Java and no Dart: it runs TLC on the
+# model of the solo queue in `model/solo/`.
 #
 # What `floor` proves is what the other four cannot. They resolve the tree:
 # every file in it, the dev dependencies along with the rest, the newest
@@ -68,8 +69,8 @@ name: gate
 #
 # Every job names its image, `ubuntu-26.04`, rather than `ubuntu-latest`:
 # a label GitHub moves to a new release changes the gate with no commit
-# to show for it. Moving to the next image is a commit of its own, here
-# and in `site.yml`.
+# to show for it. Moving to the next image is a commit of its own, here,
+# in `model-full.yml` and in `site.yml`.
 
 on:
   push:
@@ -524,6 +525,12 @@ jobs:
       - name: The floor check reads pub and the pubspecs right
         run: python3 -m unittest tool/archive_floor_test.py
 
+      # The `model` job trusts the runner to read TLC: a run cut short, out
+      # of memory or not parsed is never a pass, and a TLC with another sum
+      # is never run. These hold that on saved outputs, with no Java.
+      - name: The model runner reads TLC right
+        run: python3 -m unittest tool/model_check_test.py
+
       - name: Translations answer their originals
         run: python3 tool/check_translations.py
 
@@ -552,6 +559,65 @@ jobs:
 
       # The assembled pages land in `site/src/content/docs/`, which is
       # ignored, so this still holds.
+      - name: Nothing drifted
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+
+  # The model of the solo queue: `queue` must pass, and every mutation of
+  # the push tier must be caught by its own invariant with a trace of the
+  # length in `model/solo/mutations.txt`. A mutation runs on one thread, so
+  # a part is never faster than its longest row; three parts on four cores
+  # each keep the job near the others. What would not fit, the larger
+  # configurations and the full rows of the table, runs in
+  # `model-full.yml`, weekly and by hand.
+  model:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      # One red part says nothing about the other two.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # The runner names the file by the sum it pins, so the sum keys the
+      # cache: a new pin downloads a new file instead of trusting an old one.
+      - name: The pinned TLC
+        id: tlc
+        run: |
+          sum=$(sed -n 's/^JAR_SHA256 = "\([0-9a-f]*\)"$/\1/p' tool/model_check.py)
+          test -n "$sum"
+          echo "sum=$sum" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/solo-model
+          key: tlc-${{ steps.tlc.outputs.sum }}
+
+      - name: Toolchain
+        run: java -version
+
+      - name: The model passes and catches its mutations
+        run: |
+          MODEL_LOG_DIR="$RUNNER_TEMP/model-logs" \
+            python3 tool/model_check.py tier push --shard ${{ matrix.shard }}/3
+
+      # The whole output of every TLC run: the console has only the table.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: model-logs-${{ matrix.shard }}
+          path: ${{ runner.temp }}/model-logs
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Nothing drifted
         run: |
           git status --porcelain

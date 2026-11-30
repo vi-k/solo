@@ -1,0 +1,75 @@
+name: model-full
+
+# The full tier of the model of the solo queue, the runs too long for the
+# `model` job of `gate.yml`: the larger configurations of `model/solo/`, each
+# a job of its own on every core, and the full rows of
+# `model/solo/mutations.txt`, the live mutations among them. Weekly, because
+# a tier run only by hand is a tier nobody remembers to run, and by hand
+# after a change to the model or to the pump.
+#
+# `livep`, the full liveness of the pool, is in neither workflow: it needs
+# more than the six hours a job may take on this runner. It is run by hand
+# before a release that changed the pump, and after a change to the model.
+#
+# The image is named, `ubuntu-26.04`, for the reason the header of
+# `gate.yml` gives; a move to the next image is one commit for both files.
+
+on:
+  schedule:
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+
+# A group of its own, and nothing cancelled: a run started by hand must not
+# kill a scheduled one five hours in.
+concurrency:
+  group: model-full-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  item:
+    runs-on: ubuntu-26.04
+    # GitHub's own ceiling for a job. `pool` and `both` are expected to
+    # come close; the first runs say how close.
+    timeout-minutes: 360
+    strategy:
+      # Each item is a separate answer; one red item hides nothing else.
+      fail-fast: false
+      matrix:
+        item: [small, lane, two, pool, both, livefix, mutations]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # As in `gate.yml`: the sum the runner pins keys the cache.
+      - name: The pinned TLC
+        id: tlc
+        run: |
+          sum=$(sed -n 's/^JAR_SHA256 = "\([0-9a-f]*\)"$/\1/p' tool/model_check.py)
+          test -n "$sum"
+          echo "sum=$sum" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/solo-model
+          key: tlc-${{ steps.tlc.outputs.sum }}
+
+      - name: Toolchain
+        run: java -version
+
+      - name: The model holds
+        run: |
+          MODEL_LOG_DIR="$RUNNER_TEMP/model-logs" \
+            python3 tool/model_check.py tier full --item ${{ matrix.item }}
+
+      # The whole output of every TLC run: the console has only the verdict.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: model-logs-${{ matrix.item }}
+          path: ${{ runner.temp }}/model-logs
+          retention-days: 7
+          if-no-files-found: ignore

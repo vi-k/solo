@@ -1,3 +1,4 @@
+Synthetic: temporal.txt with its last State line, Stuttering, replaced by the line TLC prints when a cycle returns to an earlier state.
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
 Semantic processing of module Naturals
 Semantic processing of module Integers

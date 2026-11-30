@@ -1,6 +1,11 @@
 > **Состояние на 2026-11-30:** одобрен владельцем тем же днём: «одобряю, всё
 > как предлагаешь» — все пять предложений из конца. Прошёл независимое ревью,
-> находки внесены. План — `2026-11-30-solo-model-in-tree-plan.md`.
+> находки внесены. План — `2026-11-30-solo-model-in-tree-plan.md`. Сделан
+> тем же днём: модель, раннер и задания CI в дереве, коммиты «feat: move the
+> solo queue model into the tree», «feat: check the mutations of the solo
+> queue model» и «ci: run the solo queue model in the gate». Источник правды
+> о модели — `model/solo/SoloQueue.tla`. Первый прогон на GitHub ждёт пуша
+> по слову владельца; итог — в `2026-11-30-solo-model-in-tree-report.md`.
 > **Что это:** первый шаг постоянной модели очереди `solo` на TLA+: модель,
 > настройки и мутации переезжают из черновика в дерево, раннер на питоне
 > гоняет их, задание CI сторожит их на каждый пуш.
@@ -8,7 +13,8 @@
 > (модель, которая переезжает),
 > `2026-11-28-solo-queue-tla-accumulators-report.md`
 > и `2026-11-28-solo-queue-tla-draft-report.md` (её предшественницы),
-> `2026-11-25-invariant-checking-plan.md` (ступени 1–3).
+> `2026-11-25-invariant-checking-plan.md` (ступени 1–3),
+> `2026-11-30-solo-model-in-tree-report.md` (отчёт).
 
 # Модель очереди solo в дереве и в CI
 

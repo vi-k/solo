@@ -5,12 +5,15 @@ Run from the repository root:
     python3 -m unittest tool/model_check_test.py
 """
 
+import argparse
 import hashlib
 import os
-import re
 import pathlib
+import re
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -63,6 +66,11 @@ class ParsesTlcOutput(unittest.TestCase):
     def test_tlc_own_out_of_memory_messages(self):
         text = fixture("out_of_memory_tlc.txt")
         self.assertNotIn("OutOfMemoryError", text)
+        self.assertIn(
+            "Java ran out of memory.  Running Java with a larger memory "
+            "allocation pool (heap) may fix this.",
+            text,
+        )
         self.assertEqual(
             model_check.parse_tlc_output(text).kind, "out_of_memory"
         )
@@ -465,7 +473,197 @@ class Shards(unittest.TestCase):
         self.assertEqual(model_check.shard(items, 2, 3)[:2], [1, 4])
 
 
+def selection(**kw):
+    fields = dict(tier=None, kind=None, only=None, shard=None, jobs=None,
+                  heap=512)
+    fields.update(kw)
+    return argparse.Namespace(**fields)
+
+
+class Select(unittest.TestCase):
+    def test_an_empty_shard_is_not_an_error(self):
+        args = selection(tier="full", shard="7/8")
+        self.assertEqual(model_check._select(args), [])
+        with mock.patch.object(model_check, "tlc_jar") as jar, \
+                mock.patch.object(model_check, "run_mutation") as run:
+            with mock.patch("sys.stdout") as out:
+                self.assertEqual(model_check._mutations_command(args), 0)
+        printed = "".join(c.args[0] for c in out.write.call_args_list)
+        self.assertIn("0 of 0 caught", printed)
+        run.assert_not_called()
+        jar.assert_not_called()
+
+    def test_an_empty_selection_is_an_error(self):
+        with self.assertRaises(ValueError):
+            model_check._select(selection(tier="push", kind="live"))
+        with self.assertRaises(ValueError):
+            model_check._select(
+                selection(tier="push", kind="live", shard="1/1")
+            )
+
+
+class MutationPool(unittest.TestCase):
+    def test_the_jar_is_checked_once_before_the_runs(self):
+        order = []
+
+        def fake_run(m, heap_mb):
+            order.append(m.key)
+            return model_check.Verdict("invariant", m.expected, m.steps), \
+                pathlib.Path("x")
+
+        with mock.patch.object(
+            model_check, "tlc_jar", side_effect=lambda: order.append("jar")
+        ), mock.patch.object(model_check, "run_mutation", fake_run), \
+                mock.patch("sys.stdout"):
+            code = model_check._mutations_command(
+                selection(tier="push", shard="1/3", jobs=3)
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(order[0], "jar")
+        self.assertEqual(order.count("jar"), 1)
+        self.assertEqual(len(order), 1 + 9)
+
+    def test_a_refused_jar_runs_nothing(self):
+        with mock.patch.object(
+            model_check, "tlc_jar", side_effect=RuntimeError("refused")
+        ), mock.patch.object(model_check, "run_mutation") as run:
+            with self.assertRaises(RuntimeError):
+                model_check._mutations_command(selection(tier="push"))
+        run.assert_not_called()
+
+    def test_an_error_in_one_row_cancels_the_rest(self):
+        second_started = threading.Event()
+        release = threading.Event()
+        started = []
+        finished = threading.Semaphore(0)
+
+        def fake_run(m, heap_mb):
+            started.append(m.name)
+            try:
+                if m.name == "laneTwo":
+                    second_started.wait(5)
+                    raise RuntimeError("broken row")
+                if m.name == "poolOverfill":
+                    second_started.set()
+                # Every other row holds its thread, so the pool cannot
+                # run through the table before the error is seen.
+                release.wait(5)
+                return model_check.Verdict(
+                    "invariant", m.expected, m.steps
+                ), pathlib.Path("x")
+            finally:
+                finished.release()
+
+        with mock.patch.object(model_check, "tlc_jar"), mock.patch.object(
+            model_check, "run_mutation", fake_run
+        ), mock.patch("sys.stdout"):
+            began = time.monotonic()
+            with self.assertRaises(RuntimeError):
+                model_check._mutations_command(
+                    selection(tier="push", jobs=2)
+                )
+            # The error comes back while the other rows still run: waiting
+            # for them would take the five seconds of `release.wait`.
+            self.assertLess(time.monotonic() - began, 2)
+            release.set()
+            for _ in started:
+                self.assertTrue(finished.acquire(timeout=5))
+            # Nothing queued starts once the rows under way are done.
+            threading.Event().wait(0.2)
+        self.assertLessEqual(len(started), 3, started)
+        self.assertEqual(set(started[:2]), {"laneTwo", "poolOverfill"})
+
+
+class Tier(unittest.TestCase):
+    def call(self, argv):
+        calls = []
+
+        def fake_config(name, *, workers, heap):
+            calls.append(("run", name, workers))
+            return 0
+
+        def fake_mutations(args):
+            calls.append(("mutations", args.tier, args.shard, args.kind,
+                          args.only))
+            return 0
+
+        with mock.patch.object(model_check, "_java_ok", return_value=True), \
+                mock.patch.object(model_check, "_run_config", fake_config), \
+                mock.patch.object(
+                    model_check, "_mutations_command", fake_mutations
+                ):
+            code = model_check.main(argv)
+        return code, calls
+
+    def test_push_first_part_runs_queue_and_its_mutations(self):
+        code, calls = self.call(["tier", "push", "--shard", "1/3"])
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            calls,
+            [("run", "queue", "auto"),
+             ("mutations", "push", "1/3", None, None)],
+        )
+
+    def test_push_other_parts_run_only_mutations(self):
+        code, calls = self.call(["tier", "push", "--shard", "3/3"])
+        self.assertEqual(calls, [("mutations", "push", "3/3", None, None)])
+
+    def test_push_without_shard_runs_everything(self):
+        code, calls = self.call(["tier", "push"])
+        self.assertEqual(
+            calls,
+            [("run", "queue", "auto"),
+             ("mutations", "push", None, None, None)],
+        )
+
+    def test_full_item_is_a_configuration(self):
+        for name in ("small", "lane", "two", "pool", "both", "livefix"):
+            with self.subTest(name):
+                code, calls = self.call(["tier", "full", "--item", name])
+                self.assertEqual(calls, [("run", name, "auto")])
+
+    def test_jobs_caps_the_threads_of_a_configuration(self):
+        code, calls = self.call(["tier", "push", "--jobs", "4"])
+        self.assertEqual(calls[0], ("run", "queue", 4))
+        code, calls = self.call(["tier", "full", "--item", "pool",
+                                 "--jobs", "6"])
+        self.assertEqual(calls, [("run", "pool", 6)])
+
+    def test_full_item_mutations_is_the_full_tier(self):
+        code, calls = self.call(["tier", "full", "--item", "mutations"])
+        self.assertEqual(calls, [("mutations", "full", None, None, None)])
+
+    def test_full_needs_a_known_item(self):
+        for argv in (["tier", "full"], ["tier", "full", "--item", "livep"],
+                     ["tier", "push", "--item", "small"]):
+            with self.subTest(argv), mock.patch("sys.stderr"):
+                with self.assertRaises(SystemExit):
+                    self.call(argv)
+
+    def test_a_red_queue_fails_the_part(self):
+        def red_config(name, *, workers, heap):
+            return 1
+
+        with mock.patch.object(model_check, "_java_ok", return_value=True), \
+                mock.patch.object(model_check, "_run_config", red_config), \
+                mock.patch.object(
+                    model_check, "_mutations_command", return_value=0
+                ) as muts:
+            code = model_check.main(["tier", "push", "--shard", "1/3"])
+        self.assertNotEqual(code, 0)
+        muts.assert_called_once()
+
+
 class Fixtures(unittest.TestCase):
+    def test_made_up_fixtures_say_so(self):
+        for name in ("temporal_lasso.txt", "out_of_memory_tlc.txt"):
+            with self.subTest(name):
+                first = fixture(name).splitlines()[0]
+                self.assertTrue(first.startswith("Synthetic:"), first)
+                self.assertEqual(
+                    model_check.parse_tlc_output(first).kind, "unknown"
+                )
+
     def test_fixtures_hold_no_absolute_paths(self):
         names = sorted(FIXTURES.glob("*.txt"))
         self.assertTrue(names)

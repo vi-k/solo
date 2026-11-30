@@ -6,15 +6,25 @@ Run from the repository root:
     python3 tool/model_check.py run NAME [--workers N] [--heap MB]
     python3 tool/model_check.py mutations [--shard K/N] [--tier push|full]
         [--kind inv|live] [--only NAME ...] [--jobs J] [--heap MB]
+    python3 tool/model_check.py tier push [--shard K/N] [--jobs J] [--heap MB]
+    python3 tool/model_check.py tier full --item ITEM [--jobs J] [--heap MB]
 
 NAME is a file in `model/solo/` without `.cfg`: `queue`, `small`, `livefix`.
 The exit code of `run` is 0 only when TLC said "No error has been found".
 
 `mutations` runs the rows of `model/solo/mutations.txt`, one TLC thread each,
 J rows at once (by default the number of cores), HEAP megabytes each (by
-default the machine's memory shared by J). The exit code is 0 only when every
-row is caught by its own invariant or property and, for an invariant, by a
-trace of the length in the table.
+default three quarters of the machine's memory, shared by J). The exit code is
+0 only when every row is caught by its own invariant or property and, for an
+invariant, by a trace of the length in the table. A part left empty by
+`--shard` is green; a filter that leaves no row at all is an error.
+
+`tier` is what CI runs. `tier push` is the job `model` of `gate.yml`: `queue`
+in part 1 (or with no shard), then the push rows of the table in part K of N.
+`tier full` is one job of `model-full.yml`: ITEM is `small`, `lane`, `two`,
+`pool`, `both` or `livefix`, or `mutations` for the full rows of the table.
+A configuration of a tier runs on J threads, by default on every core.
+`livep` is in no tier: it is run by hand.
 
 TLC is the one pinned file, `tla2tools.jar` v1.7.4. `TLA2TOOLS` names a copy
 of it; without that the runner keeps one in `~/.cache/solo-model/`, fetching
@@ -45,7 +55,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "model" / "solo"
 SPEC = "SoloQueue.tla"
 DOWNLOAD_TIMEOUT = 60
-DOWNLOAD_TIMEOUT = 60
+FULL_ITEMS = ("small", "lane", "two", "pool", "both", "livefix", "mutations")
 
 JAR_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 JAR_URL = (
@@ -414,20 +424,31 @@ def _select(args: argparse.Namespace) -> list[Mutation]:
         if unknown:
             raise ValueError(f"not in the table: {sorted(unknown)}")
         rows = [m for m in rows if m.name in args.only]
-    if args.shard:
-        k, _, n = args.shard.partition("/")
-        if not (k.isdigit() and n.isdigit() and 1 <= int(k) <= int(n)):
-            raise ValueError("--shard is K/N with 1 <= K <= N")
-        rows = shard(rows, int(k), int(n))
     if not rows:
         raise ValueError("no rows selected")
+    if args.shard:
+        # More parts than rows leaves some parts empty, and that is fine.
+        rows = shard(rows, *_shard_arg(args.shard))
     return rows
+
+
+def _shard_arg(text: str) -> tuple[int, int]:
+    k, _, n = text.partition("/")
+    if not (k.isdigit() and n.isdigit() and 1 <= int(k) <= int(n)):
+        raise ValueError("--shard is K/N with 1 <= K <= N")
+    return int(k), int(n)
 
 
 def _mutations_command(args: argparse.Namespace) -> int:
     rows = _select(args)
+    if not rows:
+        print("0 of 0 caught")
+        return 0
     jobs = max(1, min(args.jobs or os.cpu_count() or 1, len(rows)))
     heap = args.heap if args.heap is not None else default_heap_mb(jobs)
+    # Once, before the pool: on an empty cache the threads would race to
+    # download the same file.
+    tlc_jar()
 
     def one(m: Mutation) -> tuple[Mutation, Verdict, pathlib.Path, float]:
         started = time.monotonic()
@@ -435,8 +456,11 @@ def _mutations_command(args: argparse.Namespace) -> int:
         return m, verdict, log, time.monotonic() - started
 
     failed = 0
-    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        for m, v, log, seconds in pool.map(one, rows):
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=jobs)
+    try:
+        futures = [pool.submit(one, m) for m in rows]
+        for future in futures:
+            m, v, log, seconds = future.result()
             ok = caught(m, v)
             failed += not ok
             got = f"{v.invariant or v.kind} ({v.steps} states)"
@@ -446,8 +470,68 @@ def _mutations_command(args: argparse.Namespace) -> int:
                 f"want {want}, got {got}, {seconds:.0f}s  {log}",
                 flush=True,
             )
+    except BaseException:
+        # The rows not started yet are dropped, and the error is reported
+        # now rather than after the TLC runs already under way.
+        pool.shutdown(wait=False, cancel_futures=True)
+        raise
+    pool.shutdown()
     print(f"{len(rows) - failed} of {len(rows)} caught")
     return 1 if failed else 0
+
+
+def _run_config(name: str, *, workers: int | str, heap: int | None) -> int:
+    """`run NAME`: 0 when TLC found no error, 1 when it did, 2 on refusal."""
+    cfg_path = MODEL_DIR / f"{name}.cfg"
+    if not cfg_path.is_file():
+        print(f"model_check: no such configuration: {cfg_path}",
+              file=sys.stderr)
+        return 2
+    text = cfg_path.read_text()
+    try:
+        verdict, log = run_tlc(
+            text,
+            name=name,
+            workers=workers,
+            heap_mb=heap if heap is not None else default_heap_mb(),
+            final_liveness=has_properties(text),
+        )
+    except (RuntimeError, ValueError) as e:
+        print(f"model_check: {e}", file=sys.stderr)
+        return 2
+    print(f"{name}: {verdict}", flush=True)
+    print(f"output: {log}", flush=True)
+    return 0 if verdict.kind == "ok" else 1
+
+
+def _guarded_mutations(args: argparse.Namespace) -> int:
+    try:
+        return _mutations_command(args)
+    except (RuntimeError, ValueError) as e:
+        print(f"model_check: {e}", file=sys.stderr)
+        return 2
+
+
+def _tier_command(args: argparse.Namespace) -> int:
+    """`tier push` and `tier full`: what a CI job runs."""
+    rest = dict(kind=None, only=None, jobs=args.jobs, heap=args.heap)
+    # J caps the threads of a configuration as it caps the rows at once.
+    workers: int | str = args.jobs or "auto"
+    if args.tier == "full":
+        if args.item != "mutations":
+            return _run_config(args.item, workers=workers, heap=args.heap)
+        return _guarded_mutations(
+            argparse.Namespace(tier="full", shard=None, **rest)
+        )
+    codes = []
+    if args.shard is None or _shard_arg(args.shard)[0] == 1:
+        codes.append(_run_config("queue", workers=workers, heap=args.heap))
+    codes.append(
+        _guarded_mutations(
+            argparse.Namespace(tier="push", shard=args.shard, **rest)
+        )
+    )
+    return max(codes)
 
 
 def _java_ok() -> bool:
@@ -481,43 +565,43 @@ def main(argv: list[str]) -> int:
     muts.add_argument("--jobs", type=int, default=None)
     muts.add_argument("--heap", type=int, default=None,
                       help="-Xmx in MB for each run")
+    tier = sub.add_parser("tier", help="run what a CI job runs")
+    tiers = tier.add_subparsers(dest="tier", required=True)
+    push = tiers.add_parser("push", help="the job model of gate.yml")
+    push.add_argument("--shard", metavar="K/N")
+    full = tiers.add_parser("full", help="one job of model-full.yml")
+    full.add_argument("--item", required=True, choices=FULL_ITEMS)
+    for each in (push, full):
+        each.add_argument("--jobs", type=int, default=None)
+        each.add_argument("--heap", type=int, default=None,
+                          help="-Xmx in MB for each run")
     args = parser.parse_args(argv)
+
+    if args.command == "tier":
+        if args.tier == "push" and args.shard:
+            try:
+                _shard_arg(args.shard)
+            except ValueError as e:
+                print(f"model_check: {e}", file=sys.stderr)
+                return 2
+        if not _java_ok():
+            return 2
+        return _tier_command(args)
 
     if args.command == "mutations":
         if not _java_ok():
             return 2
-        try:
-            return _mutations_command(args)
-        except (RuntimeError, ValueError) as e:
-            print(f"model_check: {e}", file=sys.stderr)
-            return 2
+        return _guarded_mutations(args)
 
-    cfg_path = MODEL_DIR / f"{args.name}.cfg"
-    if not cfg_path.is_file():
-        print(f"model_check: no such configuration: {cfg_path}",
-              file=sys.stderr)
-        return 2
+    if not (MODEL_DIR / f"{args.name}.cfg").is_file():
+        # Says which file is missing, before asking for Java.
+        return _run_config(args.name, workers=1, heap=args.heap)
     if not _java_ok():
         return 2
-    text = cfg_path.read_text()
     workers: int | str = (
         int(args.workers) if args.workers.isdigit() else args.workers
     )
-    heap = args.heap if args.heap is not None else default_heap_mb()
-    try:
-        verdict, log = run_tlc(
-            text,
-            name=args.name,
-            workers=workers,
-            heap_mb=heap,
-            final_liveness=has_properties(text),
-        )
-    except (RuntimeError, ValueError) as e:
-        print(f"model_check: {e}", file=sys.stderr)
-        return 2
-    print(verdict)
-    print(f"output: {log}")
-    return 0 if verdict.kind == "ok" else 1
+    return _run_config(args.name, workers=workers, heap=args.heap)
 
 
 if __name__ == "__main__":

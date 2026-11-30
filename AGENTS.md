@@ -246,7 +246,7 @@
 от scopo во время работы, тогда как `flutter_solo` — только в тестах.
 Подробности в `docs/conventions.md`.
 
-Те же команды гоняет CI — `.github/workflows/gate.yml`, пять заданий: `dart`
+Те же команды гоняет CI — `.github/workflows/gate.yml`, шесть заданий: `dart`
 (ядро, его пример, `async_job_lints` и `solo_lints`, без Flutter в PATH — так
 проверяется заодно и обещание «никакого Flutter в ядре»; шаг «Plugins» гоняет
 оба плагина из дерева через сервер анализа, `tool/plugin_probe.py`), `flutter`
@@ -257,11 +257,12 @@
 и `tool/bloc_snippets.py`: собирают код `packages/solo/doc/vs-bloc.md`,
 `packages/solo/doc/accumulation.md` с `accumulation-rules.md`,
 `packages/async_job/doc/riverpod-and-bloc.md`, `packages/solo/doc/riverpod.md`
-и `packages/solo/doc/bloc.md` в шесть пакетов и прогоняют все драйверы)
-и `docs` (семь питоновских проверок, сторожа четырёх из них — `reflow.py`,
+и `packages/solo/doc/bloc.md` в шесть пакетов и прогоняют все драйверы), `docs`
+(семь питоновских проверок, сторожа четырёх из них — `reflow.py`,
 `check_line_width.py`, `check_links.py` и `check_dartdoc.py`, сторож
-`archive_floor_test.py` — и сборка сайта со своим сторожем
-`build_site_test.py`). Триггеры: push в `main`, pull request и ручной запуск.
+`archive_floor_test.py`, тест раннера модели `model_check_test.py` — и сборка
+сайта со своим сторожем `build_site_test.py`) и `model` (модель очереди `solo`
+на TLC, о ней ниже). Триггеры: push в `main`, pull request и ручной запуск.
 Прогон перед коммитом это не отменяет: CI говорит уже после того, как правка
 в `main`.
 
@@ -321,6 +322,28 @@ PATH=~/fvm/versions/3.38.1/bin:$PATH python3 tool/archive_floor.py run <ката
 
 У стенда `vs-bloc` процитированное в прозе держит сам генератор: списки
 `QUOTED` и `SAID` в `tool/doc_snippets.py`.
+
+Модель очереди `solo` на TLA+ лежит в `model/solo/`: `SoloQueue.tla`, настройки
+`*.cfg` и таблица мутаций `mutations.txt` — по строке на поломку насоса
+и на инвариант или свойство, которое обязано её поймать. Гоняет её
+`tool/model_check.py`: только TLC v1.7.4 с закреплённой суммой, Java 11 или
+новее. Задание `model` — ярус «пуш», три части по четыре ядра: настройка
+`queue` и мутации яруса `push`, каждая обязана упасть на своём инварианте
+трассой длины из таблицы, иначе модель дрейфует молча. Остальное в двадцать
+минут гейта не влезает и идёт в `.github/workflows/model-full.yml`, раз
+в неделю и вручную: `small`, `lane`, `two`, `pool`, `both`, `livefix` и мутации
+яруса `full`, по заданию на каждую. Полная живость пула, `livep`, не влезает
+и в шесть часов задания: её гоняют руками перед выпуском, где менялся насос,
+и после правки модели. Правка модели, которая меняет трассу мутации, меняет
+таблицу тем же коммитом.
+
+```sh
+python3 tool/model_check.py run small               # одна настройка
+python3 tool/model_check.py mutations --only laneTwo
+python3 tool/model_check.py tier push --shard 1/3   # часть задания model
+python3 tool/model_check.py tier full --item pool   # задание model-full.yml
+python3 tool/model_check.py run livep --workers 6 --heap 14000
+```
 
 ## Оверрайды разработки
 

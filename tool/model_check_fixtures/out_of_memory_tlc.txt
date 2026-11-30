@@ -1,7 +1,7 @@
+Synthetic: written by hand around the message TLC prints when its heap runs out without a Java stack trace.
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
 Starting... (2026-11-28 23:12:01)
 Computing initial states...
 Finished computing initial states: 72 states generated, with 48 of them distinct.
-Error: Java ran out of memory. Out Of Memory: try a larger heap with -Xmx,
-or fewer workers.
+Java ran out of memory.  Running Java with a larger memory allocation pool (heap) may fix this.
 Finished in 03min 12s at (2026-11-28 23:15:37)
