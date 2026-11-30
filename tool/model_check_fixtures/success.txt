@@ -1,0 +1,33 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module SoloQueue
+Starting... (2026-11-28 23:14:32)
+Warning: The set ACCS has been defined to be a symmetry set but contains less than two elements.
+(Use the -nowarning option to disable this warning.)
+Computing initial states...
+Computed 2 initial states...
+Computed 4 initial states...
+Computed 8 initial states...
+Computed 16 initial states...
+Computed 32 initial states...
+Computed 64 initial states...
+Finished computing initial states: 72 states generated, with 48 of them distinct at 2026-11-28 23:14:33.
+Progress(3) at 2026-11-28 23:14:37: 18 072 states generated (18 072 s/min), 7 239 distinct states found (7 239 ds/min), 6 856 states left on queue.
+Progress(8) at 2026-11-28 23:15:37: 2 720 863 states generated (2 702 791 s/min), 596 490 distinct states found (589 251 ds/min), 248 788 states left on queue.
+Progress(10) at 2026-11-28 23:16:37: 5 636 179 states generated (2 915 316 s/min), 1 174 982 distinct states found (578 492 ds/min), 373 614 states left on queue.
+Progress(11) at 2026-11-28 23:17:37: 7 845 472 states generated (2 209 293 s/min), 1 677 651 distinct states found (502 669 ds/min), 473 161 states left on queue.
+Progress(12) at 2026-11-28 23:18:37: 9 820 634 states generated (1 975 162 s/min), 2 069 250 distinct states found (391 599 ds/min), 448 233 states left on queue.
+Progress(13) at 2026-11-28 23:19:37: 11 716 550 states generated (1 895 916 s/min), 2 352 316 distinct states found (283 066 ds/min), 279 999 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.5E-6
+  based on the actual fingerprints:  val = 5.8E-6
+13404016 states generated, 2616239 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 22.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 31 and the 95th percentile is 3).
+Finished in 05min 56s at (2026-11-28 23:20:26)

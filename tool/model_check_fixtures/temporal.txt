@@ -1,0 +1,332 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module SoloQueue
+Starting... (2026-11-28 23:36:17)
+Implied-temporal checking--satisfiability problem has 3 branches.
+Computing initial states...
+Computed 2 initial states...
+Computed 4 initial states...
+Finished computing initial states: 6 distinct states generated at 2026-11-28 23:36:19.
+Checking 3 branches of temporal properties for the current state space with 5253 total distinct states at (2026-11-28 23:36:23)
+Finished checking temporal properties in 00s at 2026-11-28 23:36:23
+Progress(3) at 2026-11-28 23:36:23: 2 300 states generated (2 300 s/min), 1 751 distinct states found (1 751 ds/min), 1 701 states left on queue.
+Checking 3 branches of temporal properties for the current state space with 80493 total distinct states at (2026-11-28 23:37:23)
+Finished checking temporal properties in 03s at 2026-11-28 23:37:26
+Progress(5) at 2026-11-28 23:37:26: 90 705 states generated (88 405 s/min), 26 860 distinct states found (25 109 ds/min), 16 820 states left on queue.
+Checking 3 branches of temporal properties for the current state space with 120303 total distinct states at (2026-11-28 23:38:26)
+Finished checking temporal properties in 06s at 2026-11-28 23:38:33
+Progress(6) at 2026-11-28 23:38:33: 148 598 states generated (57 893 s/min), 40 115 distinct states found (13 255 ds/min), 22 884 states left on queue.
+Checking 3 branches of temporal properties for the current state space with 164682 total distinct states at (2026-11-28 23:39:33)
+Finished checking temporal properties in 06s at 2026-11-28 23:39:40
+Progress(6) at 2026-11-28 23:39:40: 225 056 states generated (76 458 s/min), 54 894 distinct states found (14 779 ds/min), 26 712 states left on queue.
+Checking 3 branches of temporal properties for the current state space with 211338 total distinct states at (2026-11-28 23:40:40)
+Finished checking temporal properties in 22s at 2026-11-28 23:41:02
+Progress(7) at 2026-11-28 23:41:02: 306 796 states generated (81 740 s/min), 70 447 distinct states found (15 553 ds/min), 31 674 states left on queue.
+Checking 3 branches of temporal properties for the current state space with 265218 total distinct states at (2026-11-28 23:42:03)
+Finished checking temporal properties in 36s at 2026-11-28 23:42:39
+Progress(7) at 2026-11-28 23:42:39: 387 129 states generated (80 333 s/min), 88 406 distinct states found (17 959 ds/min), 38 580 states left on queue.
+Checking 3 branches of temporal properties for the current state space with 332592 total distinct states at (2026-11-28 23:43:39)
+Finished checking temporal properties in 42s at 2026-11-28 23:44:22
+Progress(7) at 2026-11-28 23:44:22: 477 131 states generated (90 002 s/min), 110 876 distinct states found (22 470 ds/min), 49 680 states left on queue.
+Progress(8) at 2026-11-28 23:45:22: 585 257 states generated (108 126 s/min), 136 419 distinct states found (25 543 ds/min), 60 830 states left on queue.
+Progress(8) at 2026-11-28 23:46:22: 730 244 states generated (144 987 s/min), 169 094 distinct states found (32 675 ds/min), 72 985 states left on queue.
+Checking 3 branches of temporal properties for the current state space with 659667 total distinct states at (2026-11-28 23:47:22)
+Error: Temporal properties were violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = (j1 :> "no" @@ j2 :> "no")
+/\ ac = (j1 :> "none" @@ j2 :> "none")
+/\ af = ( a1 :>
+      [ cn |-> TRUE,
+        time |-> "debounce",
+        core |-> "P",
+        pol |-> "join",
+        key |-> k1 ] )
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ lch = FALSE
+/\ out = (j1 :> "none" @@ j2 :> "none")
+/\ cl = "open"
+/\ cn = (j1 :> TRUE @@ j2 :> TRUE)
+/\ co = (j1 :> "none" @@ j2 :> "none")
+/\ pos = (j1 :> 0 @@ j2 :> 0)
+/\ rcb = FALSE
+/\ deb = (j1 :> 0 @@ j2 :> 0)
+/\ pl = (j1 :> "seq" @@ j2 :> "seq")
+/\ win = "none"
+/\ open = (j1 :> FALSE @@ j2 :> FALSE)
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = (j1 :> "none" @@ j2 :> "none")
+/\ st = (j1 :> "new" @@ j2 :> "new")
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 0
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = (a1 :> FALSE)
+/\ ths = (a1 :> FALSE)
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = (j1 :> nokey @@ j2 :> nokey)
+/\ seb = FALSE
+
+State 2: <AddNew line 266, col 3 to line 281, col 77 of module SoloQueue>
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = (j1 :> "no" @@ j2 :> "no")
+/\ ac = (j1 :> a1 @@ j2 :> "none")
+/\ af = ( a1 :>
+      [ cn |-> TRUE,
+        time |-> "debounce",
+        core |-> "P",
+        pol |-> "join",
+        key |-> k1 ] )
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ lch = FALSE
+/\ out = (j1 :> "none" @@ j2 :> "none")
+/\ cl = "open"
+/\ cn = (j1 :> TRUE @@ j2 :> TRUE)
+/\ co = (j1 :> "P" @@ j2 :> "none")
+/\ pos = (j1 :> 1 @@ j2 :> 0)
+/\ rcb = FALSE
+/\ deb = (j1 :> 1 @@ j2 :> 0)
+/\ pl = (j1 :> "seq" @@ j2 :> "seq")
+/\ win = "none"
+/\ open = (j1 :> TRUE @@ j2 :> FALSE)
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = (j1 :> "none" @@ j2 :> "none")
+/\ st = (j1 :> "queued" @@ j2 :> "new")
+/\ tsb = FALSE
+/\ due = TRUE
+/\ hi = 1
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = (a1 :> FALSE)
+/\ ths = (a1 :> FALSE)
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = (j1 :> k1 @@ j2 :> nokey)
+/\ seb = FALSE
+
+State 3: <Enqueue line 202, col 3 to line 259, col 32 of module SoloQueue>
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = (j1 :> "no" @@ j2 :> "no")
+/\ ac = (j1 :> a1 @@ j2 :> "none")
+/\ af = ( a1 :>
+      [ cn |-> TRUE,
+        time |-> "debounce",
+        core |-> "P",
+        pol |-> "join",
+        key |-> k1 ] )
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ lch = FALSE
+/\ out = (j1 :> "none" @@ j2 :> "none")
+/\ cl = "open"
+/\ cn = (j1 :> TRUE @@ j2 :> TRUE)
+/\ co = (j1 :> "P" @@ j2 :> "P")
+/\ pos = (j1 :> 1 @@ j2 :> 2)
+/\ rcb = FALSE
+/\ deb = (j1 :> 1 @@ j2 :> 0)
+/\ pl = (j1 :> "seq" @@ j2 :> "seq")
+/\ win = "none"
+/\ open = (j1 :> TRUE @@ j2 :> FALSE)
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = (j1 :> "none" @@ j2 :> "none")
+/\ st = (j1 :> "queued" @@ j2 :> "queued")
+/\ tsb = FALSE
+/\ due = TRUE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = (a1 :> FALSE)
+/\ ths = (a1 :> FALSE)
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = (j1 :> k1 @@ j2 :> k1)
+/\ seb = FALSE
+
+State 4: <PassStart line 412, col 3 to line 415, col 52 of module SoloQueue>
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = (j1 :> "no" @@ j2 :> "no")
+/\ ac = (j1 :> a1 @@ j2 :> "none")
+/\ af = ( a1 :>
+      [ cn |-> TRUE,
+        time |-> "debounce",
+        core |-> "P",
+        pol |-> "join",
+        key |-> k1 ] )
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ lch = FALSE
+/\ out = (j1 :> "none" @@ j2 :> "none")
+/\ cl = "open"
+/\ cn = (j1 :> TRUE @@ j2 :> TRUE)
+/\ co = (j1 :> "P" @@ j2 :> "P")
+/\ pos = (j1 :> 1 @@ j2 :> 2)
+/\ rcb = FALSE
+/\ deb = (j1 :> 1 @@ j2 :> 0)
+/\ pl = (j1 :> "seq" @@ j2 :> "seq")
+/\ win = "none"
+/\ open = (j1 :> TRUE @@ j2 :> FALSE)
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = (j1 :> "none" @@ j2 :> "none")
+/\ st = (j1 :> "queued" @@ j2 :> "queued")
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<"P">>
+/\ thr = (a1 :> FALSE)
+/\ ths = (a1 :> FALSE)
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = (j1 :> k1 @@ j2 :> k1)
+/\ seb = FALSE
+
+State 5: <Step line 433, col 3 to line 465, col 70 of module SoloQueue>
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = (j1 :> "no" @@ j2 :> "no")
+/\ ac = (j1 :> a1 @@ j2 :> "none")
+/\ af = ( a1 :>
+      [ cn |-> TRUE,
+        time |-> "debounce",
+        core |-> "P",
+        pol |-> "join",
+        key |-> k1 ] )
+/\ fob = FALSE
+/\ said = TRUE
+/\ stopped = FALSE
+/\ lch = FALSE
+/\ out = (j1 :> "none" @@ j2 :> "none")
+/\ cl = "open"
+/\ cn = (j1 :> TRUE @@ j2 :> TRUE)
+/\ co = (j1 :> "P" @@ j2 :> "P")
+/\ pos = (j1 :> 1 @@ j2 :> 2)
+/\ rcb = FALSE
+/\ deb = (j1 :> 1 @@ j2 :> 0)
+/\ pl = (j1 :> "seq" @@ j2 :> "seq")
+/\ win = "none"
+/\ open = (j1 :> TRUE @@ j2 :> FALSE)
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = (j1 :> "none" @@ j2 :> "none")
+/\ st = (j1 :> "queued" @@ j2 :> "queued")
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<"P">>
+/\ thr = (a1 :> FALSE)
+/\ ths = (a1 :> FALSE)
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = (j1 :> k1 @@ j2 :> k1)
+/\ seb = FALSE
+
+State 6: <CancelJob line 310, col 3 to line 323, col 54 of module SoloQueue>
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = (j1 :> "no" @@ j2 :> "no")
+/\ ac = (j1 :> a1 @@ j2 :> "none")
+/\ af = ( a1 :>
+      [ cn |-> TRUE,
+        time |-> "debounce",
+        core |-> "P",
+        pol |-> "join",
+        key |-> k1 ] )
+/\ fob = FALSE
+/\ said = TRUE
+/\ stopped = FALSE
+/\ lch = FALSE
+/\ out = (j1 :> "cancelled" @@ j2 :> "none")
+/\ cl = "open"
+/\ cn = (j1 :> TRUE @@ j2 :> TRUE)
+/\ co = (j1 :> "P" @@ j2 :> "P")
+/\ pos = (j1 :> 1 @@ j2 :> 2)
+/\ rcb = FALSE
+/\ deb = (j1 :> 0 @@ j2 :> 0)
+/\ pl = (j1 :> "seq" @@ j2 :> "seq")
+/\ win = "none"
+/\ open = (j1 :> FALSE @@ j2 :> FALSE)
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = (j1 :> "manual" @@ j2 :> "none")
+/\ st = (j1 :> "done" @@ j2 :> "queued")
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<"P">>
+/\ thr = (a1 :> FALSE)
+/\ ths = (a1 :> FALSE)
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = (j1 :> k1 @@ j2 :> k1)
+/\ seb = FALSE
+
+State 7: <LineSaid line 470, col 3 to line 474, col 51 of module SoloQueue>
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = (j1 :> "no" @@ j2 :> "no")
+/\ ac = (j1 :> a1 @@ j2 :> "none")
+/\ af = ( a1 :>
+      [ cn |-> TRUE,
+        time |-> "debounce",
+        core |-> "P",
+        pol |-> "join",
+        key |-> k1 ] )
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ lch = FALSE
+/\ out = (j1 :> "cancelled" @@ j2 :> "none")
+/\ cl = "open"
+/\ cn = (j1 :> TRUE @@ j2 :> TRUE)
+/\ co = (j1 :> "P" @@ j2 :> "P")
+/\ pos = (j1 :> 1 @@ j2 :> 2)
+/\ rcb = FALSE
+/\ deb = (j1 :> 0 @@ j2 :> 0)
+/\ pl = (j1 :> "seq" @@ j2 :> "seq")
+/\ win = "none"
+/\ open = (j1 :> FALSE @@ j2 :> FALSE)
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = (j1 :> "manual" @@ j2 :> "none")
+/\ st = (j1 :> "done" @@ j2 :> "queued")
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = (a1 :> FALSE)
+/\ ths = (a1 :> FALSE)
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = (j1 :> k1 @@ j2 :> k1)
+/\ seb = FALSE
+
+State 8: Stuttering
+Finished checking temporal properties in 27s at 2026-11-28 23:47:50
+973737 states generated, 219889 distinct states found, 91139 states left on queue.
+Finished in 11min 35s at (2026-11-28 23:47:50)

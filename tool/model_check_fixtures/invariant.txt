@@ -1,0 +1,314 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module SoloQueue
+Starting... (2026-11-28 23:12:01)
+Warning: The set ACCS has been defined to be a symmetry set but contains less than two elements.
+(Use the -nowarning option to disable this warning.)
+Computing initial states...
+Computed 2 initial states...
+Computed 4 initial states...
+Computed 8 initial states...
+Computed 16 initial states...
+Computed 32 initial states...
+Computed 64 initial states...
+Finished computing initial states: 72 states generated, with 48 of them distinct at 2026-11-28 23:12:01.
+Progress(3) at 2026-11-28 23:12:04: 26 882 states generated (26 882 s/min), 9 827 distinct states found (9 827 ds/min), 9 270 states left on queue.
+Progress(6) at 2026-11-28 23:13:05: 587 825 states generated (560 943 s/min), 136 559 distinct states found (126 732 ds/min), 71 204 states left on queue.
+Progress(7) at 2026-11-28 23:14:05: 1 044 457 states generated (456 632 s/min), 215 772 distinct states found (79 213 ds/min), 88 764 states left on queue.
+Error: Invariant NoIdleStall is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = (j1 :> "no" @@ j2 :> "no")
+/\ ac = (j1 :> "none" @@ j2 :> "none")
+/\ af = ( a1 :>
+      [ cn |-> FALSE,
+        time |-> "debounce",
+        core |-> "P",
+        pol |-> "replace",
+        key |-> k1 ] )
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ lch = FALSE
+/\ out = (j1 :> "none" @@ j2 :> "none")
+/\ cl = "open"
+/\ cn = (j1 :> TRUE @@ j2 :> TRUE)
+/\ co = (j1 :> "none" @@ j2 :> "none")
+/\ pos = (j1 :> 0 @@ j2 :> 0)
+/\ rcb = FALSE
+/\ deb = (j1 :> 0 @@ j2 :> 0)
+/\ pl = (j1 :> "seq" @@ j2 :> "seq")
+/\ win = "none"
+/\ open = (j1 :> FALSE @@ j2 :> FALSE)
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = (j1 :> "none" @@ j2 :> "none")
+/\ st = (j1 :> "new" @@ j2 :> "new")
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 0
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = (a1 :> FALSE)
+/\ ths = (a1 :> FALSE)
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = (j1 :> nokey @@ j2 :> nokey)
+/\ seb = FALSE
+
+State 2: <AddNew line 266, col 3 to line 281, col 77 of module SoloQueue>
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = (j1 :> "no" @@ j2 :> "no")
+/\ ac = (j1 :> a1 @@ j2 :> "none")
+/\ af = ( a1 :>
+      [ cn |-> FALSE,
+        time |-> "debounce",
+        core |-> "P",
+        pol |-> "replace",
+        key |-> k1 ] )
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ lch = FALSE
+/\ out = (j1 :> "none" @@ j2 :> "none")
+/\ cl = "open"
+/\ cn = (j1 :> FALSE @@ j2 :> TRUE)
+/\ co = (j1 :> "P" @@ j2 :> "none")
+/\ pos = (j1 :> 1 @@ j2 :> 0)
+/\ rcb = FALSE
+/\ deb = (j1 :> 1 @@ j2 :> 0)
+/\ pl = (j1 :> "seq" @@ j2 :> "seq")
+/\ win = "none"
+/\ open = (j1 :> TRUE @@ j2 :> FALSE)
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = (j1 :> "none" @@ j2 :> "none")
+/\ st = (j1 :> "queued" @@ j2 :> "new")
+/\ tsb = FALSE
+/\ due = TRUE
+/\ hi = 1
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = (a1 :> FALSE)
+/\ ths = (a1 :> FALSE)
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = (j1 :> k1 @@ j2 :> nokey)
+/\ seb = FALSE
+
+State 3: <Enqueue line 202, col 3 to line 259, col 32 of module SoloQueue>
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = (j1 :> "no" @@ j2 :> "no")
+/\ ac = (j1 :> a1 @@ j2 :> "none")
+/\ af = ( a1 :>
+      [ cn |-> FALSE,
+        time |-> "debounce",
+        core |-> "P",
+        pol |-> "replace",
+        key |-> k1 ] )
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ lch = FALSE
+/\ out = (j1 :> "none" @@ j2 :> "none")
+/\ cl = "open"
+/\ cn = (j1 :> FALSE @@ j2 :> FALSE)
+/\ co = (j1 :> "P" @@ j2 :> "P")
+/\ pos = (j1 :> 1 @@ j2 :> 2)
+/\ rcb = FALSE
+/\ deb = (j1 :> 1 @@ j2 :> 0)
+/\ pl = (j1 :> "seq" @@ j2 :> "seq")
+/\ win = "none"
+/\ open = (j1 :> TRUE @@ j2 :> FALSE)
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = (j1 :> "none" @@ j2 :> "none")
+/\ st = (j1 :> "queued" @@ j2 :> "queued")
+/\ tsb = FALSE
+/\ due = TRUE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = (a1 :> FALSE)
+/\ ths = (a1 :> FALSE)
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = (j1 :> k1 @@ j2 :> k1)
+/\ seb = FALSE
+
+State 4: <PassStart line 412, col 3 to line 415, col 52 of module SoloQueue>
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = (j1 :> "no" @@ j2 :> "no")
+/\ ac = (j1 :> a1 @@ j2 :> "none")
+/\ af = ( a1 :>
+      [ cn |-> FALSE,
+        time |-> "debounce",
+        core |-> "P",
+        pol |-> "replace",
+        key |-> k1 ] )
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ lch = FALSE
+/\ out = (j1 :> "none" @@ j2 :> "none")
+/\ cl = "open"
+/\ cn = (j1 :> FALSE @@ j2 :> FALSE)
+/\ co = (j1 :> "P" @@ j2 :> "P")
+/\ pos = (j1 :> 1 @@ j2 :> 2)
+/\ rcb = FALSE
+/\ deb = (j1 :> 1 @@ j2 :> 0)
+/\ pl = (j1 :> "seq" @@ j2 :> "seq")
+/\ win = "none"
+/\ open = (j1 :> TRUE @@ j2 :> FALSE)
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = (j1 :> "none" @@ j2 :> "none")
+/\ st = (j1 :> "queued" @@ j2 :> "queued")
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<"P">>
+/\ thr = (a1 :> FALSE)
+/\ ths = (a1 :> FALSE)
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = (j1 :> k1 @@ j2 :> k1)
+/\ seb = FALSE
+
+State 5: <Step line 433, col 3 to line 465, col 70 of module SoloQueue>
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = (j1 :> "no" @@ j2 :> "no")
+/\ ac = (j1 :> a1 @@ j2 :> "none")
+/\ af = ( a1 :>
+      [ cn |-> FALSE,
+        time |-> "debounce",
+        core |-> "P",
+        pol |-> "replace",
+        key |-> k1 ] )
+/\ fob = FALSE
+/\ said = TRUE
+/\ stopped = FALSE
+/\ lch = FALSE
+/\ out = (j1 :> "none" @@ j2 :> "none")
+/\ cl = "open"
+/\ cn = (j1 :> FALSE @@ j2 :> FALSE)
+/\ co = (j1 :> "P" @@ j2 :> "P")
+/\ pos = (j1 :> 1 @@ j2 :> 2)
+/\ rcb = FALSE
+/\ deb = (j1 :> 1 @@ j2 :> 0)
+/\ pl = (j1 :> "seq" @@ j2 :> "seq")
+/\ win = "none"
+/\ open = (j1 :> TRUE @@ j2 :> FALSE)
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = (j1 :> "none" @@ j2 :> "none")
+/\ st = (j1 :> "queued" @@ j2 :> "queued")
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<"P">>
+/\ thr = (a1 :> FALSE)
+/\ ths = (a1 :> FALSE)
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = (j1 :> k1 @@ j2 :> k1)
+/\ seb = FALSE
+
+State 6: <Merge line 286, col 3 to line 305, col 38 of module SoloQueue>
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = (j1 :> "no" @@ j2 :> "no")
+/\ ac = (j1 :> a1 @@ j2 :> "none")
+/\ af = ( a1 :>
+      [ cn |-> FALSE,
+        time |-> "debounce",
+        core |-> "P",
+        pol |-> "replace",
+        key |-> k1 ] )
+/\ fob = FALSE
+/\ said = TRUE
+/\ stopped = FALSE
+/\ lch = FALSE
+/\ out = (j1 :> "none" @@ j2 :> "none")
+/\ cl = "open"
+/\ cn = (j1 :> FALSE @@ j2 :> FALSE)
+/\ co = (j1 :> "P" @@ j2 :> "P")
+/\ pos = (j1 :> 3 @@ j2 :> 2)
+/\ rcb = FALSE
+/\ deb = (j1 :> 1 @@ j2 :> 0)
+/\ pl = (j1 :> "seq" @@ j2 :> "seq")
+/\ win = "none"
+/\ open = (j1 :> TRUE @@ j2 :> FALSE)
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = (j1 :> "none" @@ j2 :> "none")
+/\ st = (j1 :> "queued" @@ j2 :> "queued")
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 3
+/\ kob = FALSE
+/\ pass = <<"P">>
+/\ thr = (a1 :> FALSE)
+/\ ths = (a1 :> FALSE)
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = (j1 :> k1 @@ j2 :> k1)
+/\ seb = FALSE
+
+State 7: <LineSaid line 470, col 3 to line 474, col 51 of module SoloQueue>
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = (j1 :> "no" @@ j2 :> "no")
+/\ ac = (j1 :> a1 @@ j2 :> "none")
+/\ af = ( a1 :>
+      [ cn |-> FALSE,
+        time |-> "debounce",
+        core |-> "P",
+        pol |-> "replace",
+        key |-> k1 ] )
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ lch = FALSE
+/\ out = (j1 :> "none" @@ j2 :> "none")
+/\ cl = "open"
+/\ cn = (j1 :> FALSE @@ j2 :> FALSE)
+/\ co = (j1 :> "P" @@ j2 :> "P")
+/\ pos = (j1 :> 3 @@ j2 :> 2)
+/\ rcb = FALSE
+/\ deb = (j1 :> 1 @@ j2 :> 0)
+/\ pl = (j1 :> "seq" @@ j2 :> "seq")
+/\ win = "none"
+/\ open = (j1 :> TRUE @@ j2 :> FALSE)
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = (j1 :> "none" @@ j2 :> "none")
+/\ st = (j1 :> "queued" @@ j2 :> "queued")
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 3
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = (a1 :> FALSE)
+/\ ths = (a1 :> FALSE)
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = (j1 :> k1 @@ j2 :> k1)
+/\ seb = FALSE
+
+1167065 states generated, 245751 distinct states found, 103184 states left on queue.
+The depth of the complete state graph search is 7.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 31 and the 95th percentile is 3).
+Finished in 02min 28s at (2026-11-28 23:14:28)

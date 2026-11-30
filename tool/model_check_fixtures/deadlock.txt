@@ -1,0 +1,15 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Starting... (2026-11-28 23:12:01)
+Computing initial states...
+Finished computing initial states: 2 states generated.
+Error: Deadlock reached.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ lo = 0
+
+State 2: <Step line 433, col 3 to line 465, col 70 of module SoloQueue>
+/\ lo = 1
+
+37 states generated, 20 distinct states found, 3 states left on queue.
+The depth of the complete state graph search is 2.
+Finished in 00s at (2026-11-28 23:12:02)

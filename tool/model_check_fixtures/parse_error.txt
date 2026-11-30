@@ -1,0 +1,9 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Semantic processing of module SoloQueue
+***Parse Error***
+Was expecting "==== or more Module body"
+Encountered "Beginning of definition" at line 12, column 1 and token "Foo"
+
+Fatal errors while parsing TLA+ spec in file SoloQueue
+Error: Parsing or semantic analysis failed.
+Finished in 00s at (2026-11-28 23:12:01)

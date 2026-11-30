@@ -1,0 +1,7 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Starting... (2026-11-28 23:12:01)
+Computing initial states...
+Finished computing initial states: 72 states generated, with 48 of them distinct.
+Progress(9) at 2026-11-28 23:15:37: 2 720 863 states generated, 596 490 distinct states found, 248 788 states left on queue.
+Exception in thread "main" java.lang.OutOfMemoryError: Java heap space
+	at java.base/java.util.Arrays.copyOf(Arrays.java:3537)
