@@ -36,12 +36,14 @@ rejected there.
 The corpora are written by the generator of `model/solo/trace/`. `fresh`
 writes one from its seeds (PUSH_SEEDS or FULL_SEEDS by size), checks it
 against the known discrepancies of `model/solo/trace/known.txt` and counts
-its nested calls against NESTED_MIN. `push` is what the gate runs: before
+its nested calls against NESTED_MIN, which `--seeds` skips: the minimum is
+set for the corpora of the sizes. `push` is what the gate runs: before
 any TLC it reads the table `model/solo/trace/mutations.txt`, `known.txt`
 (whose seeds its corpora must still have) and the reference corpus
 `model/solo/trace/reference/`, whose files beyond its seeds are exactly the
 targeted scenarios of the generator; then the fixtures, the fresh corpus of
-size push, the seeds `pinned` of `known.txt` (each rejected at its event),
+size push, the targeted scenarios written anew (each must pass, as a fresh
+log does), the seeds `pinned` of `known.txt` (each rejected at its event),
 the reference corpus on the clean model and every targeted log of it under
 the mutation it is written for, which must reject it. `full` is the fresh
 corpus of size full and then `mutations`: the reference corpus against
@@ -1280,8 +1282,8 @@ def fixtures_command(args: argparse.Namespace) -> int:
 
 
 def fresh_command(args: argparse.Namespace) -> int:
-    """`trace fresh`: the fresh corpus of a size, against known.txt and
-    NESTED_MIN."""
+    """`trace fresh`: the fresh corpus of a size, against known.txt and,
+    without `--seeds`, NESTED_MIN."""
     known = load_known(KNOWN)
     _check_seed_sets(known)
     size = args.size
@@ -1293,14 +1295,17 @@ def fresh_command(args: argparse.Namespace) -> int:
         paths = generate(pathlib.Path(work) / size, seeds=seeds, size=size)
         results = tally.run([Task(size, p) for p in paths], known=known,
                             args=args, root=root)
-    tally.nested(size, results)
+    # NESTED_MIN is set for the corpora of the sizes, not for a seed list.
+    if args.seeds is None:
+        tally.nested(size, results)
     return tally.finish(root)
 
 
 def push_command(args: argparse.Namespace) -> int:
-    """`trace push`: fixtures, the fresh corpus of size push, the pinned
-    seeds and the reference corpus on the clean model, and every targeted
-    log of the reference under its mutant."""
+    """`trace push`: fixtures, the fresh corpus of size push with the
+    targeted scenarios written anew, the pinned seeds and the reference
+    corpus on the clean model, and every targeted log of the reference
+    under its mutant."""
     # Everything that can be red without TLC is, before the first run.
     load_trace_mutations(TRACE_MUTATIONS, set(mutation_names()))
     known = load_known(KNOWN)
@@ -1314,11 +1319,15 @@ def push_command(args: argparse.Namespace) -> int:
     with _corpus_dir() as work:
         work = pathlib.Path(work)
         fresh = generate(work / "push", seeds=PUSH_SEEDS, size="push")
+        # The targeted scenarios of the code as it is now: the reference
+        # holds them as they were written.
+        aimed = generate(work / "fresh-targeted", targeted=True)
         held = (generate(work / "pinned", seeds=pinned, size="push")
                 if pinned else [])
         tasks = (
             [Task("fixtures", p) for p in fixtures]
             + [Task("push", p) for p in fresh]
+            + [Task("fresh-targeted", p) for p in aimed]
             + [Task("pinned", p) for p in held]
             + [Task("reference", REFERENCE_DIR / f"{n}.json")
                for n in reference]

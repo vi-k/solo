@@ -1021,6 +1021,16 @@ class Nested(unittest.TestCase):
                 self.assertIn("said", out)
                 self.assertIn("minimum 1", out)
 
+    def test_a_seed_list_skips_the_minimum(self):
+        dart = FakeDart(make=lambda seed, size:
+                        seed_log(f"seed-{seed}", said=0))
+        env = Env(self, dart=dart)
+        code, out = env.run("fresh", "--seeds", "7")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("nested calls", out)
+        code, out = env.run("full")
+        self.assertIn("minimum 1", out)
+
 
 class Push(unittest.TestCase):
     def test_push_is_green(self):
@@ -1182,6 +1192,32 @@ class Targeted(unittest.TestCase):
         code, out = env.run("push")
         self.assertEqual(code, 1, out)
         self.assertIn("reference: 2 of 3 as expected", out)
+
+    def test_push_runs_the_targeted_scenarios_of_the_code(self):
+        env = self.env(catching_drain())
+        code, out = env.run("push")
+        self.assertEqual(code, 0, out)
+        self.assertIn(["--targeted", "all", "--out"],
+                      [a[:3] for a in env.dart.calls])
+        self.assertEqual(
+            [c for c in env.tlc.calls if c[0] == "fresh-targeted"],
+            [("fresh-targeted", "none", "drainDrop")])
+        self.assertIn("fresh-targeted: 1 of 1 as expected", out)
+
+    def test_a_rejected_fresh_targeted_log_is_red(self):
+        # The reference still passes: only the log of the code as it is
+        # now is rejected.
+        def decide(corpus, mut, log):
+            if corpus == "fresh-targeted":
+                return "rejected", 2
+            return default_decide(corpus, mut, log)
+
+        env = self.env(catching_drain(decide))
+        code, out = env.run("push")
+        self.assertEqual(code, 1, out)
+        self.assertIn("fresh-targeted: 0 of 1 as expected", out)
+        self.assertIn("reference: 3 of 3 as expected", out)
+        self.assertIn("not a known discrepancy", out)
 
 
 class Outputs(unittest.TestCase):
