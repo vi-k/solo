@@ -1,0 +1,373 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:solo_trace/solo_trace.dart';
+import 'package:test/test.dart';
+
+typedef Event = Map<String, Object?>;
+
+/// The calls of the test: without `in` outside a flush, with it nested.
+const calls = {'enqueue', 'add', 'cancel', 'keep', 'end', 'cancelAll', 'close'};
+
+/// The events only a flush or an elapse writes.
+const inner = {'window', 'start', 'said'};
+
+List<Event> eventsOf(Map<String, Object?> log) =>
+    (log['events']! as List).cast<Event>();
+
+Map<String, Object?> snapOf(Event e) => e['snap']! as Map<String, Object?>;
+
+Map<String, Map<String, Object?>> recordsOf(Map<String, Object?> snap) =>
+    (snap['jobs']! as Map).cast<String, Map<String, Object?>>();
+
+/// The snapshot of the first event after [at] that has one.
+Map<String, Object?>? nextSnap(List<Event> events, int at) {
+  for (var n = at + 1; n < events.length; n++) {
+    if (events[n].containsKey('snap')) return snapOf(events[n]);
+  }
+  return null;
+}
+
+void main() {
+  final logs = <Map<String, Object?>>[];
+
+  setUpAll(() {
+    for (var seed = 1; seed <= 40; seed++) {
+      logs.add(runSeed(seed));
+    }
+  });
+
+  test('a seed gives the same log twice', () {
+    for (var seed = 1; seed <= 20; seed++) {
+      expect(jsonEncode(runSeed(seed)), jsonEncode(runSeed(seed)));
+    }
+  });
+
+  test('different seeds give different logs', () {
+    final seen = {for (final log in logs) jsonEncode(log['events'])};
+    expect(seen, hasLength(logs.length));
+  });
+
+  test('a scenario keeps to its size', () {
+    for (final (size, maxCalls, maxJobs) in [
+      (ScenarioSize.push, 30, 10),
+      (ScenarioSize.full, 60, 16),
+    ]) {
+      var jobs = 0;
+      for (var seed = 1; seed <= 20; seed++) {
+        final log = runSeed(seed, size: size);
+        final events = eventsOf(log);
+        final outer = events.where(
+          (e) =>
+              !e.containsKey('in') &&
+              (calls.contains(e['do']) || e['do'] == 'flush'),
+        );
+        expect(outer.length, lessThanOrEqualTo(maxCalls));
+        expect((log['jobs']! as List).length, lessThanOrEqualTo(maxJobs));
+        expect((log['keys']! as List).length, lessThanOrEqualTo(2));
+        final cores = (log['cores']! as List).cast<Map<String, Object?>>();
+        expect(cores.map((c) => c['id']).join(), isIn(['L', 'P', 'LP']));
+        for (final core in cores.where((c) => c['id'] == 'P')) {
+          expect(core['cap'], anyOf(2, 3));
+        }
+        jobs = (log['jobs']! as List).length > jobs
+            ? (log['jobs']! as List).length
+            : jobs;
+      }
+      expect(jobs, greaterThan(maxJobs ~/ 2), reason: '$size');
+    }
+  });
+
+  test('every flush and elapse ends with quiet', () {
+    var flushes = 0;
+    for (final log in logs) {
+      final events = eventsOf(log);
+      Object? open;
+      for (final (n, e) in events.indexed) {
+        final kind = e['do'];
+        final where = '${log['name']} event ${n + 1}';
+        if (kind == 'flush' || kind == 'elapse') {
+          expect(open, isNull, reason: where);
+          open = kind;
+          flushes++;
+        } else if (kind == 'quiet') {
+          expect(open, isNotNull, reason: where);
+          open = null;
+        } else if (calls.contains(kind) && !e.containsKey('in')) {
+          expect(open, isNull, reason: where);
+        } else if (inner.contains(kind)) {
+          expect(open, isNotNull, reason: where);
+        }
+      }
+      if (events.last['do'] != 'error') {
+        expect(open, isNull, reason: '${log['name']} ends inside a $open');
+      }
+    }
+    expect(flushes, greaterThan(logs.length));
+  });
+
+  test('every job a snapshot names is in jobs', () {
+    for (final log in logs) {
+      final jobs = (log['jobs']! as List).toSet();
+      final created = <Object?>{};
+      for (final e in eventsOf(log)) {
+        for (final field in ['job', 'ret', 'group']) {
+          if (e[field] != null) expect(jobs, contains(e[field]));
+        }
+        if (e['do'] == 'enqueue') created.add(e['job']);
+        if (!e.containsKey('snap')) continue;
+        final snap = snapOf(e);
+        final records = recordsOf(snap);
+        // A snapshot names every job enqueued so far, and no other.
+        expect(records.keys.toSet(), created);
+        final queued = <Object?>[];
+        for (final queue in (snap['queues']! as Map).values) {
+          queued.addAll(queue as List);
+        }
+        expect(jobs, containsAll(queued));
+        expect(queued.toSet(), {
+          for (final MapEntry(:key, :value) in records.entries)
+            if (value['st'] == 'queued') key,
+        });
+      }
+    }
+  });
+
+  test('a window names the answer of canStart', () {
+    final answers = <Object?>{};
+    for (final log in logs) {
+      final events = eventsOf(log);
+      for (final (n, e) in events.indexed) {
+        if (e['do'] != 'window') continue;
+        final job = e['job'];
+        // The next event of the pass, past the calls nested in the window.
+        var next = n + 1;
+        while (next < events.length && events[next].containsKey('in')) {
+          next++;
+        }
+        if (next != n + 1 || next == events.length) continue;
+        final after = events[next];
+        if (after['do'] == 'error') continue;
+        answers.add(e['answer']);
+        if (e['answer'] == true) {
+          expect(after, {'do': 'start', 'job': job});
+        } else {
+          expect(after['do'], isNot('start'));
+          final record = recordsOf(nextSnap(events, n)!)[job]!;
+          expect(record['why'], 'rules');
+          expect(record['started'], false);
+        }
+      }
+    }
+    expect(answers, {true, false});
+  });
+
+  test('a window and a checked line name the ended jobs that are finished', () {
+    var named = 0;
+    for (final log in logs) {
+      final events = eventsOf(log);
+      final ended = <Object?>{};
+      var last = <String, Map<String, Object?>>{};
+      for (final (n, e) in events.indexed) {
+        if (e['do'] == 'end') ended.add(e['job']);
+        if (e.containsKey('snap')) last = recordsOf(snapOf(e));
+        final checked =
+            e['do'] == 'window' || (e['do'] == 'said' && e['checked'] == true);
+        if (!checked) continue;
+        final done = (e['done']! as List).toSet();
+        named += done.length;
+        expect(ended, containsAll(done));
+        // Finished before: finished still.
+        for (final job in ended) {
+          if (last[job]?['st'] == 'done') expect(done, contains(job));
+        }
+        // Named finished: finished after.
+        final after = nextSnap(events, n);
+        if (after == null) continue;
+        for (final job in done) {
+          expect(recordsOf(after)[job]!['st'], 'done');
+        }
+      }
+    }
+    expect(named, greaterThan(0));
+  });
+
+  test('no keep after the controller is finished', () {
+    var keeps = 0;
+    var closed = 0;
+    for (final log in logs) {
+      Object? cl = 'open';
+      for (final e in eventsOf(log)) {
+        if (e['do'] == 'keep') {
+          expect(cl, isNot('closed'), reason: '${log['name']}');
+          keeps++;
+        }
+        if (e.containsKey('snap')) cl = snapOf(e)['cl'];
+      }
+      if (cl == 'closed') closed++;
+    }
+    expect(keeps, greaterThan(0));
+    expect(closed, greaterThan(0));
+  });
+
+  test('a refused droppable duplicate returns the older job', () {
+    var duplicates = 0;
+    for (final log in logs) {
+      final enqueued = <Object?, Event>{};
+      for (final e in eventsOf(log)) {
+        if (e['do'] != 'enqueue') continue;
+        final records = recordsOf(snapOf(e));
+        final job = e['job'];
+        enqueued[job] = e;
+        if (records[job]!['why'] != 'dup') {
+          expect(e['ret'], job);
+          continue;
+        }
+        duplicates++;
+        expect(e['pol'], 'drop');
+        final older = enqueued[e['ret']]!;
+        expect(e['ret'], isNot(job));
+        expect(older['core'], e['core']);
+        expect(older['key'], e['key']);
+        expect(records[e['ret']]!['out'], 'none');
+      }
+    }
+    expect(duplicates, greaterThan(0));
+  });
+
+  test('why and started come only with a cancelled outcome', () {
+    final whys = <Object?>{};
+    for (final log in logs) {
+      for (final e in eventsOf(log)) {
+        if (!e.containsKey('snap')) continue;
+        for (final record in recordsOf(snapOf(e)).values) {
+          if (record['out'] == 'cancelled') {
+            whys.add(record['why']);
+            expect(record['started'], isA<bool>());
+          } else {
+            expect(record['why'], isNull);
+            expect(record['started'], isNull);
+          }
+          if (record['taken'] == true) expect(record['st'], 'running');
+          if (record['st'] == 'done') expect(record['out'], isNot('none'));
+        }
+      }
+    }
+    expect(whys, {'rules', 'closed', 'dup', 'replaced', 'manual'});
+  });
+
+  test('nested calls come from the rules and from the line only', () {
+    final from = <Object?>{};
+    for (final log in logs) {
+      Event? callback;
+      for (final e in eventsOf(log)) {
+        if (!e.containsKey('in')) {
+          callback = e;
+          continue;
+        }
+        from.add(e['in']);
+        expect(calls, contains(e['do']));
+        if (e['in'] == 'window') {
+          expect(callback?['do'], 'window');
+        } else {
+          expect(e['in'], 'said');
+          expect(callback?['do'], 'said');
+          expect(callback?['checked'], true);
+        }
+      }
+    }
+    expect(from, {'window', 'said'});
+  });
+
+  test('a throwing nested call ends the log with an error event', () {
+    var thrown = 0;
+    for (var seed = 1; seed <= 20; seed++) {
+      final events = eventsOf(
+        runSeed(seed, inKeepWhile: (writeState) => writeState()),
+      );
+      final errors = events.where((e) => e['do'] == 'error');
+      final window = events.indexWhere(
+        (e) => e['do'] == 'window' && e['answer'] == true,
+      );
+      if (window < 0) {
+        expect(errors, isEmpty);
+        continue;
+      }
+      thrown++;
+      expect(errors, hasLength(1));
+      expect(events.last['do'], 'error');
+      expect(events.last['message'], contains('keepWhile'));
+      // Thrown in the keepWhile of that very job, right after its window.
+      expect(
+        events.sublist(window + 1, events.length - 1),
+        everyElement(contains('in')),
+      );
+    }
+    expect(thrown, greaterThan(0));
+  });
+
+  test('seeds 1..20 nest calls in the rules and in the line', () {
+    final nested = <Object?, int>{};
+    for (var seed = 1; seed <= 20; seed++) {
+      for (final e in eventsOf(runSeed(seed))) {
+        if (e.containsKey('in')) {
+          nested[e['in']] = (nested[e['in']] ?? 0) + 1;
+        }
+      }
+    }
+    expect(nested['window'], greaterThan(0));
+    expect(nested['said'], greaterThan(0));
+  });
+
+  test('targeted scenarios are named by the mutations they catch', () {
+    expect(targetedNames, targetedMutant.keys.toList());
+    expect(() => runTargeted('no-such-scenario'), throwsArgumentError);
+  });
+
+  test('the command line writes a log for every seed', () async {
+    final out = await Directory.systemTemp.createTemp('solo-trace-test-');
+    addTearDown(() => out.delete(recursive: true));
+    final seeds = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'bin/generate.dart',
+      '--seeds',
+      '3..5,9',
+      '--out',
+      out.path,
+    ]);
+    expect(seeds.exitCode, 0, reason: '${seeds.stderr}');
+    final names = [for (final f in out.listSync()) f.uri.pathSegments.last]
+      ..sort();
+    expect(names, ['seed-3.json', 'seed-4.json', 'seed-5.json', 'seed-9.json']);
+    final written = File('${out.path}/seed-4.json').readAsStringSync();
+    expect(jsonDecode(written), jsonDecode(jsonEncode(runSeed(4))));
+
+    final all = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'bin/generate.dart',
+      '--targeted',
+      'all',
+      '--out',
+      '${out.path}/targeted',
+    ]);
+    expect(all.exitCode, 0, reason: '${all.stderr}');
+
+    final mutants = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'bin/generate.dart',
+      '--targeted-mutants',
+    ]);
+    expect(mutants.exitCode, 0, reason: '${mutants.stderr}');
+    expect(jsonDecode(mutants.stdout as String), targetedMutant);
+
+    final bad = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'bin/generate.dart',
+      '--seeds',
+      '5..3',
+      '--out',
+      out.path,
+    ]);
+    expect(bad.exitCode, isNot(0));
+  });
+}
