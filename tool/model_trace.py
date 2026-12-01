@@ -37,10 +37,13 @@ The corpora are written by the generator of `model/solo/trace/`. `fresh`
 writes one from its seeds (PUSH_SEEDS or FULL_SEEDS by size), checks it
 against the known discrepancies of `model/solo/trace/known.txt` and counts
 its nested calls against NESTED_MIN. `push` is what the gate runs: before
-any TLC it reads the reference corpus `model/solo/trace/reference/` and the
-table `model/solo/trace/mutations.txt`; then the fixtures, the fresh corpus
-of size push, the seeds `pinned` of `known.txt` (each rejected at its
-event) and the reference corpus on the clean model. `full` is the fresh
+any TLC it reads the table `model/solo/trace/mutations.txt`, `known.txt`
+(whose seeds its corpora must still have) and the reference corpus
+`model/solo/trace/reference/`, whose files beyond its seeds are exactly the
+targeted scenarios of the generator; then the fixtures, the fresh corpus of
+size push, the seeds `pinned` of `known.txt` (each rejected at its event),
+the reference corpus on the clean model and every targeted log of it under
+the mutation it is written for, which must reject it. `full` is the fresh
 corpus of size full and then `mutations`: the reference corpus against
 every mutation of the model, each caught or missed as the table says;
 `--measure` prints the rows instead. `update-reference` writes the
@@ -67,7 +70,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 
 import model_check
 
@@ -679,6 +682,12 @@ def targeted_mutants() -> dict[str, str]:
     for name in data:
         if not FILE_NAME.fullmatch(name) or SEED_NAME.fullmatch(name):
             raise RuntimeError(f"{name!r} cannot name a targeted scenario")
+    unknown = sorted(set(data.values()) - set(mutation_names()))
+    if unknown:
+        raise RuntimeError(
+            "targeted scenarios for no mutation of model/solo/mutations.txt: "
+            + ", ".join(unknown)
+        )
     return data
 
 
@@ -771,13 +780,15 @@ def _seed_order(name: str) -> tuple:
     return (0, int(m.group(1)), "") if m else (1, 0, name)
 
 
-def load_reference(path: pathlib.Path) -> dict[str, dict]:
+def load_reference(
+    path: pathlib.Path, targeted: Collection[str]
+) -> dict[str, dict]:
     """The logs of the reference corpus by name.
 
     A `RuntimeError` when a `seed-N.json` of REFERENCE_SEEDS is missing,
-    when there are seeds beyond them, when a log names itself otherwise
-    than its file or breaks the grammar. The other files are the targeted
-    scenarios.
+    when there are seeds beyond them, when the other files are not exactly
+    the targeted scenarios `targeted` names, when a log names itself
+    otherwise than its file or breaks the grammar.
     """
     if not path.is_dir():
         raise RuntimeError(f"no reference corpus: {path}")
@@ -802,6 +813,18 @@ def load_reference(path: pathlib.Path) -> dict[str, dict]:
     if extra:
         raise RuntimeError(
             f"reference {path}: {_few(extra)} not in REFERENCE_SEEDS"
+        )
+    others = {n for n in logs if not SEED_NAME.fullmatch(n)}
+    missing = sorted(f"{n}.json" for n in set(targeted) - others)
+    if missing:
+        raise RuntimeError(
+            f"reference {path}: no {_few(missing)} of the targeted scenarios"
+        )
+    extra = sorted(f"{n}.json" for n in others - set(targeted))
+    if extra:
+        raise RuntimeError(
+            f"reference {path}: {_few(extra)} is no targeted scenario of "
+            "the generator"
         )
     return logs
 
@@ -863,18 +886,52 @@ def replacement_seed(
     return n
 
 
-def _check_seed_sets(pinned: Sequence[int]) -> None:
-    """REFERENCE_SEEDS share no seed with a fresh corpus or a pinned one."""
+def _check_seed_sets(known: dict) -> None:
+    """The seed sets are apart, and known.txt names only logs its corpora
+    have.
+
+    REFERENCE_SEEDS share no seed with a fresh corpus or a pinned one, and
+    a pinned seed is in no fresh corpus. A line of `push` or `full` whose
+    seed its corpus no longer has would never be checked again.
+    """
     ref = set(REFERENCE_SEEDS)
-    for what, seeds in (
-        ("the fresh corpora", set(PUSH_SEEDS) | set(FULL_SEEDS)),
-        ("the pinned seeds of known.txt", set(pinned)),
+    pinned = set(pinned_seeds(known))
+    fresh = set(PUSH_SEEDS) | set(FULL_SEEDS)
+    held = "the pinned seeds of known.txt"
+    for what, seeds, other, others in (
+        ("REFERENCE_SEEDS", ref, "the fresh corpora", fresh),
+        ("REFERENCE_SEEDS", ref, held, pinned),
+        (held, pinned, "the fresh corpora", fresh),
     ):
-        both = ref & seeds
+        both = seeds & others
         if both:
             raise ValueError(
-                f"REFERENCE_SEEDS share seeds with {what}: {sorted(both)}"
+                f"{what} share seeds with {other}: {sorted(both)}"
             )
+    for corpus in ("push", "full"):
+        stale = sorted(
+            name for c, name in known
+            if c == corpus
+            and int(SEED_NAME.fullmatch(name).group(1))
+            not in _seeds_of(corpus)
+        )
+        if stale:
+            raise ValueError(
+                f"known.txt names {corpus} {', '.join(stale)}, which the "
+                f"{corpus} corpus does not have: remove the line"
+            )
+
+
+def judge_targeted(mut: str, v: TraceVerdict) -> tuple[bool, str]:
+    """Is the verdict of its mutant on a targeted log green: the mutation
+    the scenario is written for must reject it."""
+    if v.kind == "error":
+        return False, "error"
+    if v.kind == "rejected":
+        return True, f"rejected by its mutant {mut}"
+    return False, (
+        f"its mutant {mut} passes it: the scenario no longer catches it"
+    )
 
 
 def judge(
@@ -1128,17 +1185,24 @@ class _Tally:
         results = []
         for r in check_tasks(tasks, jobs=args.jobs, heap=args.heap,
                              root=root):
+            targeted = r.task.corpus == "targeted"
             if r.task.corpus == "fixtures":
                 ok, note = _judge_fixture(r)
+            elif targeted:
+                ok, note = judge_targeted(r.task.mut, r.verdict)
             else:
                 ok, note = judge(r.task.corpus, r.task.path.stem, r.verdict,
                                  known)
             counts = self.counts.setdefault(r.task.corpus, [0, 0])
             counts[0] += ok
             counts[1] += 1
-            line = f"{'ok' if ok else 'FAIL':4} {r.task.corpus} " + _describe(
-                r.name, r.log, r.verdict, r.problem
-            )
+            if targeted and ok:
+                # Rejected as it must be: where, and nothing more.
+                line = (f"ok   targeted {r.name} under {r.task.mut}: "
+                        f"rejected at {r.verdict.rejected_at}")
+            else:
+                line = (f"{'ok' if ok else 'FAIL':4} {r.task.corpus} "
+                        + _describe(r.name, r.log, r.verdict, r.problem))
             if not ok or note.startswith("known"):
                 line += f"\n  {note}"
             print(line, flush=True)
@@ -1219,6 +1283,7 @@ def fresh_command(args: argparse.Namespace) -> int:
     """`trace fresh`: the fresh corpus of a size, against known.txt and
     NESTED_MIN."""
     known = load_known(KNOWN)
+    _check_seed_sets(known)
     size = args.size
     seeds = (list(_seeds_of(size)) if args.seeds is None
              else parse_seeds(args.seeds))
@@ -1234,13 +1299,15 @@ def fresh_command(args: argparse.Namespace) -> int:
 
 def push_command(args: argparse.Namespace) -> int:
     """`trace push`: fixtures, the fresh corpus of size push, the pinned
-    seeds and the reference corpus on the clean model."""
+    seeds and the reference corpus on the clean model, and every targeted
+    log of the reference under its mutant."""
     # Everything that can be red without TLC is, before the first run.
-    reference = load_reference(REFERENCE_DIR)
     load_trace_mutations(TRACE_MUTATIONS, set(mutation_names()))
     known = load_known(KNOWN)
     pinned = pinned_seeds(known)
-    _check_seed_sets(pinned)
+    _check_seed_sets(known)
+    targeted = targeted_mutants()
+    reference = load_reference(REFERENCE_DIR, targeted)
     fixtures = _fixture_paths()
     root = _log_dir()
     tally = _Tally()
@@ -1255,6 +1322,8 @@ def push_command(args: argparse.Namespace) -> int:
             + [Task("pinned", p) for p in held]
             + [Task("reference", REFERENCE_DIR / f"{n}.json")
                for n in reference]
+            + [Task("targeted", REFERENCE_DIR / f"{n}.json", mut)
+               for n, mut in targeted.items()]
         )
         results = tally.run(tasks, known=known, args=args, root=root)
     tally.nested("push", results)
@@ -1305,7 +1374,7 @@ def mutations_command(args: argparse.Namespace) -> int:
                 f"not mutations of model/solo/mutations.txt: {unknown}"
             )
     chosen = [n for n in names if not args.only or n in args.only]
-    reference = load_reference(REFERENCE_DIR)
+    reference = load_reference(REFERENCE_DIR, targeted_mutants())
     table = (None if args.measure
              else load_trace_mutations(TRACE_MUTATIONS, set(names)))
     root = _log_dir()
@@ -1360,7 +1429,7 @@ def update_reference_command(args: argparse.Namespace) -> int:
     """`trace update-reference`: a new reference corpus, checked whole on
     the clean model before it replaces the old one."""
     known = load_known(KNOWN)
-    _check_seed_sets(pinned_seeds(known))
+    _check_seed_sets(known)
     root = _log_dir()
     tally = _Tally()
     with _corpus_dir() as work:

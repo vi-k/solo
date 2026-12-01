@@ -28,7 +28,21 @@ enum ScenarioSize {
 
 /// Every targeted scenario by its name, with the mutation of the model it
 /// is written to catch.
-const Map<String, String> targetedMutant = {};
+///
+/// A random scenario rarely builds the shape these mutations break: a group
+/// of a pool waiting for its timer with a job of its key behind it, a drain
+/// whose last waiting job is dropped, a group dropped in the interval of a
+/// throttle, a close over a running job that refuses cancellation. A
+/// targeted scenario builds it on purpose and runs on the code
+/// as a seed does; its log is in the reference corpus, where the clean model
+/// must pass it and this mutation must reject it.
+const Map<String, String> targetedMutant = {
+  'lineKeepsStepping': 'lineKeepsStepping',
+  'noPumpOnUnlink': 'noPumpOnUnlink',
+  'noPumpOnDrainDrop': 'noPumpOnDrainDrop',
+  'dropStopsInterval': 'dropStopsInterval',
+  'closeIgnoresRefusal': 'closeIgnoresRefusal',
+};
 
 /// The names of the targeted scenarios, as [runTargeted] takes them.
 final List<String> targetedNames = List.unmodifiable(targetedMutant.keys);
@@ -45,11 +59,177 @@ Map<String, Object?> runSeed(
 
 /// The log of the targeted scenario [name], one of [targetedNames].
 Map<String, Object?> runTargeted(String name) {
-  if (!targetedMutant.containsKey(name)) {
+  final script = targetedMutant.containsKey(name) ? _scripts[name] : null;
+  if (script == null) {
     throw ArgumentError.value(name, 'name', 'is not a targeted scenario');
   }
-  throw UnsupportedError('the targeted scenario $name has no script');
+  return _Run(name, Random(0), ScenarioSize.push, null, script).go();
 }
+
+/// A call of a targeted scenario: one of the test when [from] is null,
+/// otherwise one nested in the callback it names.
+typedef _Call = void Function(_Run run, String? from);
+
+/// A targeted scenario: the controller, its keys and its accumulator, the
+/// calls of the test in their order, and the calls nested in a checked line
+/// of `Solo.debug`. Every argument a seed would draw is written here, and
+/// the rules of a job nest nothing, so the scenario draws nothing.
+final class _Script {
+  _Script({
+    required this.cores,
+    this.cap,
+    this.keys = const [],
+    this.acc,
+    required this.calls,
+    this.lines = const {},
+  });
+
+  final List<String> cores;
+  final int? cap;
+  final List<String> keys;
+  final _AccSetup? acc;
+  final List<_Call> calls;
+
+  /// A call nested in a checked line, by its number in the log from 1.
+  final Map<int, _Call> lines;
+}
+
+/// The scripts of [targetedMutant], by name.
+final _scripts = <String, _Script>{
+  // A group of the pool waits for its debounce with a job of its key behind
+  // it; the empty step of the pool says its line, and a cancel there unlinks
+  // the group. The pump must come back: the pool no longer knows it is in
+  // its step while it says the line.
+  'lineKeepsStepping': _Script(
+    cores: ['P'],
+    cap: 2,
+    keys: ['k1'],
+    acc: _keyedDebounce,
+    calls: [
+      _addTo(),
+      _enqueueIn('P', key: 'k1'),
+      _flushAll,
+      _endOf('j2'),
+      _flushAll,
+    ],
+    lines: {1: _cancelOf('j1')},
+  ),
+  // The same group and job, and the cancel made by the test between two
+  // flushes: the pump must come back.
+  'noPumpOnUnlink': _Script(
+    cores: ['P'],
+    cap: 2,
+    keys: ['k1'],
+    acc: _keyedDebounce,
+    calls: [
+      _addTo(),
+      _enqueueIn('P', key: 'k1'),
+      _flushAll,
+      _cancelOf('j1'),
+      _flushAll,
+      _endOf('j2'),
+      _flushAll,
+    ],
+  ),
+  // A drain whose pump stands: its only waiting job is a group waiting for
+  // its debounce. A cancel of the group must bring the pump back, and the
+  // pump ends the drain.
+  'noPumpOnDrainDrop': _Script(
+    cores: ['P'],
+    cap: 2,
+    acc: _AccSetup('P', null, 'debounce', 50, AccumulationPolicy.join, true),
+    calls: [
+      _addTo(),
+      _flushAll,
+      _closeWith(drain: true),
+      _flushAll,
+      _cancelOf('j1'),
+      _flushAll,
+    ],
+  ),
+  // A throttle group starts and its interval with it; the next group waits
+  // for the interval and is cancelled. The interval runs on: a third group
+  // waits for it too, until an elapse ends it.
+  'dropStopsInterval': _Script(
+    cores: ['P'],
+    cap: 2,
+    acc: _AccSetup('P', null, 'throttle', 50, AccumulationPolicy.join, true),
+    calls: [
+      _addTo(),
+      _flushAll,
+      _addTo(),
+      _flushAll,
+      _cancelOf('j2'),
+      _addTo(),
+      _flushAll,
+      _endOf('j1'),
+      _elapseFor(60),
+      _endOf('j3'),
+      _flushAll,
+    ],
+  ),
+  // A close that cancels while a job with `cancellable: false` runs: the
+  // close must not ask it, and it ends done once its body returns.
+  'closeIgnoresRefusal': _Script(
+    cores: ['L'],
+    calls: [
+      _enqueueIn('L', cancellable: false),
+      _flushAll,
+      _closeWith(drain: false),
+      _endOf('j1'),
+      _flushAll,
+    ],
+  ),
+};
+
+/// An accumulator of the pool with the key `k1` and a debounce.
+final _keyedDebounce = _AccSetup(
+  'P',
+  'k1',
+  'debounce',
+  50,
+  AccumulationPolicy.join,
+  true,
+);
+
+_Call _enqueueIn(
+  String core, {
+  String? key,
+  Policy policy = Policy.sequential,
+  bool cancellable = true,
+  bool first = false,
+  bool answer = true,
+}) =>
+    (run, from) => run._guard(
+      'enqueue',
+      () => run._enqueueWith(
+        from,
+        core: core,
+        policy: policy,
+        key: key,
+        cancellable: cancellable,
+        first: first,
+        answer: answer,
+      ),
+    );
+
+_Call _addTo({bool answer = true}) =>
+    (run, from) => run._guard('add', () => run._add(from, () => answer));
+
+_Call _cancelOf(String job) =>
+    (run, from) =>
+        run._guard('cancel', () => run._cancel(run._named(job), from));
+
+_Call _endOf(String job) =>
+    (run, from) => run._guard('end', () => run._end(run._named(job), from));
+
+_Call _closeWith({required bool drain}) =>
+    (run, from) => run._guard('close', () => run._close(drain, from));
+
+void _flushAll(_Run run, String? from) => run._guard('flush', run._flush);
+
+_Call _elapseFor(int ms) =>
+    (run, from) => run._guard('elapse', () => run._elapse(ms));
 
 /// The line of `Solo.debug` that a step of a core took nothing after.
 const _emptyStep = ': queue has no ready jobs';
@@ -141,18 +321,22 @@ final class _AccSetup {
 /// Every choice comes from [random], in the order the scenario makes it,
 /// and looks at the code only as its input: which jobs there are, which
 /// bodies began and have not had their `end`. So a seed gives the same log
-/// every time.
+/// every time. A targeted scenario makes no choice: its [script] names
+/// every call with its arguments, and [random] is never asked.
 ///
 /// A scenario has one accumulator or none. Its groups are jobs of the
 /// scenario as well, named when `add` gives back a job the log does not
 /// know yet; their rules are the accumulator's, one for every group.
 final class _Run {
-  _Run(this.name, this.random, this.size, this.inKeepWhile);
+  _Run(this.name, this.random, this.size, this.inKeepWhile, [this.script]);
 
   final String name;
   final Random random;
   final ScenarioSize size;
   final void Function(void Function() writeState)? inKeepWhile;
+
+  /// The targeted scenario this run plays, or null for a seed.
+  final _Script? script;
 
   final journal = Journal();
   late final List<String> _cores;
@@ -177,30 +361,42 @@ final class _Run {
   /// The job whose `canStart` runs.
   _Entry? _window;
 
+  /// The checked lines the log has so far.
+  var _checkedLines = 0;
+
   /// Whether a callback of the caller's code runs: no call nests in a
   /// nested call.
   var _inCallback = false;
 
   Map<String, Object?> go() {
-    _cores = const [
-      ['L'],
-      ['P'],
-      ['L', 'P'],
-    ][random.nextInt(3)];
-    _cap = _cores.contains('P') ? 2 + random.nextInt(2) : null;
-    _keys = [for (var k = 1, n = random.nextInt(3); k <= n; k++) 'k$k'];
-    final half = size.calls ~/ 2;
-    final calls = half + 1 + random.nextInt(size.calls - half);
-    _setup = random.nextBool()
-        ? _AccSetup(
-            _any(_cores),
-            _keys.isNotEmpty && random.nextBool() ? _any(_keys) : null,
-            _any(const ['none', 'debounce', 'throttle', 'late']),
-            10 * (1 + random.nextInt(5)),
-            _any(AccumulationPolicy.values),
-            random.nextInt(8) != 0,
-          )
-        : null;
+    final script = this.script;
+    var calls = 0;
+    if (script != null) {
+      _cores = script.cores;
+      _cap = script.cap;
+      _keys = script.keys;
+      _setup = script.acc;
+    } else {
+      _cores = const [
+        ['L'],
+        ['P'],
+        ['L', 'P'],
+      ][random.nextInt(3)];
+      _cap = _cores.contains('P') ? 2 + random.nextInt(2) : null;
+      _keys = [for (var k = 1, n = random.nextInt(3); k <= n; k++) 'k$k'];
+      final half = size.calls ~/ 2;
+      calls = half + 1 + random.nextInt(size.calls - half);
+      _setup = random.nextBool()
+          ? _AccSetup(
+              _any(_cores),
+              _keys.isNotEmpty && random.nextBool() ? _any(_keys) : null,
+              _any(const ['none', 'debounce', 'throttle', 'late']),
+              10 * (1 + random.nextInt(5)),
+              _any(AccumulationPolicy.values),
+              random.nextInt(8) != 0,
+            )
+          : null;
+    }
     final debug = Solo.debug;
     Solo.debug = _line;
     try {
@@ -209,7 +405,11 @@ final class _Run {
           _async = async;
           _ctl = _Lanes(_cores, _cap);
           _accumulate();
-          _play(calls);
+          if (script != null) {
+            _playScript(script);
+          } else {
+            _play(calls);
+          }
         }),
         (error, stackTrace) => journal.error('uncaught: $error'),
       );
@@ -264,6 +464,13 @@ final class _Run {
     if (!journal.isOver) _call(_Move.flush, null);
   }
 
+  void _playScript(_Script script) {
+    for (final call in script.calls) {
+      if (journal.isOver) return;
+      call(this, null);
+    }
+  }
+
   /// The calls of the test made so far, nested ones not counted.
   var _made = 0;
 
@@ -312,61 +519,87 @@ final class _Run {
     if (move != null) _call(move, from);
   }
 
-  void _call(_Move move, String? from) {
-    try {
-      switch (move) {
-        case _Move.enqueue:
-          _enqueue(from);
-        case _Move.add:
-          _add(from);
-        case _Move.cancel:
-          final target = _any(_jobs);
-          unawaited(target.job.cancel());
-          journal.call(
-            {'do': 'cancel', 'job': target.name},
-            from: from,
-            snap: _snap(),
-          );
-        case _Move.keep:
-          _keep(from);
-        case _Move.end:
-          final target = _any(_endable);
-          target.body.complete();
-          journal.call({'do': 'end', 'job': target.name}, from: from);
-        case _Move.cancelAll:
-          final force = random.nextBool();
-          unawaited(_ctl.cancelAll(force: force));
-          journal.call(
-            {'do': 'cancelAll', 'force': force},
-            from: from,
-            snap: _snap(),
-          );
-        case _Move.close:
-          final drain = random.nextBool();
-          _closed = true;
-          unawaited(
-            _ctl.close(
-              mode: drain ? SoloCloseMode.drain : SoloCloseMode.cancel,
-            ),
-          );
-          journal.call(
-            {'do': 'close', 'mode': drain ? 'drain' : 'cancel'},
-            from: from,
-            snap: _snap(),
-          );
-        case _Move.flush:
-          journal.run({'do': 'flush'});
-          _async.flushMicrotasks();
-          journal.quiet(_snap());
-        case _Move.elapse:
-          final ms = 10 * (1 + random.nextInt(6));
-          journal.run({'do': 'elapse', 'ms': ms});
-          _async.elapse(Duration(milliseconds: ms));
-          journal.quiet(_snap());
-      }
-    } on Object catch (error) {
-      journal.error('${move.name}: $error');
+  void _call(_Move move, String? from) => _guard(move.name, () {
+    switch (move) {
+      case _Move.enqueue:
+        _enqueue(from);
+      case _Move.add:
+        _add(from, () => random.nextInt(4) != 0);
+      case _Move.cancel:
+        _cancel(_any(_jobs), from);
+      case _Move.keep:
+        _keep(from);
+      case _Move.end:
+        _end(_any(_endable), from);
+      case _Move.cancelAll:
+        _cancelAll(random.nextBool(), from);
+      case _Move.close:
+        _close(random.nextBool(), from);
+      case _Move.flush:
+        _flush();
+      case _Move.elapse:
+        _elapse(10 * (1 + random.nextInt(6)));
     }
+  });
+
+  /// Runs a call; what it throws ends the log with `error`.
+  void _guard(String what, void Function() call) {
+    try {
+      call();
+    } on Object catch (error) {
+      journal.error('$what: $error');
+    }
+  }
+
+  /// The job of the scenario named [name].
+  _Entry _named(String name) =>
+      _byName[name] ?? (throw StateError('no job $name in the scenario'));
+
+  void _cancel(_Entry target, String? from) {
+    unawaited(target.job.cancel());
+    journal.call(
+      {'do': 'cancel', 'job': target.name},
+      from: from,
+      snap: _snap(),
+    );
+  }
+
+  void _end(_Entry target, String? from) {
+    target.body.complete();
+    journal.call({'do': 'end', 'job': target.name}, from: from);
+  }
+
+  void _cancelAll(bool force, String? from) {
+    unawaited(_ctl.cancelAll(force: force));
+    journal.call(
+      {'do': 'cancelAll', 'force': force},
+      from: from,
+      snap: _snap(),
+    );
+  }
+
+  void _close(bool drain, String? from) {
+    _closed = true;
+    unawaited(
+      _ctl.close(mode: drain ? SoloCloseMode.drain : SoloCloseMode.cancel),
+    );
+    journal.call(
+      {'do': 'close', 'mode': drain ? 'drain' : 'cancel'},
+      from: from,
+      snap: _snap(),
+    );
+  }
+
+  void _flush() {
+    journal.run({'do': 'flush'});
+    _async.flushMicrotasks();
+    journal.quiet(_snap());
+  }
+
+  void _elapse(int ms) {
+    journal.run({'do': 'elapse', 'ms': ms});
+    _async.elapse(Duration(milliseconds: ms));
+    journal.quiet(_snap());
   }
 
   void _enqueue(String? from) {
@@ -384,11 +617,27 @@ final class _Run {
     final key = keyed ? _any(_keys) : null;
     final cancellable = random.nextInt(8) != 0;
     final first = random.nextInt(5) == 0;
-    final entry = _Entry(
-      'j${_jobs.length + 1}',
-      core,
+    _enqueueWith(
+      from,
+      core: core,
+      policy: policy,
+      key: key,
+      cancellable: cancellable,
+      first: first,
       answer: random.nextInt(4) != 0,
     );
+  }
+
+  void _enqueueWith(
+    String? from, {
+    required String core,
+    required Policy policy,
+    required String? key,
+    required bool cancellable,
+    required bool first,
+    required bool answer,
+  }) {
+    final entry = _Entry('j${_jobs.length + 1}', core, answer: answer);
     final owner = _ctl.owners[core]!;
     // Made with `job()` and queued with `enqueueJob`: the log knows the job
     // it offered, and a droppable duplicate returns another one.
@@ -422,8 +671,9 @@ final class _Run {
 
   /// An event for the accumulator. What it got is read from the job `add`
   /// gave back: one the log knows is the group the event joined, a new one
-  /// a group of its own or, cancelled as closed, the refusal.
-  void _add(String? from) {
+  /// a group of its own or, cancelled as closed, the refusal; [answer] is
+  /// what the `canStart` of a new one says, asked only for a new one.
+  void _add(String? from, bool Function() answer) {
     final returned = _accumulator!.add(1);
     final known = _byJob[returned];
     if (known != null) {
@@ -443,7 +693,7 @@ final class _Run {
     final entry = _Entry(
       'j${_jobs.length + 1}',
       _setup!.core,
-      answer: random.nextInt(4) != 0,
+      answer: answer(),
       acc: _acc,
     );
     entry.job = returned;
@@ -470,27 +720,36 @@ final class _Run {
   void _keep(String? from) {
     final jobs = _keepable;
     if (_accKeepable && (jobs.isEmpty || random.nextBool())) {
-      // Named before the write: the cancellation it makes must not name
-      // the groups it checks.
-      final groups = [
-        for (final e in _jobs)
-          if (e.acc != null && journal.hasStarted(e.name) && !e.job.isFinished)
-            e.name,
-      ];
-      _accDoomed = true;
-      try {
-        _ctl.write();
-      } finally {
-        _accDoomed = false;
-      }
-      journal.call(
-        {'do': 'keep', 'acc': _acc, 'jobs': groups},
-        from: from,
-        snap: _snap(),
-      );
-      return;
+      _keepAcc(from);
+    } else {
+      _keepJob(_any(jobs), from);
     }
-    final target = _any(jobs);
+  }
+
+  /// Dooms the accumulator: every group of it that runs.
+  void _keepAcc(String? from) {
+    // Named before the write: the cancellation it makes must not name the
+    // groups it checks.
+    final groups = [
+      for (final e in _jobs)
+        if (e.acc != null && journal.hasStarted(e.name) && !e.job.isFinished)
+          e.name,
+    ];
+    _accDoomed = true;
+    try {
+      _ctl.write();
+    } finally {
+      _accDoomed = false;
+    }
+    journal.call(
+      {'do': 'keep', 'acc': _acc, 'jobs': groups},
+      from: from,
+      snap: _snap(),
+    );
+  }
+
+  /// Dooms the running job [target].
+  void _keepJob(_Entry target, String? from) {
     _doomed.add(target.name);
     try {
       _ctl.write();
@@ -525,7 +784,7 @@ final class _Run {
     _window = entry;
     _inCallback = true;
     try {
-      if (random.nextInt(5) == 0) _nest('window');
+      if (script == null && random.nextInt(5) == 0) _nest('window');
     } finally {
       _window = null;
       _inCallback = false;
@@ -593,10 +852,16 @@ final class _Run {
       done: checked ? _done() : null,
       back: checked ? _back() : null,
     );
+    if (checked) _checkedLines++;
     if (!checked || _inCallback || journal.isOver) return;
     _inCallback = true;
     try {
-      if (random.nextInt(2) == 0) _nest('said');
+      final script = this.script;
+      if (script != null) {
+        script.lines[_checkedLines]?.call(this, 'said');
+      } else if (random.nextInt(2) == 0) {
+        _nest('said');
+      }
     } finally {
       _inCallback = false;
     }

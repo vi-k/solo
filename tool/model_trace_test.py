@@ -779,7 +779,7 @@ class Generate(unittest.TestCase):
         with mock.patch.object(model_trace, "REFERENCE_SEEDS",
                                (1001, 1002)), \
                 self.assertRaisesRegex(RuntimeError, "seed-1002"):
-            load_reference(ref)
+            load_reference(ref, {})
 
     def test_an_empty_log_file_is_red(self):
         def dart(args):
@@ -827,20 +827,44 @@ class Generate(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, "other.json"):
             model_trace.generate(out2, targeted=True)
 
+    def test_a_targeted_scenario_names_a_mutation(self):
+        dart = FakeDart(targeted={"drainDrop": "noPumpOnDrainDrops"})
+        with mock.patch.object(model_trace, "_dart", dart), \
+                self.assertRaisesRegex(RuntimeError, "noPumpOnDrainDrops"):
+            model_trace.targeted_mutants()
+
+
+DRAIN = {"drainDrop": "noPumpOnDrainDrop"}
+
 
 class Reference(unittest.TestCase):
     def test_load_reference(self):
         env = Env(self)
         (env.reference / "drainDrop.json").write_text(
             json.dumps(seed_log("drainDrop")))
-        logs = load_reference(env.reference)
+        logs = load_reference(env.reference, DRAIN)
         self.assertEqual(sorted(logs), ["drainDrop", "seed-1001",
                                         "seed-1002"])
+
+    def test_targeted_files_are_those_of_the_generator(self):
+        env = Env(self)
+        with self.assertRaisesRegex(RuntimeError, "drainDrop"):
+            load_reference(env.reference, DRAIN)
+        (env.reference / "drainDrop.json").write_text(
+            json.dumps(seed_log("drainDrop")))
+        with self.assertRaisesRegex(RuntimeError, "drainDrop"):
+            load_reference(env.reference, {})
+        for command in ("push", "mutations"):
+            with self.subTest(command):
+                code, out = env.run(command)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn("drainDrop", out)
+                self.assertFalse(env.tlc.calls)
 
     def test_empty_reference_is_red(self):
         env = Env(self, reference=())
         with self.assertRaises(RuntimeError):
-            load_reference(env.reference)
+            load_reference(env.reference, {})
         code, out = env.run("push")
         self.assertNotEqual(code, 0)
         self.assertFalse(env.tlc.calls)
@@ -848,7 +872,7 @@ class Reference(unittest.TestCase):
     def test_reference_missing_seed_is_red(self):
         env = Env(self, reference=(1001,))
         with self.assertRaisesRegex(RuntimeError, "seed-1002"):
-            load_reference(env.reference)
+            load_reference(env.reference, {})
         for command in ("push", "mutations"):
             with self.subTest(command):
                 code, out = env.run(command)
@@ -859,7 +883,7 @@ class Reference(unittest.TestCase):
     def test_an_extra_seed_is_red(self):
         env = Env(self, reference=(1001, 1002, 1003))
         with self.assertRaisesRegex(RuntimeError, "seed-1003"):
-            load_reference(env.reference)
+            load_reference(env.reference, {})
 
 
 class Known(unittest.TestCase):
@@ -1052,6 +1076,35 @@ class Push(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertFalse(env.tlc.calls)
 
+    def test_pinned_seed_must_leave_the_fresh_corpora(self):
+        # Env: PUSH_SEEDS 1..3, FULL_SEEDS 1..5.
+        for seed in (3, 5):
+            with self.subTest(seed=seed):
+                env = Env(self,
+                          known=f"pinned seed-{seed} 7 2026-12-01-x.md\n")
+                for command in ("push", "update-reference"):
+                    code, out = env.run(command)
+                    self.assertNotEqual(code, 0, out)
+                    self.assertIn(f"{seed}", out)
+                self.assertFalse(env.tlc.calls)
+                self.assertFalse(env.dart.calls)
+
+    def test_a_known_seed_out_of_its_corpus_is_red(self):
+        # Env: PUSH_SEEDS 1..3, FULL_SEEDS 1..5.
+        for line in ("push seed-4 7 2026-12-01-x.md",
+                     "full seed-6 7 2026-12-01-x.md"):
+            with self.subTest(line):
+                env = Env(self, known=line + "\n")
+                for command in ("push", "fresh", "update-reference"):
+                    code, out = env.run(command)
+                    self.assertNotEqual(code, 0, out)
+                    self.assertIn(line.split()[1], out)
+                self.assertFalse(env.tlc.calls)
+                self.assertFalse(env.dart.calls)
+        env = Env(self, known="full seed-5 7 2026-12-01-x.md\n")
+        code, out = env.run("push")
+        self.assertEqual(code, 0, out)
+
     def test_a_rejected_reference_log_is_red(self):
         def decide(corpus, mut, log):
             if corpus == "reference" and log["name"] == "seed-1002":
@@ -1071,6 +1124,64 @@ class Push(unittest.TestCase):
         self.assertEqual(seeds[0][seeds[0].index("--size") + 1], "full")
         self.assertIn("full", env.tlc.corpora())
         self.assertTrue(any(m != "none" for _, m, _ in env.tlc.calls))
+
+
+def catching_drain(decide=default_decide):
+    """A fake TLC whose noPumpOnDrainDrop rejects drainDrop at event 4."""
+    def wrapped(corpus, mut, log):
+        if mut == "noPumpOnDrainDrop" and log["name"] == "drainDrop":
+            return "rejected", 3
+        return decide(corpus, mut, log)
+    return FakeTLC(wrapped)
+
+
+class Targeted(unittest.TestCase):
+    def env(self, tlc):
+        env = Env(self, dart=FakeDart(targeted=DRAIN), tlc=tlc)
+        (env.reference / "drainDrop.json").write_text(
+            json.dumps(seed_log("drainDrop")))
+        return env
+
+    def test_push_runs_a_targeted_log_under_its_mutant(self):
+        env = self.env(catching_drain())
+        code, out = env.run("push")
+        self.assertEqual(code, 0, out)
+        self.assertIn(("reference", "none", "drainDrop"), env.tlc.calls)
+        self.assertIn(("targeted", "noPumpOnDrainDrop", "drainDrop"),
+                      env.tlc.calls)
+        self.assertEqual(
+            [c for c in env.tlc.calls if c[0] == "targeted"],
+            [("targeted", "noPumpOnDrainDrop", "drainDrop")])
+        self.assertIn("targeted: 1 of 1 as expected", out)
+
+    def test_targeted_needs_its_mutant(self):
+        env = self.env(FakeTLC())
+        code, out = env.run("push")
+        self.assertEqual(code, 1, out)
+        self.assertIn("drainDrop", out)
+        self.assertIn("noPumpOnDrainDrop", out)
+        self.assertIn("targeted: 0 of 1 as expected", out)
+
+    def test_targeted_error_under_its_mutant_is_red(self):
+        def decide(corpus, mut, log):
+            if mut == "noPumpOnDrainDrop":
+                return "error", None
+            return default_decide(corpus, mut, log)
+
+        env = self.env(FakeTLC(decide))
+        code, out = env.run("push")
+        self.assertEqual(code, 1, out)
+
+    def test_targeted_needs_the_clean_model_too(self):
+        def decide(corpus, mut, log):
+            if mut == "none" and log["name"] == "drainDrop":
+                return "rejected", 2
+            return default_decide(corpus, mut, log)
+
+        env = self.env(catching_drain(decide))
+        code, out = env.run("push")
+        self.assertEqual(code, 1, out)
+        self.assertIn("reference: 2 of 3 as expected", out)
 
 
 class Outputs(unittest.TestCase):

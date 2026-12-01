@@ -6,3 +6,38 @@
 #            model passes) or missed (the mutated model passes every one).
 #   reason   the rest of the line: what catches it, or why no log can.
 # `python3 tool/model_check.py trace mutations --measure` prints the rows.
+# A caught row names the first reference log that catches it, at its event.
+laneTwo              caught  by seed-1002 at 36
+poolOverfill         caught  by seed-1011 at 14
+keyNotHeld           caught  by seed-1008 at 14
+cancelledFreesKey    caught  by seed-1008 at 14
+keyStack             caught  by seed-1030 at 26
+pickLast             caught  by seed-1006 at 21
+markIgnored          caught  by seed-1002 at 36
+closeIgnoresRefusal  caught  by closeIgnoresRefusal at 6
+dupQueueOnly         caught  by seed-1018 at 6
+keepSparesQueue      caught  by seed-1003 at 12
+restartNoCancel      caught  by seed-1003 at 31
+closeKeepsQueue      caught  by seed-1001 at 13
+drainEndsEarly       caught  by seed-1012 at 43
+drainDropsQueue      caught  by seed-1009 at 47
+noPumpOnEnd          caught  by seed-1002 at 43
+noPumpOnUnlink       caught  by lineKeepsStepping at 6
+noPumpOnDrainDrop    caught  by noPumpOnDrainDrop at 10
+# The taken group stays open, but an event joins only a group in the queue,
+# and a debounce group is taken with its timer already down.
+noSealOnTake         missed  an open group out of the queue takes no event
+joinSealed           caught  by seed-1019 at 25
+adjacentAsJoin       caught  by seed-1043 at 22
+throttleIgnored      caught  by seed-1008 at 5
+dropStopsInterval    caught  by seed-1051 at 12
+debounceIgnored      caught  by seed-1012 at 8
+# Only how a debounce timer counts and a ghost change: the timer fires when
+# TLC lets it either way.
+noRestart            missed  only the count of the timer and a ghost change
+# A timer a close leaves up brings only a pass that stops at once, with no
+# window and at most an unchecked line.
+closeKeepsTimers     missed  a timer left up brings a pass that stops at once
+noPumpOnDebounce     caught  by seed-1015 at 8
+noPumpOnThrottle     caught  by seed-1008 at 8
+lineKeepsStepping    caught  by lineKeepsStepping at 6
