@@ -327,6 +327,9 @@ CancelJob(j) ==
 
 \* A write of the state, by another job or by externalSetState, whose
 \* keepWhile this running job refuses: the rules go past `cancellable: false`.
+\* The code asks them only until the body returns, and a job is over a few
+\* microtasks later: a write in between cancels nothing, a behaviour with
+\* no step here. The check of a log knows which bodies have returned.
 RuleCancel(j) ==
   /\ st[j] = "running" /\ mk[j] = "no"
   /\ mk' = [mk EXCEPT ![j] = "rule"]
