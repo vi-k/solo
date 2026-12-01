@@ -1,4 +1,6 @@
-> **Состояние на 2026-12-01:** черновик плана, ждёт ревью codex и одобрения
+> **Состояние на 2026-12-01:** прошёл ревью codex вместе с дизайном: здесь
+> четыре критических находки, восемь важных и две мелких, все внесены, разбор —
+> `2026-12-01-solo-model-trace-check-review-report.md`. Ждёт одобрения
 > владельца.
 > **Что это:** план работ по дизайну сверки журнала кода моделью очереди
 > `solo`: семь задач от спецификации проверки до задания CI.
@@ -68,7 +70,14 @@
   не ссылаться.
 - **Коммиты** — Conventional Commits по-английски,
   с `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-- **Время.** Задание `trace` гейта укладывается в пять минут.
+- **Время.** Цель — задание `trace` гейта в пять минут. Размеры корпусов
+  подбираются в задаче 7 по готовому заданию, с эталонным корпусом, нацеленными
+  сценариями и фикстурами; приёмка — время первого прогона на GitHub.
+- **Модель.** Единственная правка `SoloQueue.tla` вне разбора расхождений —
+  в задаче 1: тело `CancelAll` выносится в `CancelAllWith(force)`,
+  а `CancelAll` становится `\E force \in BOOLEAN : CancelAllWith(force)`.
+  Поведение модели то же; `python3 tool/model_check.py tier push` после неё
+  зелёный, таблица `model/solo/mutations.txt` не меняется.
 
 ## Формат журнала
 
@@ -98,20 +107,32 @@
 
 | `do` | Поля | Снимок |
 |---|---|---|
-| `enqueue` | `job`, `core`, `key`, `pol` (`seq`, `drop`, `keep`, `restart`), `cn`, `first` | да |
+| `enqueue` | `job`, `core`, `key`, `pol` (`seq`, `drop`, `keep`, `restart`), `cn`, `first`, `ret` — задача, которую вернул вызов | да |
 | `add` | `job` (`null` при `merge`), `acc`, `got` (`new`, `merge`, `refused`), `group` (при `merge`) | да |
 | `cancel` | `job` | да |
-| `keep` | `jobs` — список | да |
+| `keep` | `jobs` — список без повторов, может быть пустым | да |
 | `end` | `job` | нет |
 | `cancelAll` | `force` | да |
 | `close` | `mode` (`cancel`, `drain`) | да |
 | `flush` | — | нет |
 | `elapse` | `ms` | нет |
 | `quiet` | — | да |
-| `window` | `job`, `core` | нет |
+| `window` | `job`, `core`, `answer` — что ответит `canStart` | нет |
 | `start` | `job` | нет |
 | `said` | `core`, `checked` | нет |
 | `error` | `message` | нет |
+
+Грамматика, которую проверяет `load_log`:
+
+- вызов без `in` — только вне `flush` и `elapse`; каждый `flush` и `elapse`
+  кончается своим `quiet` до следующего вызова без `in` и до конца журнала;
+- `window`, `start`, `said` и вложенные — только внутри `flush` или `elapse`;
+- вложенный `in: window` — после `window` и до его `start`, следующего
+  `window`, `said` или `quiet`; `in: said` — так же после `said`
+  с `checked: true`;
+- `end` — задачи, чей `start` уже был, не больше одного раза;
+- `error` — последнее событие и единственное, после которого журнал вправе
+  оборваться внутри `flush` или `elapse`.
 
 Снимок:
 
@@ -119,19 +140,22 @@
 {"cl": "open",
  "queues": {"L": ["j2"], "P": []},
  "jobs": {"j1": {"st": "running", "out": "none", "why": null,
-                 "started": false, "taken": false}}}
+                 "started": null, "taken": false}}}
 ```
 
 `cl` — `open`, `draining` (`isDraining`), `cancelling` (`isClosed`,
 не `isDraining` и не `isFinished`), `closed` (`isFinished`). `st` — `queued`,
 `window`, `running`, `done`; задачи, которой нет в `jobs` снимка, ещё нет.
-`out` — `none`, `done`, `cancelled`. `why` — класс причины при `cancelled`:
-`rules`, `closed`, `dup`, `replaced`, `manual`. `started` — `started` причины,
-`taken` — `isCancelled` идущей задачи.
+Законченная задача — `done`, даже если её снимок сделан из её же `canStart`.
+`out` — `none`, `done`, `cancelled`. `why` и `started` — класс причины
+и `started` из исхода, только при `out = cancelled`, иначе `null`; `why` —
+`rules`, `closed`, `dup`, `replaced`, `manual`. `taken` — `isCancelled`, только
+при `st = running`, иначе `false`.
 
-Соответствие модели: `why` — `rules` для `rs` из `rules` и `keep`, `closed` для
-`closed` и `closedEnq`, остальные по имени; `started` и `taken` — `mk # "no"`;
-очередь ядра — `Queued(c)` по возрастанию `pos`.
+Соответствие модели: при `out' = "cancelled"` `why` — `rules` для `rs`
+из `rules` и `keep`, `closed` для `closed` и `closedEnq`, остальные по имени,
+и `started` — `mk' # "no"`; иначе оба `null`. При `st' = "running"` `taken` —
+`mk' # "no"`, иначе `FALSE`. Очередь ядра — `Queued(c)` по возрастанию `pos'`.
 
 ## Review Focus
 
@@ -154,10 +178,12 @@
 ### Задача 1. Спецификация проверки и журналы руками
 
 **Files:**
+- Modify: `model/solo/SoloQueue.tla` — `CancelAllWith(force)` (раздел «Global
+  Constraints», «Модель»)
 - Create: `model/solo/TraceSoloQueue.tla`
 - Create: `tool/model_trace.py`
 - Modify: `tool/model_check.py` — `tlc_command` и `run_tlc` получают
-  спецификацию и каталог запуска; подкоманды `trace check` и `trace forged`
+  спецификацию и каталог запуска; подкоманды `trace check` и `trace fixtures`
 - Create: `model/solo/trace/fixtures/pass/*.json`,
   `model/solo/trace/fixtures/forged/*.json`
 - Test: `tool/model_trace_test.py`, готовые выводы TLC —
@@ -165,68 +191,97 @@
 
 **Interfaces:**
 - Produces (`model/solo/TraceSoloQueue.tla`, `EXTENDS SoloQueue, TraceLog`):
-  - переменные `i` (объяснённых событий), `ended` (задачи, чей `end` был),
-    `phase` (`"call"`, `"flush"`, `"elapse"`), `kept` (задачи `keep`, уже
-    прошедшие);
+  - переменные проверки: `i` (объяснённых событий), `ended` (задачи, чей `end`
+    был), `phase` (`"call"`, `"flush"`, `"elapse"`), `kept` (задачи текущего
+    `keep`, уже прошедшие), `ans` (ответ правил окна: `"none"`, `TRUE`,
+    `FALSE`), `cb` (колбэк, который сейчас идёт: `"none"`, `"window"`,
+    `"said"`);
   - `TraceInit == Init /\ af = LogAccs /\ i = 0 /\ ended = {} /\ phase = "call"
-    /\ kept = {}`;
-  - `TraceNext`, инвариант `Unfinished == i < Len(Log)`, ограничение `Reach`.
+    /\ kept = {} /\ ans = "none" /\ cb = "none" /\ TLCSet(1, 0)` — без
+    начального значения регистра `Reach` падает на первом же состоянии
+    со словами `TLCGet(1) was undefined`;
+  - `TraceNext`, инвариант `Unfinished == i < Len(Log)`, ограничение `Reach`;
+    настройка — `INIT TraceInit`, `NEXT TraceNext`, `INVARIANT Unfinished`,
+    `CONSTRAINT Reach`.
 - Produces (модуль `TraceLog`, пишет раннер): `Log` — последовательность
   записей TLA+ из `events`, `LogAccs` — функция из `accs`.
 - Produces (`tool/model_trace.py`):
   - `class LogError(ValueError)`;
-  - `load_log(path: pathlib.Path) -> dict` — проверяет формат: вид события,
-    поля, задачи из `jobs`, снимок там, где он нужен, хотя бы одно событие;
-    иначе `LogError` с номером события;
+  - `load_log(path: pathlib.Path) -> dict` — проверяет формат и грамматику
+    (раздел «Формат журнала»): вид события, поля, задачи из `jobs`, снимок там,
+    где он нужен, `keep` без повторов, хотя бы одно событие; иначе `LogError`
+    с номером события;
   - `tla_value(v: object) -> str` — строка, `true`/`false` в `TRUE`/`FALSE`,
-    число, список в `<<…>>`, объект в `[k |-> v]`, `null` в `"none"`;
+    число, список в `<<…>>`, непустой объект в `[k |-> v]`, пустой
+    в `[x \in {} |-> "none"]`, `null` в `"none"`;
   - `log_module(log: dict) -> str`;
   - `log_config(log: dict, mut: str = "none") -> str` — `JOBS`, `KEYS`, `ACCS`
     из журнала, `SETUP` — `lane`, `pool` или `both` по `cores`, `PCAP` — `cap`
-    пула или 1;
+    пула или 1, `NOKEY = "nokey"`;
   - `TraceVerdict` — `dataclass(frozen=True)`: `kind: str` — `passed`,
     `rejected`, `error`; `reached: int | None`; `total: int`;
     `output: pathlib.Path | None`; свойство `rejected_at` — `reached + 1` при
     `rejected`;
   - `parse_trace_output(text: str, total: int) -> TraceVerdict`;
-  - `check_log(log: dict, *, name: str, mut: str = "none",
-    heap_mb: int) -> TraceVerdict` — пишет во временный каталог
-    `SoloQueue.tla`, `TraceSoloQueue.tla`, `TraceLog.tla` и настройку, гоняет
-    TLC с `-workers 1` из этого каталога.
+  - `check_log(log: dict, *, name: str, mut: str = "none", heap_mb: int,
+    out_dir: pathlib.Path | None = None) -> TraceVerdict` — пишет во временный
+    каталог `SoloQueue.tla`, `TraceSoloQueue.tla`, `TraceLog.tla` и настройку,
+    гоняет TLC с `-workers 1` из этого каталога; вывод TLC —
+    в `out_dir/<name>.txt`, если каталог задан.
 - Produces (CLI): `python3 tool/model_check.py trace check FILE... [--mut NAME]
   [--jobs N] [--heap MB]` — по строке на журнал: `NAME: passed`,
   `NAME: rejected at N (do)` и снимок кода на нём, `NAME: error`; код 0, только
-  если все `passed`. `trace forged` — каждый журнал `fixtures/forged/` обязан
-  быть `rejected` на своём `"expect": {"rejected_at": N}`.
+  если все `passed`. `trace fixtures [--jobs N]` — каждый журнал
+  `fixtures/pass/` обязан быть `passed`, каждый `fixtures/forged/` — `rejected`
+  на своём `"expect": {"rejected_at": N}`.
 
 Шаг журнала (`TraceNext`), `e == Log[i + 1]`. «Холостой» —
 `IF ENABLED A THEN A ELSE UNCHANGED vars`: проверено на TLC v1.7.4, верный
-снимок проходит, подделанный отвергается. Снимок `Snap(e.snap)` проверяется
-на штрихованном состоянии.
+снимок проходит, подделанный отвергается. Параметры, которые журнал знает,
+передаются в `A`, а не выбираются внутри: у `cancelAll` — `force`.
+
+Снимок сверяет `SnapAfter(s)` по соответствию из раздела «Формат журнала»:
+штрих стоит только на переменных модели внутри `SnapAfter` (`cl' = s.cl`,
+`Queued(c)'`), а аргумент — `e.snap` без штриха. `Snap(e.snap)'` штрихует
+и `e`: при `i' = i + 1` он сравнил бы снимок следующего события.
+
+`Settled` — пустая очередь микрозадач: `pass = <<>> /\ ~due /\ \A j \in ended :
+st[j] # "running" /\ ~ENABLED FinishClose`.
+
+Вызов без `in` требует `phase = "call" /\ cb = "none"`, вложенный —
+`phase # "call" /\ cb = e.in`. Пока `kept # {}`, разрешены только шаги того же
+`keep`.
 
 | Событие | Шаг модели | Ещё |
 |---|---|---|
-| `enqueue` | `Enqueue(j)` с `co'`, `ky'`, `pl'`, `cn'` из события, `pos'[j]` — `lo - 1` при `first`, иначе `hi + 1`, кроме отказа | снимок |
+| `enqueue` | `Enqueue(j)` с `co'`, `ky'`, `pl'`, `cn'` из события, `pos'[j]` — `lo - 1` при `first`, иначе `hi + 1`, кроме отказа; `ret = j`, а при `rs'[j] = "dup"` — `ret # j`, `co[ret] = core`, `ky[ret] = key`, `GoingOn(ret)` | снимок |
 | `add`, `new` | `AddNew(j, a)` | снимок |
-| `add`, `merge` | `Merge(a)` и `CHOOSE y \in Candidates(a) : TRUE = e.group` | снимок |
+| `add`, `merge` | `Merge(a) /\ (CHOOSE y \in Candidates(a) : TRUE) = e.group` | снимок |
 | `add`, `refused` | `Enqueue(j)` с ядром, ключом и `cn` накопителя, `pl' = "seq"`, `st'[j] = "done"` | снимок |
-| `cancel`, `cancelAll` | холостой `CancelJob(j)`, `CancelAll` | снимок |
+| `cancel` | холостой `CancelJob(j)` | снимок |
+| `cancelAll` | холостой `CancelAllWith(e.force)` | снимок |
 | `close` | холостой `cl \in {"open", "draining"} /\ StopWork` или `Drain` по `mode` | снимок |
-| `keep` | по шагу на задачу из `jobs \ kept`: холостой `RuleCancel(j)`, `kept' = kept \cup {j}`; `i` растёт и снимок проверяется на шаге, где `kept'` равно всем `jobs`, тогда `kept' = {}` | снимок на последнем |
-| `end` | `UNCHANGED vars`, `ended' = ended \cup {j}` | — |
-| `flush`, `elapse` | `phase = "call"`, `UNCHANGED vars`, `phase'` — вид события | — |
-| `quiet` | `phase # "call" /\ pass = <<>> /\ ~due`, `UNCHANGED vars`, `phase' = "call"` | снимок |
-| `window` | `Step /\ win' = e.job /\ Head(pass) = e.core` | — |
-| `start` | `Decide /\ win = e.job /\ st'[e.job] = "running"` | — |
-| `said`, `checked` | `said /\ Head(pass) = e.core`, `UNCHANGED vars` | — |
-| `said`, не `checked` | `UNCHANGED vars` | — |
+| `keep`, пустой `jobs` | `UNCHANGED vars`, `i' = i + 1` | снимок |
+| `keep` | по шагу на `j \in J \ kept`, `J` — множество `jobs`: холостой `RuleCancel(j)`; `nk == kept \cup {j}`; `kept' = IF nk = J THEN {} ELSE nk`; `i' = IF nk = J THEN i + 1 ELSE i` | снимок, когда `nk = J` |
+| `end` | `st[j] = "running" /\ j \notin ended`, `UNCHANGED vars`, `ended' = ended \cup {j}` | — |
+| `flush`, `elapse` | `UNCHANGED vars`, `phase'` — вид события | — |
+| `quiet` | `phase # "call" /\ cb = "none" /\ Settled`, `UNCHANGED vars`, `phase' = "call"` | снимок |
+| `window` | `phase # "call" /\ cb = "none"`, `Step /\ win' = e.job /\ Head(pass) = e.core`, `ans' = e.answer`, `cb' = "window"` | — |
+| `start` | `cb = "window" /\ ans = TRUE`, `Decide /\ win = e.job /\ st'[e.job] = "running"`, `ans' = "none"`, `cb' = "none"` | — |
+| `said`, `checked` | `phase # "call" /\ cb = "none"`, `Step /\ said' /\ Head(pass) = e.core`, `cb' = "said"` | — |
+| `said`, не `checked` | `phase # "call" /\ cb = "none" /\ cl \in {"cancelling", "closed"}`, `UNCHANGED vars` | — |
 
-Вложенное событие — тот же шаг и ещё `phase # "call"`; при `in = "window"` —
-`win # "none" /\ st[win] = "window"`, при `in = "said"` — `said`. Шаги без
-события разрешены только при `phase # "call"`, не трогают `i`: `PassStart`,
-`Step /\ win' = "none"`, `LineSaid`, `WindowEnded`,
-`Decide /\ st'[win] = "done"`, `BodyEnd(j)` при `j \in ended`, `FinishClose`;
-при `phase = "elapse"` — ещё `DebounceFires(j)` и `ThrottleFires(a)`.
+Шаги без события не трогают `i` и разрешены только при
+`phase # "call" /\ kept = {}`:
+
+- при `cb = "none"`: `PassStart`; `Step /\ win' = "none"` (в том числе вход
+  в `said` без строки: строка синхронизирует в одну сторону); `LineSaid`;
+  `BodyEnd(j)` при `j \in ended`; `FinishClose`; при `phase = "elapse"`
+  и `Settled` — ещё `DebounceFires(j)` и `ThrottleFires(a)`;
+- при `cb = "window"`: `Decide /\ st'[win] = "done"` только при `ans = FALSE`,
+  и `WindowEnded`; оба ставят `ans' = "none"`, `cb' = "none"`;
+- при `cb = "said"`: `LineSaid`, `cb' = "none"`.
+
 Дизъюнкции с побочными эффектами — через `IF … THEN … ELSE`.
 
 `Reach`: если `i` больше регистра 1 этого потока, `TLCSet(1, i)`
@@ -236,7 +291,8 @@
 - [ ] **Шаг 1. Готовые выводы** в `tool/model_trace_fixtures/`: `passed.txt`
   (нарушен `Unfinished`, строки `<<"reached", 5>>` и `<<"reached", 11>>`),
   `rejected.txt` (`No error has been found`, наибольшее `reached` 7), `oom.txt`
-  (`java.lang.OutOfMemoryError`), `parse.txt` (ошибка разбора модуля).
+  (`java.lang.OutOfMemoryError`), `parse.txt` (ошибка разбора модуля),
+  `undefined.txt` (`TLCGet(1) was undefined`).
 - [ ] **Шаг 2. Падающие тесты** в `tool/model_trace_test.py`:
 
 ```python
@@ -249,22 +305,28 @@ def test_rejected_names_first_unexplained(self):
     self.assertEqual((v.kind, v.rejected_at), ("rejected", 8))
 
 def test_aborted_runs_are_errors(self):
-    for name in ("oom.txt", "parse.txt"):
+    for name in ("oom.txt", "parse.txt", "undefined.txt"):
         self.assertEqual(parse_trace_output(fixture(name), 12).kind, "error")
 
 def test_values(self):
     self.assertEqual(tla_value({"a": [1, True, None]}),
                      '[a |-> <<1, TRUE, "none">>]')
+    self.assertEqual(tla_value({}), '[x \\in {} |-> "none"]')
 
 def test_config_from_log(self):
     cfg = log_config(load_log(PASS / "lane-basic.json"))
     self.assertIn('SETUP = "lane"', cfg)
+    self.assertIn('NOKEY = "nokey"', cfg)
     self.assertIn("MERGES = 0", cfg)
+    self.assertIn("CONSTRAINT Reach", cfg)
     self.assertNotIn("SYMMETRY", cfg)
     self.assertNotIn("VIEW", cfg)
 
 def test_bad_logs(self):
-    # unknown do, unknown job, enqueue without snap, empty events
+    # unknown do, unknown job, enqueue without snap, empty events,
+    # a call inside an unclosed flush, a log ending inside a flush,
+    # a nested call with no callback before it, a second end of a job,
+    # an end before its start, a keep naming a job twice
     for bad in BAD_LOGS:
         with self.assertRaises(LogError):
             validate(bad)
@@ -272,29 +334,58 @@ def test_bad_logs(self):
 
   `passed.txt` с `total=12`: `reached` — `total`, а не наибольшее выведенное:
   последний шаг нарушает инвариант раньше, чем `Reach` его печатает. `rejected`
-  без единой строки `reached` — `reached = 0`. Тесты с настоящим TLC —
-  отдельный класс `TlcTraceTest`, пропускается, пока не задано
-  `MODEL_TRACE_TLC=1`: каждый журнал `fixtures/pass/` — `passed`, каждый
-  `fixtures/forged/` — `rejected` на своём `rejected_at`.
+  без единой строки `reached` — `reached = 0`.
 - [ ] **Шаг 3.** Тесты красные: `python3 -m unittest tool/model_trace_test.py`.
-- [ ] **Шаг 4. Журналы руками.** `fixtures/pass/` — три журнала, которые модель
-  проходит по построению: `lane-basic` (две задачи в линии, `end`, `close`
-  с отменой идущей, `closed` после её конца), `pool-keep` (пул на две, `keep`
-  обеих идущих), `close-from-rules` (`close` из `canStart`, строка без
-  `checked`, `quiet` в `closed`). `fixtures/forged/` — шесть, каждый
-  с `expect.rejected_at`: `pool-overtake` (`window` позже готовой задачи),
-  `key-twins` (две задачи ключа идут разом в пуле), `survives-close` (очередь
-  после `close` не пуста), `ignored-cancel` (`cancel` ждущей, а она ждёт),
-  `end-without-end` (задача кончилась без `end`), `said-on-full`
-  (`checked`-строка на полном ядре).
-- [ ] **Шаг 5.** `TraceSoloQueue.tla` по таблице выше, `tool/model_trace.py`
-  по интерфейсам, `tlc_command(..., spec: str = SPEC)`
+- [ ] **Шаг 4. Журналы руками.** Каждый пишется по коду, а не по модели; ответы
+  кода `solo` 2.1.1, которые дали зонды ревью, — в скобках. `fixtures/pass/` —
+  журналы, которые модель обязана пройти:
+  - `lane-basic` — две задачи в линии, `end`, `close` с отменой идущей,
+    `closed` после её конца;
+  - `pool-keep` — пул на две, `keep` обеих идущих;
+  - `close-from-rules` — `close` из `canStart`, строка без `checked`, `quiet`
+    в `closed`;
+  - `drain-then-close` — `close(drain)`, затем `close()`: снимки `draining`
+    и `cancelling` (штрих на `e` этот журнал отвергает);
+  - `close-waits-body` — `close()` при идущем теле, `flush`, `quiet`
+    в `cancelling`, `end`, `flush`, `quiet` в `closed`;
+  - `cancel-all-protected` — одна ждущая задача с `cancellable: false`,
+    `cancelAll(force: false)`: задача ждёт (код: `queued=true finished=false`);
+  - `empty-close` — `close()` без задач, `flush`, `quiet` в `closed`: пустые
+    `accs` и пустые `jobs` снимка;
+  - `merge-group` — две склейки в ждущую группу.
+
+  `fixtures/forged/` — каждый с `expect.rejected_at`:
+  - прежние: `pool-overtake` (`window` позже готовой задачи), `key-twins` (две
+    задачи ключа идут разом в пуле), `survives-close` (очередь после `close`
+    не пуста), `ignored-cancel` (`cancel` ждущей, а она ждёт), `said-on-full`
+    (`checked`-строка на полном ядре);
+  - `first-snap` — неверный снимок первого же события, `rejected_at: 1`;
+  - `force-false-takes` — `cancel-all-protected`, где задача снята;
+  - `force-true-keeps` — защищённая и обычная задачи, `force: true`, снята
+    только обычная;
+  - `quiet-skips-end` — `end`, `flush`, `quiet` с задачей `running` (код:
+    `finished=true`);
+  - `quiet-skips-finish` — `empty-close` с `quiet` в `cancelling` (код:
+    `closed`);
+  - `early-timer` — в линии debounce-группа A, затем готовая B, `elapse` 60 мс,
+    первым `window` A (код: первой спрошена B);
+  - `start-against-no` — `answer: false` и `start`;
+  - `drop-against-yes` — `answer: true`, без `start`, `quiet`;
+  - `double-said` — две `checked`-строки одного ядра на один пустой шаг;
+  - `unchecked-open` — строка без `checked` при открытом контроллере;
+  - `dup-returns-offered` — отказанный `drop` дубликат, `ret` — он сам (код:
+    возвращает прежнюю);
+  - `merge-wrong-group` — склейка, где `group` — не ждущая группа.
+- [ ] **Шаг 5.** `CancelAllWith(force)` в `SoloQueue.tla`;
+  `python3 tool/model_check.py tier push` — зелёный, трассы мутаций прежние.
+  `TraceSoloQueue.tla` по таблице выше, `tool/model_trace.py` по интерфейсам,
+  `tlc_command(..., spec: str = SPEC)`
   и `run_tlc(..., spec: str = SPEC, cwd: pathlib.Path = MODEL_DIR)`, подкоманды
-  `trace check` и `trace forged`.
+  `trace check` и `trace fixtures`.
 - [ ] **Шаг 6.** Зелёные:
-  `python3 -m unittest tool/model_trace_test.py tool/model_check_test.py`
-  и `MODEL_TRACE_TLC=1 python3 -m unittest tool/model_trace_test.py`;
-  `python3 tool/model_check.py trace forged` — код 0.
+  `python3 -m unittest tool/model_trace_test.py tool/model_check_test.py`;
+  `python3 tool/model_check.py trace fixtures` — код 0, `first-snap` отвергнут
+  на 1, остальные на своих ходах.
 - [ ] **Шаг 7.** Коммит:
   `feat: check a log of the solo queue against its model`.
 
@@ -330,9 +421,15 @@ def test_bad_logs(self):
 задачи, `keep` одной идущей, `end` начатого тела, `cancelAll` с `force` или
 без, `close` в обоих режимах, повторы `close` и `cancel` не исключаются,
 `flush`. Тело ждёт свой `Completer`; `canStart` отвечает заранее выбранным
-ответом и пишет `window`, тело первым делом пишет `start`. `keepWhile` читает
-множество обречённых; `keep` — обречь, `externalSetState`, снять обречённость
-после хода.
+ответом и первым делом пишет `window` с этим `answer`, тело первым делом пишет
+`start`. `enqueue` пишет в `ret` задачу, которую вернул вызов. `keepWhile`
+читает множество обречённых; `keep` — назвать адресатов, обречь,
+`externalSetState`, снять обречённость после хода. `end` — только начатого
+и не кончавшегося тела.
+
+Снимок — по разделу «Формат журнала»: законченная задача — `done`, даже
+в снимке из её же `canStart`; `why` и `started` — из исхода отменённой задачи,
+`taken` — только у идущей.
 
 Вложенный вызов — с долей хода из `canStart` (вложенный `keep` только другой
 задачи) и из строки «queue has no ready jobs» (только при
@@ -351,6 +448,9 @@ test('a seed gives the same log twice', () {
 });
 test('every flush and elapse ends with quiet', ...);
 test('every job a snapshot names is in jobs', ...);
+test('a window names the answer of canStart', ...);
+test('a refused droppable duplicate returns the older job', ...);
+test('why and started come only with a cancelled outcome', ...);
 test('nested calls come from the rules and from the line only', ...);
 test('a throwing nested call ends the log with an error event', ...);
 test('seeds 1..20 nest calls in the rules and in the line', () {
@@ -387,12 +487,14 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
 и `throttle(startAtOnce: false)` с длительностью 10–50 мс, кратной 10),
 политикой и `cancellable`. Правила групп — одни на накопитель; `window` пишет
 группу, которой нет в `queue.jobs` и нет среди идущих. Тело группы находит свой
-`Completer` через `ctx.job`. `keep` накопителя обрекает его, журнал называет
-все его идущие группы, обречённость снимается после хода. `add` после `close` —
-`refused`. `elapse` — 10–60 мс, кратно 10.
+`Completer` через `ctx.job`. `keep` накопителя называет все его идущие группы
+до записи состояния, затем обрекает накопитель; обречённость снимается после
+хода. `add` после `close` — `refused`. `elapse` — 10–60 мс, кратно 10.
 
 - [ ] **Шаг 1. Падающие тесты:** `add after close is refused` (`got: refused`,
-  снимок — `closed`, `started: false`); `a merge names the waiting group`;
+  у задачи `why: closed`, `started: false`; `cl` — каким его показал код: при
+  осушении `draining`, после `close()` — `cancelling` или `closed`);
+  `a merge names the waiting group`;
   `keep of an accumulator names every running group`;
   `the window of a group names the group out of the queue`; детерминизм сидов
   1–20 с накопителем.
@@ -419,54 +521,81 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
   - `TRACE_DIR = <корень>/model/solo/trace`; `PUSH_SEEDS`, `FULL_SEEDS`,
     `REFERENCE_SEEDS` — `range`, пока `range(1, 41)`, `range(1, 401)`,
     `range(1, 61)`; `NESTED_MIN = {"window": 1, "said": 1}` — числа задача 5
-    ставит по первому прогону;
+    ставит по первому прогону, размеры — задача 7;
   - `generate(out: pathlib.Path, *, seeds: range | None = None,
     size: str = "push", targeted: bool = False) -> list[pathlib.Path]` — зовёт
-    `dart run bin/generate.dart` в `TRACE_DIR`; ненулевой код или ни одного
-    файла — `RuntimeError`;
+    `dart run bin/generate.dart` в `TRACE_DIR`; `RuntimeError` при ненулевом
+    коде и при наборе файлов, который не равен ожидаемому: ровно `seed-N.json`
+    на каждое зерно, у каждого `name` совпадает с именем файла, при
+    `targeted` — ровно `targetedNames`;
   - `nested_counts(logs: list[dict]) -> dict[str, int]`;
-  - `load_known(path: pathlib.Path) -> dict[str, tuple[int, str]]` — строки
-    `NAME EVENT RECORD`, `#` — комментарий;
-  - `judge(name: str, v: TraceVerdict, known: dict) -> tuple[bool, str]` —
-    `error` и событие `error` в журнале — красное; известный журнал,
+  - `load_known(path: pathlib.Path) -> dict[tuple[str, str], tuple[int, str]]`
+    — строки `CORPUS NAME EVENT RECORD`, `CORPUS` — `push`, `full` или
+    `reference`, `#` — комментарий;
+  - `judge(corpus: str, name: str, v: TraceVerdict, known: dict) -> tuple[bool,
+    str]` — `error` и событие `error` в журнале — красное; известный журнал,
     отвергнутый на своём ходе, — зелёное «known»; известный, но пройденный, —
     красное «known discrepancy passes: remove NAME from known.txt»; отвергнутый
     на другом ходе — красное;
   - `load_trace_mutations(path: pathlib.Path, names: set[str]) -> dict[str,
     tuple[str, str]]` — строки `NAME caught|missed REASON`; `ValueError`, если
-    имена не совпадают с именами `model/solo/mutations.txt`;
+    множество имён не равно множеству различных имён `model/solo/mutations.txt`
+    (их 28);
   - `mutation_outcome(clean: dict[str, TraceVerdict], mutated: dict[str,
-    TraceVerdict]) -> bool` — пойман, если хоть один журнал, который чистая
-    модель прошла, мутация отвергла.
+    TraceVerdict]) -> str` — `error`, если хоть один вердикт `error`, если
+    `clean` пуст, если в `clean` есть не `passed` или если имена `clean`
+    и `mutated` разные; `caught`, если хоть один журнал мутация отвергла;
+    `missed` — только если каждый журнал мутант прошёл.
 - Produces (CLI `python3 tool/model_check.py trace …`):
-  - `push [--jobs N] [--heap MB]` — свежий корпус `PUSH_SEEDS`, счёт вложенных
-    против `NESTED_MIN`, эталонный корпус на `MUT = "none"`, `forged`; один
+  - `fixtures` — из задачи 1;
+  - `fresh [--size push|full] [--seeds A..B] [--jobs N] [--heap MB]` — свежий
+    корпус и счёт вложенных против `NESTED_MIN`, без эталона и таблицы: им
+    первый прогон задачи 5;
+  - `push [--jobs N] [--heap MB]` — `fixtures`, свежий корпус `PUSH_SEEDS`,
+    эталонный корпус на `MUT = "none"`; пустой `reference/` — красное; один
     итог в конце, код 0 только при всём зелёном;
   - `full [--jobs N] [--heap MB]` — свежий корпус `FULL_SEEDS` с `--size full`
     и `mutations`;
-  - `mutations [--only NAME...] [--jobs N]` — эталонный корпус на чистой
-    модели, затем по мутации: `caught` — останов на первом отвергнутом
-    прошедшем журнале, `missed` — все журналы, и ни один не отвергнут;
-  - `update-reference` — заново пишет `reference/` из `REFERENCE_SEEDS`
-    и `--targeted all` и печатает `git diff --stat` каталога.
+  - `mutations [--only NAME...] [--measure] [--jobs N]` — эталонный корпус
+    на чистой модели, весь `passed`, иначе красное; затем по мутации исход
+    `mutation_outcome`; `caught` останавливает прогон мутации на первом
+    отвергнутом журнале, `missed` требует всего корпуса. Без `--measure` исходы
+    сверяются с таблицей, и нет таблицы или строки — красное. С `--measure`
+    таблица не читается, печатаются строки для неё в её формате, а код 0 только
+    без `error`;
+  - `update-reference` — пишет новый набор во временный каталог
+    из `REFERENCE_SEEDS` и `--targeted all`, проверяет его полноту и что чистая
+    модель проходит каждый журнал, и только затем заменяет `reference/`
+    и печатает `git diff --stat` каталога.
 
-Выводы TLC — в `MODEL_LOG_DIR`, как у `model`, с журналом рядом.
+Выводы TLC — в `MODEL_LOG_DIR/<корпус>/<мутация>/<имя>.txt`, с журналом рядом:
+у свежего и эталонного корпусов и у разных мутаций имена совпадают, и общий
+каталог затирал бы ранний вывод поздним.
 
 - [ ] **Шаг 1. Падающие тесты** (без TLC: `check_log` подменяется заглушкой):
-  - `test_empty_corpus_is_red` — `generate` вернул пустой список;
+  - `test_empty_corpus_is_red` — `generate` не написал ни одного файла;
+  - `test_missing_seed_is_red` — из 40 зёрен записано 39;
+  - `test_foreign_name_is_red` — `name` журнала не совпадает с файлом;
+  - `test_empty_reference_is_red` — `push` при пустом `reference/`;
   - `test_nested_below_min_is_red` — сообщение называет вид, счёт и минимум;
   - `test_known_rejected_at_its_event_is_green`, `test_known_passing_is_red`,
-    `test_known_at_other_event_is_red`;
+    `test_known_at_other_event_is_red`, `test_known_of_other_corpus_is_red`;
   - `test_error_event_is_red`;
+  - `test_outputs_do_not_overwrite` — два журнала `seed-1` свежего и эталонного
+    корпусов дают два файла вывода;
   - `test_mutation_table_names_match` — лишнее и недостающее имя —
     `ValueError`;
   - `test_catch_counts_only_clean_logs` — журнал, который чистая модель
-    не прошла, мутацию не ловит;
-  - `test_missed_row_caught_is_red`.
+    не прошла, мутацию не ловит, а делает исход `error`;
+  - `test_error_is_never_missed` — `clean` весь `passed`, у мутанта один
+    `error`, в таблице `missed` — красное;
+  - `test_missed_needs_every_log` — пропущенный журнал мутанта — `error`;
+  - `test_missed_row_caught_is_red`;
+  - `test_measure_needs_no_table`.
 - [ ] **Шаг 2.** Красные: `python3 -m unittest tool/model_trace_test.py`.
 - [ ] **Шаг 3.** Раннер по интерфейсам.
 - [ ] **Шаг 4.** Зелёные: оба набора тестов раннера;
-  `python3 tool/model_check.py trace push --jobs 4` доходит до итога (красный
+  `python3 tool/model_check.py trace fresh --jobs 4` доходит до итога (красный
   итог здесь ожидаем — его чинит задача 5).
 - [ ] **Шаг 5.** Коммит:
   `feat: run corpora of solo queue logs against the model`.
@@ -476,16 +605,16 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
 **Files:**
 - Create: `docs/records/2026-12/2026-12-01-solo-model-trace-check-report.md`
 - Modify по находкам: `model/solo/SoloQueue.tla`, `model/solo/mutations.txt`,
-  `model/solo/trace/known.txt`, генератор, `tool/model_trace.py` (`NESTED_MIN`,
-  размеры корпусов)
+  `model/solo/trace/known.txt`, генератор, `tool/model_trace.py` (`NESTED_MIN`)
 
 **Interfaces:**
-- Consumes: `trace push`, `trace check`, `trace full` из задачи 4.
+- Consumes: `trace fresh`, `trace check`, `trace fixtures` из задач 1 и 4.
 - Produces: свежий корпус обоих размеров зелёный, кроме журналов
-  из `known.txt`; `NESTED_MIN` и размеры корпусов по времени.
+  из `known.txt`; `NESTED_MIN`.
 
-- [ ] **Шаг 1.** `trace push` и `trace full` фоновым режимом; по каждому
-  отвергнутому журналу — `rejected_at`, событие и снимок кода.
+- [ ] **Шаг 1.** `trace fixtures`, затем `trace fresh --size push`
+  и `trace fresh --size full` фоновым режимом; по каждому отвергнутому
+  журналу — `rejected_at`, событие и снимок кода.
 - [ ] **Шаг 2. Разбор по одному.** Отвергнутые с одним первым необъяснённым
   ходом группируются. На группу — зонд на коде из `packages/solo` (программа
   или тест в `model/solo/trace/test/`, не в `packages/`) и вердикт: врёт
@@ -496,47 +625,59 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
     `python3 tool/model_check.py tier push`, и если трасса мутации сменилась —
     правка `model/solo/mutations.txt` тем же коммитом. Долгий ярус — после
     пуша, ручным запуском `model-full.yml`; в отчёт.
-  - **Код** — строка в `known.txt` (журнал, ход, имя отчёта) и находка в отчёте
-    владельцу; код не правится.
+  - **Код** — строка в `known.txt` (корпус, журнал, ход, имя отчёта) и находка
+    в отчёте владельцу; код не правится.
 - [ ] **Шаг 3.** Коммит на каждую находку: `fix: …` для модели и генератора,
   `docs: …` для известного расхождения; в отчёте — раздел на находку: журнал,
   ход, что сделал код, чего ждала модель, зонд с выводом, вердикт, что сделано.
-- [ ] **Шаг 4. Числа.** Время `trace push` на этой машине при `--jobs 4`;
-  размеры `PUSH_SEEDS` и `FULL_SEEDS` подобрать так, чтобы push укладывался
-  в три минуты здесь (пять в CI с запасом), а full — в час. `NESTED_MIN` —
-  половина счёта первого зелёного прогона `push` по каждому виду, не меньше 5.
-- [ ] **Шаг 5.** Отчёт: шапка, первый прогон, находки, числа. Коммит:
+- [ ] **Шаг 4. Числа.** `NESTED_MIN` — половина счёта первого зелёного прогона
+  `fresh --size push` по каждому виду, не меньше 5.
+- [ ] **Шаг 5.** Отчёт: шапка, первый прогон, находки, числа. Отдельным
+  пунктом — известное расхождение, которое сверка пропускает по построению:
+  строка «queue has no ready jobs» после закрытия с отменой, которой у модели
+  нет; фикстура `close-from-rules` проходит его без `checked`, поэтому
+  в `known.txt` его нет. Коммит:
   `docs: record the first run of the solo queue log check`.
 
 ### Задача 6. Эталонный корпус, нацеленные сценарии, таблица мутаций
 
 **Files:**
 - Modify: `model/solo/trace/lib/src/driver.dart` (`targetedNames`,
-  `runTargeted`)
+  `runTargeted`, `targetedMutant`)
 - Create: `model/solo/trace/reference/*.json`
-- Modify: `model/solo/trace/mutations.txt`
-- Test: `model/solo/trace/test/targeted_test.dart`
+- Modify: `model/solo/trace/mutations.txt`, `tool/model_trace.py`
+- Test: `model/solo/trace/test/targeted_test.dart`, `tool/model_trace_test.py`
 
 **Interfaces:**
 - Consumes: `update-reference`, `mutations` из задачи 4.
 - Produces: `targetedNames` — не меньше `lineKeepsStepping`, `noPumpOnUnlink`,
-  `noPumpOnDrainDrop`, `dropStopsInterval`; таблица на все 29 имён
-  `model/solo/mutations.txt`.
+  `noPumpOnDrainDrop`, `dropStopsInterval`;
+  `Map<String, String> targetedMutant` — мутант, ради которого написан
+  сценарий; CLI `--targeted-mutants` печатает эту карту в JSON; таблица на все
+  28 различных имён `model/solo/mutations.txt`.
+- Produces (раннер): `push` проверяет каждый нацеленный журнал эталона дважды —
+  чистая модель его проходит, его мутант отвергает; иначе красное.
 
-- [ ] **Шаг 1.** Падающий тест: `runTargeted(name)` для каждого имени даёт
-  журнал без события `error`, и в нём есть событие формы, которую мутация
-  трогает (по строке на сценарий: например, у `noPumpOnDrainDrop` — `cancel`
-  ждущей задачи при `cl = draining` и после него `window`).
-- [ ] **Шаг 2.** Сценарии; `dart test` зелёный; `trace check`
-  на `--targeted all` — все `passed` (иначе — разбор по задаче 5).
+- [ ] **Шаг 1.** Падающие тесты: `runTargeted(name)` для каждого имени даёт
+  журнал без события `error` с формой, которую мутация трогает, — по строке
+  на сценарий. У `noPumpOnDrainDrop`: при `cl = draining` насос стоит,
+  единственная ждущая — debounce-группа, `cancel` её, `flush`, `quiet`
+  в `closed` (код: `drain-last-drop cl=closed windows=0`). В раннере —
+  `test_targeted_needs_its_mutant`: нацеленный журнал, который мутант прошёл, —
+  красное.
+- [ ] **Шаг 2.** Сценарии; `dart test` зелёный; `trace check` на журналах
+  `--targeted all` — все `passed`, и каждый отвергнут под своим мутантом
+  (`trace check --mut NAME`); иначе — разбор по задаче 5.
 - [ ] **Шаг 3.** `python3 tool/model_check.py trace update-reference`; дифф —
-  только новые файлы; все проходят чистую модель.
-- [ ] **Шаг 4. Таблица.** `trace mutations --jobs 4` без таблицы печатает, что
-  ловится; в таблицу — `caught` или `missed` с причиной. Ожидаемые `missed` —
+  только новые файлы.
+- [ ] **Шаг 4. Таблица.** `trace mutations --measure --jobs 4` печатает строки;
+  в таблицу — `caught` или `missed` с причиной. Ожидаемые `missed` —
   `noRestart`, `closeKeepsTimers`, `noSealOnTake` (дизайн, «Самопроверка
   сверки»); любое другое `missed` — сначала нацеленный сценарий, и только если
-  форма недостижима генератором, `missed` с причиной.
-- [ ] **Шаг 5.** `trace mutations` по таблице — код 0; время прогона — в отчёт.
+  форма недостижима генератором, `missed` с причиной. Исход `error` — разбор,
+  а не строка таблицы.
+- [ ] **Шаг 5.** Строгие команды: `trace mutations` по таблице и `trace push` —
+  код 0; время обеих — в отчёт.
 - [ ] **Шаг 6.** Коммит:
   `test: pin the solo queue log check with a reference corpus`.
 
@@ -547,25 +688,33 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
   `python3 -m unittest tool/model_trace_test.py`
 - Modify: `.github/workflows/model-full.yml` — `trace` в матрице, `FULL_ITEMS`
   раннера
+- Modify: `tool/model_trace.py` — размеры корпусов
 - Modify: `AGENTS.md`, `docs/handoff.md`, шапки дизайна, плана и отчёта
 
 **Interfaces:**
-- Consumes: `trace push`, `trace full` из задачи 4.
+- Consumes: `trace push`, `trace full` из задач 4 и 6.
 
-- [ ] **Шаг 1. Задание `trace`** в `gate.yml`: `runs-on: ubuntu-26.04`,
+- [ ] **Шаг 1. Калибровка.** `trace push --jobs 4` на готовом содержимом —
+  фикстуры, свежий корпус, эталонный с нацеленными; время по частям (запуск
+  генератора, каждый корпус, фикстуры) — в отчёт. Размеры `PUSH_SEEDS`
+  и `REFERENCE_SEEDS` подбираются так, чтобы `push` шёл здесь не дольше трёх
+  минут: в CI к нему добавятся установка Dart и Java, `pub get`, анализ
+  и тесты. Нацеленные сценарии и пороги `NESTED_MIN` не урезаются.
+  `FULL_SEEDS` — чтобы `full` без мутаций шёл не дольше часа.
+- [ ] **Шаг 2. Задание `trace`** в `gate.yml`: `runs-on: ubuntu-26.04`,
   `timeout-minutes: 10`; `actions/checkout@v7`, `dart-lang/setup-dart@v1`
   (`sdk: stable`), `actions/setup-java@v6` (temurin 21), кэш TLC тем же ключом,
   что у `model`; шаги — в `model/solo/trace` `dart pub get`,
   `dart format --output=none --set-exit-if-changed .`,
   `dart analyze --fatal-infos`, `dart test`; затем
-  `MODEL_TRACE_TLC=1 python3 -m unittest tool/model_trace_test.py`
-  и `MODEL_LOG_DIR="$RUNNER_TEMP/trace-logs" python3 tool/model_check.py trace
-  push` с `timeout-minutes: 8`; выкладка `trace-logs` при `failure()`, «Nothing
-  drifted».
-- [ ] **Шаг 2. `model-full.yml`:** пункт `trace` —
+  `MODEL_LOG_DIR="$RUNNER_TEMP/trace-logs" python3 tool/model_check.py trace
+  push --jobs 4` с `timeout-minutes: 8`; выкладка `trace-logs` при `failure()`,
+  «Nothing drifted». Фикстуры TLC гоняет сам `push`, отдельного прогона с TLC
+  в задании нет.
+- [ ] **Шаг 3. `model-full.yml`:** пункт `trace` —
   `python3 tool/model_check.py tier full --item trace`, который зовёт
   `trace full`; Dart ставится только для него.
-- [ ] **Шаг 3. `AGENTS.md`, «Проверки»:** семь заданий вместо шести, абзац
+- [ ] **Шаг 4. `AGENTS.md`, «Проверки»:** семь заданий вместо шести, абзац
   о `trace` — что доказывает и чего нет, команда
   `python3 tool/model_check.py trace push`; правка насоса
   в `packages/solo/lib/src/` и правка `model/solo/` гоняют `trace push`
@@ -575,14 +724,16 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
   CI. «Оверрайды разработки»: `model/solo/trace` получает свой
   `pubspec_overrides.yaml`, пока они живут у `packages/solo`. Правило —
   с причиной одной фразой, без истории.
-- [ ] **Шаг 4.** `docs/handoff.md` — состояние: сверка в CI, известные
+- [ ] **Шаг 5.** `docs/handoff.md` — состояние: сверка в CI, известные
   расхождения и что ждёт владельца; шапки дизайна, плана и отчёта — «сделано».
-- [ ] **Шаг 5. Проверки:** `python3 tool/reflow.py --check`,
+- [ ] **Шаг 6. Проверки:** `python3 tool/reflow.py --check`,
   `python3 tool/check_line_width.py`, `offenders` записей,
   `python3 -m unittest tool/model_check_test.py tool/model_trace_test.py`,
   `trace push` — зелёный.
-- [ ] **Шаг 6.** Коммит:
+- [ ] **Шаг 7.** Коммит:
   `ci: check logs of the solo queue against its model in the gate`.
-- [ ] **Шаг 7.** Первый прогон на GitHub — после пуша по слову владельца: время
-  задания `trace` и пункта `trace` в `model-full.yml` — в отчёт отдельным
-  коммитом.
+- [ ] **Шаг 8. Приёмка.** Первый прогон на GitHub — после пуша по слову
+  владельца. Время задания `trace` по шагам и пункта `trace`
+  в `model-full.yml` — в отчёт отдельным коммитом. Задание `trace` дольше пяти
+  минут — размеры корпусов урезаются тем же коммитом, а решение пишется
+  в отчёт.
