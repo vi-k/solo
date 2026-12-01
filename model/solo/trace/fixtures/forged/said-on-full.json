@@ -20,7 +20,7 @@
        "j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false},
        "j2": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
     {"do": "flush"},
-    {"do": "said", "core": "L", "checked": true, "done": [], "back": []},
+    {"do": "said", "core": "L", "done": [], "back": []},
     {"do": "quiet",
      "snap": {"cl": "open", "queues": {"L": ["j2"]}, "jobs": {
        "j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false},

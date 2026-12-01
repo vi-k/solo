@@ -13,7 +13,6 @@
     {"do": "close", "mode": "cancel", "in": "window",
      "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {
        "j1": {"st": "done", "out": "cancelled", "why": "closed", "started": false, "taken": false}}}},
-    {"do": "said", "core": "L", "checked": false},
     {"do": "quiet",
      "snap": {"cl": "closed", "queues": {"L": []}, "jobs": {
        "j1": {"st": "done", "out": "cancelled", "why": "closed", "started": false, "taken": false}}}}

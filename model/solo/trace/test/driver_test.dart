@@ -167,7 +167,7 @@ void main() {
     expect(answers, {true, false});
   });
 
-  test('a window and a checked line name the ended jobs that are finished', () {
+  test('a window and a line name the ended jobs that are finished', () {
     var named = 0;
     for (final log in logs) {
       final events = eventsOf(log);
@@ -176,9 +176,7 @@ void main() {
       for (final (n, e) in events.indexed) {
         if (e['do'] == 'end') ended.add(e['job']);
         if (e.containsKey('snap')) last = recordsOf(snapOf(e));
-        final checked =
-            e['do'] == 'window' || (e['do'] == 'said' && e['checked'] == true);
-        if (!checked) continue;
+        if (e['do'] != 'window' && e['do'] != 'said') continue;
         final done = (e['done']! as List).toSet();
         named += done.length;
         expect(ended, containsAll(done));
@@ -197,16 +195,14 @@ void main() {
     expect(named, greaterThan(0));
   });
 
-  test('a window and a checked line name the ended jobs still running '
+  test('a window and a line name the ended jobs still running '
       'whose body has returned', () {
     var named = 0;
     for (final log in wide) {
       final ended = <Object?>{};
       for (final e in eventsOf(log)) {
         if (e['do'] == 'end') ended.add(e['job']);
-        final checked =
-            e['do'] == 'window' || (e['do'] == 'said' && e['checked'] == true);
-        if (!checked) continue;
+        if (e['do'] != 'window' && e['do'] != 'said') continue;
         final back = (e['back']! as List).toSet();
         named += back.length;
         expect(ended, containsAll(back));
@@ -254,6 +250,32 @@ void main() {
     }
     expect(keeps, greaterThan(0));
     expect(closed, greaterThan(0));
+  });
+
+  // The pump of the code ends its step at a close that cancels, as the
+  // model ends the pass, so no line comes after one; the closes that count
+  // are those made from the window of the rules, inside a step.
+  test('no line after a close that cancels', () {
+    var cancelling = 0;
+    for (final log in wide) {
+      Object? cl = 'open';
+      for (final e in eventsOf(log)) {
+        if (e['do'] == 'said') {
+          expect(
+            cl,
+            isNot(anyOf('cancelling', 'closed')),
+            reason: '${log['name']}',
+          );
+        }
+        if (e['do'] == 'close' &&
+            e['mode'] == 'cancel' &&
+            e['in'] == 'window') {
+          cancelling++;
+        }
+        if (e.containsKey('snap')) cl = snapOf(e)['cl'];
+      }
+    }
+    expect(cancelling, greaterThan(0));
   });
 
   test('a refused droppable duplicate returns the older job', () {
@@ -324,7 +346,6 @@ void main() {
         } else {
           expect(e['in'], 'said');
           expect(callback?['do'], 'said');
-          expect(callback?['checked'], true);
         }
       }
     }

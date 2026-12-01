@@ -71,8 +71,8 @@ Map<String, Object?> runTargeted(String name) {
 typedef _Call = void Function(_Run run, String? from);
 
 /// A targeted scenario: the controller, its keys and its accumulator, the
-/// calls of the test in their order, and the calls nested in a checked line
-/// of `Solo.debug`. Every argument a seed would draw is written here, and
+/// calls of the test in their order, and the calls nested in a line of
+/// `Solo.debug`. Every argument a seed would draw is written here, and
 /// the rules of a job nest nothing, so the scenario draws nothing.
 final class _Script {
   _Script({
@@ -90,7 +90,7 @@ final class _Script {
   final _AccSetup? acc;
   final List<_Call> calls;
 
-  /// A call nested in a checked line, by its number in the log from 1.
+  /// A call nested in a line, by its number in the log from 1.
   final Map<int, _Call> lines;
 }
 
@@ -361,8 +361,8 @@ final class _Run {
   /// The job whose `canStart` runs.
   _Entry? _window;
 
-  /// The checked lines the log has so far.
-  var _checkedLines = 0;
+  /// The lines the log has so far.
+  var _lines = 0;
 
   /// Whether a callback of the caller's code runs: no call nests in a
   /// nested call.
@@ -837,28 +837,22 @@ final class _Run {
   }
 
   /// `Solo.debug`: the line of a step that took nothing, said by a core of
-  /// this controller, and a call nested in it while the controller is open
-  /// or drains.
+  /// this controller, and a call nested in it.
   void _line(String message) {
     if (!message.endsWith(_emptyStep)) return;
     final core = message.substring(0, message.length - _emptyStep.length);
     if (!_cores.contains(core)) return;
-    // After a close that cancels the code says the line where the model
-    // ends the pass without one: the line pins nothing there.
-    final checked = !_ctl.isClosed || _ctl.isDraining;
-    journal.said(
-      core,
-      checked: checked,
-      done: checked ? _done() : null,
-      back: checked ? _back() : null,
-    );
-    if (checked) _checkedLines++;
-    if (!checked || _inCallback || journal.isOver) return;
+    // Every line goes to the log: one the code said after a close that
+    // cancels, where the model ends the pass without a line, makes the
+    // check reject the log.
+    journal.said(core, done: _done(), back: _back());
+    _lines++;
+    if (_inCallback || journal.isOver) return;
     _inCallback = true;
     try {
       final script = this.script;
       if (script != null) {
-        script.lines[_checkedLines]?.call(this, 'said');
+        script.lines[_lines]?.call(this, 'said');
       } else if (random.nextInt(2) == 0) {
         _nest('said');
       }

@@ -38,7 +38,7 @@ debounceIgnored      caught  by seed-1012 at 8
 # TLC lets it either way.
 noRestart            missed  only the count of the timer and a ghost change
 # A timer a close leaves up brings only a pass that stops at once, with no
-# window and at most an unchecked line.
+# window and no line.
 closeKeepsTimers     missed  a timer left up brings a pass that stops at once
 noPumpOnDebounce     caught  by seed-1015 at 8
 noPumpOnThrottle     caught  by seed-1008 at 8

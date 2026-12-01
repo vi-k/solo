@@ -7,7 +7,7 @@
   "events": [
     {"do":"add","job":"j1","acc":"a1","got":"new","snap":{"cl":"open","queues":{"P":["j1"]},"jobs":{"j1":{"st":"queued","out":"none","why":null,"started":null,"taken":false}}}},
     {"do":"flush"},
-    {"do":"said","core":"P","checked":true,"done":[],"back":[]},
+    {"do":"said","core":"P","done":[],"back":[]},
     {"do":"quiet","snap":{"cl":"open","queues":{"P":["j1"]},"jobs":{"j1":{"st":"queued","out":"none","why":null,"started":null,"taken":false}}}},
     {"do":"close","mode":"drain","snap":{"cl":"draining","queues":{"P":["j1"]},"jobs":{"j1":{"st":"queued","out":"none","why":null,"started":null,"taken":false}}}},
     {"do":"flush"},

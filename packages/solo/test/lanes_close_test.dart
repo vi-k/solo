@@ -335,9 +335,11 @@ void main() {
   // Held by: `_stopWork` draining the queue of the first lane only (the
   // first test: the pass ends after `a`, and a step of a closed controller
   // takes nothing anyway, so the job of `b` stays only if the close leaves
-  // it in its queue); `_stepEnd` answering `stop` for any closed
-  // controller, a drain included (the second); and `cancelAll` clearing
-  // with `force: true`, or `_stepEnd` answering `stop` always (the third).
+  // it in its queue, and the step ends with a close that cancels, so its
+  // lane says no `queue has no ready jobs`); `_stepEnd` answering `stop`
+  // for any closed controller, a drain included (the second); and
+  // `cancelAll` clearing with `force: true`, or `_stepEnd` answering `stop`
+  // always (the third).
   group('a rule that closes or cancels', () {
     test('a cancelling close from a rule ends the pass after its lane', () {
       // The hooks log apart: only the lines of `Solo.debug` are compared.
@@ -382,17 +384,17 @@ void main() {
         'enqueue Job(a)',
         'close',
         'start Job(a): ended while the rules were asked',
-        'queue has no ready jobs',
         'closed',
       ]);
       // The lines of the step of `a` are those of a `Solo`, with the name
       // of the lane; `b` takes no step, and its job is dropped by the close.
+      // The step ends with the close and says no line: the queue the close
+      // emptied has no ready jobs to report.
       expect(lanes, [
         'a: enqueue Job(a)',
         'b: enqueue Job(b)',
         'close',
         'a: start Job(a): ended while the rules were asked',
-        'a: queue has no ready jobs',
         'closed',
       ]);
       expect(a.outcome, _cancelled<ClosedCancelReason>(started: false));

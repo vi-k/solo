@@ -123,7 +123,6 @@ void main() {
     expect(at, greaterThan(0));
     final said = events.lastIndexWhere((e) => e['do'] == 'said', at);
     expect(events[said]['core'], 'P');
-    expect(events[said]['checked'], isTrue);
     final behind = unlinkedBehind(log, at);
     final quiet = quietAfter(events, at);
     expect(events.sublist(at, quiet).where((e) => e['do'] == 'window'), [

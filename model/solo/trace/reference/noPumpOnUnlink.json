@@ -8,7 +8,7 @@
     {"do":"add","job":"j1","acc":"a1","got":"new","snap":{"cl":"open","queues":{"P":["j1"]},"jobs":{"j1":{"st":"queued","out":"none","why":null,"started":null,"taken":false}}}},
     {"do":"enqueue","job":"j2","core":"P","key":"k1","pol":"seq","cn":true,"first":false,"ret":"j2","snap":{"cl":"open","queues":{"P":["j1","j2"]},"jobs":{"j1":{"st":"queued","out":"none","why":null,"started":null,"taken":false},"j2":{"st":"queued","out":"none","why":null,"started":null,"taken":false}}}},
     {"do":"flush"},
-    {"do":"said","core":"P","checked":true,"done":[],"back":[]},
+    {"do":"said","core":"P","done":[],"back":[]},
     {"do":"quiet","snap":{"cl":"open","queues":{"P":["j1","j2"]},"jobs":{"j1":{"st":"queued","out":"none","why":null,"started":null,"taken":false},"j2":{"st":"queued","out":"none","why":null,"started":null,"taken":false}}}},
     {"do":"cancel","job":"j1","snap":{"cl":"open","queues":{"P":["j2"]},"jobs":{"j1":{"st":"done","out":"cancelled","why":"manual","started":false,"taken":false},"j2":{"st":"queued","out":"none","why":null,"started":null,"taken":false}}}},
     {"do":"flush"},

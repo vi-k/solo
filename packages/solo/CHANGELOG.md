@@ -1,3 +1,11 @@
+## Unreleased
+
+### Fixed
+
+- `Solo.debug` no longer gets the line `queue has no ready jobs` from a step
+  that a cancelling `close()` ended, made from a `canStart` rule, a
+  `Solo.debug` callback or a finish handler the step ran.
+
 ## 2.1.1
 
 ### Fixed

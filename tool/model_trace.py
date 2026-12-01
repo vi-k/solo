@@ -100,7 +100,7 @@ KINDS = {
     "window": ({"job", "core", "answer", "done", "back"}, set(), False,
                False),
     "start": ({"job"}, set(), False, False),
-    "said": ({"core", "checked"}, {"done", "back"}, False, False),
+    "said": ({"core", "done", "back"}, set(), False, False),
     "error": ({"message"}, set(), False, False),
 }
 POLS = {"seq", "drop", "keep", "restart"}
@@ -301,11 +301,7 @@ def _fields(e: dict, log: dict, started: set[str],
         done()
     elif do == "said":
         core()
-        flag("checked")
-        _need(("done" in e) == e["checked"] and ("back" in e) == e["checked"],
-              "said names done and back exactly when checked")
-        if e["checked"]:
-            done()
+        done()
     elif do == "error":
         _need(isinstance(e["message"], str), "message is not a string")
 
@@ -364,7 +360,7 @@ def validate(log: dict) -> dict:
                     callback = None
                     started.add(e["job"])
                 elif do == "said":
-                    callback = "said" if e["checked"] else None
+                    callback = "said"
                 else:  # quiet
                     callback = None
                     phase = "call"

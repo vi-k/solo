@@ -1420,12 +1420,16 @@ abstract class SoloController<S extends Object> {
   /// one they accept.
   _StepEnd _step(_SoloLaneCore<S> core) {
     if (core is _SoloPoolCore<S>) return _stepPool(core);
-    if (core.current != null || (isClosed && !_draining)) {
-      return _stepEnd;
-    }
+    if (core.current != null) return _stepEnd;
     final queue = core.queue;
     var took = false;
     while (true) {
+      // A close that cancels ends the step, and so does one made while the
+      // step runs: from the rules of a job taken here, from a finish handler
+      // of a job dropped here, from a line it said. The close emptied the
+      // queue, and a step that went on would say `queue has no ready jobs`
+      // of nothing it left there.
+      if (isClosed && !_draining) return _stepEnd;
       final job = queue._takeFirst();
       if (job == null) {
         // Not the same as an empty queue: a group waiting for its window
@@ -1532,9 +1536,6 @@ abstract class SoloController<S extends Object> {
   /// The work of [_stepPool], done while the queue knows that the pump is
   /// in the step of the pool, up to the line of a step that took nothing.
   _StepEnd _fillPool(_SoloPoolCore<S> core) {
-    if (isClosed && !_draining) {
-      return _stepEnd;
-    }
     final queue = core.poolQueue;
     // Whether a job was taken and let go since the last launch of this
     // step: what `took` is to a lane, which launches once and returns.
@@ -1543,6 +1544,10 @@ abstract class SoloController<S extends Object> {
     // already over, as in a lane: the end of the job brings the pump back.
     var launched = false;
     while (!core.isFull) {
+      // As in a lane: a close that cancels ends the step, one made from the
+      // caller's code this step ran included. A full pool skips the loop,
+      // and the `_stepEnd` below gives the same answer.
+      if (isClosed && !_draining) return _stepEnd;
       final job = queue._takeNext();
       if (job == null) {
         if (_draining && !launched && queue.isEmpty && core.running.isEmpty) {

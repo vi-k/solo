@@ -101,22 +101,15 @@ final class Journal {
   }
 
   /// [core] said "queue has no ready jobs"; [done] and [back] as for
-  /// [window], only when the line is [checked].
+  /// [window].
   void said(
     String core, {
-    required bool checked,
-    List<String>? done,
-    List<String>? back,
+    required List<String> done,
+    required List<String> back,
   }) {
     if (!_inside('said')) return;
-    _events.add({
-      'do': 'said',
-      'core': core,
-      'checked': checked,
-      if (checked) 'done': done ?? const <String>[],
-      if (checked) 'back': back ?? const <String>[],
-    });
-    _callback = checked ? 'said' : null;
+    _events.add({'do': 'said', 'core': core, 'done': done, 'back': back});
+    _callback = 'said';
   }
 
   /// Ends the log with [message].

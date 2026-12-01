@@ -35,7 +35,7 @@
     {"do": "end", "job": "j1"},
     {"do": "end", "job": "j2"},
     {"do": "flush"},
-    {"do": "said", "core": "P", "checked": true, "done": ["j1", "j2"], "back": []},
+    {"do": "said", "core": "P", "done": ["j1", "j2"], "back": []},
     {"do": "quiet",
      "snap": {"cl": "open", "queues": {"P": ["j3"]}, "jobs": {
        "j1": {"st": "done", "out": "done", "why": null, "started": null, "taken": false},

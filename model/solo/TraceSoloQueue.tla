@@ -198,17 +198,14 @@ DoStart ==
   /\ i' = i + 1 /\ ans' = "none" /\ cb' = "none"
   /\ UNCHANGED <<ended, back, phase, kept>>
 
-\* A checked line is the model's empty step of its core; an unchecked one,
-\* said after a close that cancels, pins nothing.
+\* A line is the model's empty step of its core. After a close that
+\* cancels the model ends the pass without one, and a line there is
+\* never explained.
 DoSaid ==
-  IF e.checked
-  THEN /\ phase # "call" /\ cb = "none" /\ Finished = Elems(e.done)
-       /\ Step /\ said' /\ Head(pass) = e.core
-       /\ i' = i + 1 /\ cb' = "said" /\ back' = Elems(e.back)
-       /\ UNCHANGED <<ended, phase, kept, ans>>
-  ELSE /\ phase # "call" /\ cb = "none" /\ cl \in {"cancelling", "closed"}
-       /\ UNCHANGED vars
-       /\ Explained
+  /\ phase # "call" /\ cb = "none" /\ Finished = Elems(e.done)
+  /\ Step /\ said' /\ Head(pass) = e.core
+  /\ i' = i + 1 /\ cb' = "said" /\ back' = Elems(e.back)
+  /\ UNCHANGED <<ended, phase, kept, ans>>
 
 \* The next event of the log; one with no case here is never explained.
 Event ==

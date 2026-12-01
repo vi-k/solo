@@ -36,7 +36,7 @@
     {"do": "end", "job": "j1"},
     {"do": "end", "job": "j2"},
     {"do": "flush"},
-    {"do": "said", "core": "P", "checked": true, "done": ["j1", "j2"], "back": []},
+    {"do": "said", "core": "P", "done": ["j1", "j2"], "back": []},
     {"do": "window", "job": "j3", "core": "P", "answer": true, "done": ["j1", "j2"], "back": []},
     {"do": "start", "job": "j3"},
     {"do": "quiet",

@@ -18,7 +18,7 @@
     {"do":"end","job":"j3"},
     {"do":"flush"},
     {"do":"window","job":"j4","core":"L","answer":false,"done":["j3"],"back":[]},
-    {"do":"said","core":"L","checked":true,"done":["j3"],"back":[]},
+    {"do":"said","core":"L","done":["j3"],"back":[]},
     {"do":"quiet","snap":{"cl":"open","queues":{"L":[]},"jobs":{"j1":{"st":"done","out":"cancelled","why":"rules","started":false,"taken":false},"j2":{"st":"done","out":"cancelled","why":"manual","started":false,"taken":false},"j3":{"st":"done","out":"done","why":null,"started":null,"taken":false},"j4":{"st":"done","out":"cancelled","why":"rules","started":false,"taken":false}}}},
     {"do":"flush"},
     {"do":"quiet","snap":{"cl":"open","queues":{"L":[]},"jobs":{"j1":{"st":"done","out":"cancelled","why":"rules","started":false,"taken":false},"j2":{"st":"done","out":"cancelled","why":"manual","started":false,"taken":false},"j3":{"st":"done","out":"done","why":null,"started":null,"taken":false},"j4":{"st":"done","out":"cancelled","why":"rules","started":false,"taken":false}}}},

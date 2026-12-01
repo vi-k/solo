@@ -12,7 +12,7 @@
     {"do": "flush"},
     {"do": "window", "job": "j1", "core": "L", "answer": false, "done": [], "back": []},
     {"do": "start", "job": "j1"},
-    {"do": "said", "core": "L", "checked": true, "done": [], "back": []},
+    {"do": "said", "core": "L", "done": [], "back": []},
     {"do": "quiet",
      "snap": {"cl": "open", "queues": {"L": []}, "jobs": {
        "j1": {"st": "done", "out": "cancelled", "why": "rules", "started": false, "taken": false}}}}

@@ -134,16 +134,16 @@ BAD_LOGS = [
     bad(lambda log: ev(log)[2].update({"back": ["j1"]})),
     # a window without back
     bad(lambda log: ev(log)[2].pop("back")),
-    # a checked line without back
+    # a line without back
     bad(lambda log: ev(log).insert(7, {
-        "do": "said", "core": "L", "checked": True, "done": []})),
-    # an unchecked line with back
+        "do": "said", "core": "L", "done": []})),
+    # a line with the checked of the older logs
     bad(lambda log: ev(log).insert(7, {
-        "do": "said", "core": "L", "checked": False, "back": []})),
+        "do": "said", "core": "L", "checked": True, "done": [],
+        "back": []})),
     # a line whose back names a job it says is done
     bad(lambda log: ev(log).insert(7, {
-        "do": "said", "core": "L", "checked": True, "done": ["j1"],
-        "back": ["j1"]})),
+        "do": "said", "core": "L", "done": ["j1"], "back": ["j1"]})),
 ]
 
 
@@ -285,8 +285,8 @@ class Grammar(unittest.TestCase):
         # an end before its start, a keep naming a job twice,
         # a keep with both job and acc, a window done naming a job never
         # ended, a window back naming a job never ended, a window without
-        # back, a checked line without back, an unchecked line with back,
-        # a line whose back names a job it says is done
+        # back, a line without back, a line with checked, a line whose back
+        # names a job it says is done
         for n, log in enumerate(BAD_LOGS):
             with self.subTest(n), self.assertRaises(LogError):
                 validate(log)
@@ -321,22 +321,18 @@ class Grammar(unittest.TestCase):
 
     def test_back_names_ended_jobs_not_done(self):
         log = copy.deepcopy(GOOD)
-        ev(log).insert(7, {"do": "said", "core": "L", "checked": True,
-                           "done": [], "back": ["j1"]})
+        ev(log).insert(7, {"do": "said", "core": "L", "done": [],
+                           "back": ["j1"]})
         validate(log)
 
-    def test_unchecked_said_opens_no_callback(self):
+    def test_said_opens_a_callback(self):
         log = copy.deepcopy(GOOD)
         ev(log)[2:] = [
-            {"do": "said", "core": "L", "checked": False},
+            {"do": "said", "core": "L", "done": [], "back": []},
             {"do": "cancel", "job": "j1", "in": "said",
              "snap": snap(j1="done")},
             {"do": "quiet", "snap": snap(j1="done")},
         ]
-        with self.assertRaises(LogError):
-            validate(log)
-        ev(log)[2] = {"do": "said", "core": "L", "checked": True, "done": [],
-                      "back": []}
         validate(log)
 
     def test_keep_of_a_job_names_only_it(self):
@@ -557,8 +553,7 @@ def seed_log(name, window=1, said=1, error=None):
                 "snap": snap(j1="window")} for _ in range(window)]
     events.append({"do": "start", "job": "j1"})
     if said:
-        events.append({"do": "said", "core": "L", "checked": True,
-                       "done": [], "back": []})
+        events.append({"do": "said", "core": "L", "done": [], "back": []})
         events += [{"do": "cancel", "job": "j2", "in": "said",
                     "snap": snap(j1="running")} for _ in range(said)]
     events.append({"do": "quiet", "snap": snap(j1="running")})

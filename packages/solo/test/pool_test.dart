@@ -22,6 +22,12 @@ final class _Pools extends SoloLanes<int> {
     declare?.call(this);
   }
 
+  /// What [onFinish] does besides nothing.
+  void Function(Job<Object?> job)? finished;
+
+  @override
+  void onFinish(Job<Object?> job) => finished?.call(job);
+
   SoloPool<int> declarePool(String name, int concurrency) =>
       pool(name, concurrency: concurrency);
 
@@ -1397,6 +1403,84 @@ void main() {
   });
 
   group('rules', () {
+    test('a cancelling close from a rule ends the step of the pool without '
+        'a line', () {
+      late SoloJob<void> a;
+      late SoloJob<void> b;
+      final lines = _debugLines((async) {
+        final (controller, pool) = _onePool(2);
+        a = pool.enqueue<int, void>(
+          key: 'a',
+          canStart: (state) {
+            unawaited(controller.close());
+            return true;
+          },
+          (ctx) async {},
+        );
+        b = pool.enqueue<int, void>(key: 'b', (ctx) async {});
+        async.flushMicrotasks();
+      });
+
+      // The close empties the queue, so the step has no ready jobs to say:
+      // it ends with the close, as the step of a lane does.
+      expect(lines, [
+        'p: enqueue Job(a)',
+        'p: enqueue Job(b)',
+        'close',
+        'p: start Job(a): ended while the rules were asked',
+        'closed',
+      ]);
+      expect(a.isCancelled, isTrue);
+      expect(b.isCancelled, isTrue);
+    });
+
+    // The step asks no more after a cancelling close that the caller's code
+    // it ran made, wherever that code was: here the line of a dropped job
+    // and the finish handler of the controller.
+    for (final pool in [false, true]) {
+      for (final from in ['line', 'onFinish']) {
+        test('a cancelling close from the $from of a job its rules dropped '
+            'ends the step of a ${pool ? 'pool' : 'lane'} without a line', () {
+          late SoloJob<void> y;
+          final lines = <String>[];
+          fakeAsync((async) {
+            final controller = _Pools(
+              (self) => pool ? self.declarePool('q', 2) : self.declareLane('q'),
+            );
+            final queue = pool
+                ? controller.declaredPools.single
+                : controller.declaredLanes.single;
+            var closed = false;
+            void close() {
+              if (closed) return;
+              closed = true;
+              unawaited(controller.close());
+            }
+
+            Solo.debug = (line) {
+              lines.add(line);
+              if (from == 'line' && line.startsWith('q: drop Job(x)')) close();
+            };
+            if (from == 'onFinish') controller.finished = (job) => close();
+            queue
+                .enqueue<int, void>(
+                  key: 'x',
+                  canStart: (state) => false,
+                  (ctx) async {},
+                )
+                .ignoreFailure();
+            y = queue.enqueue<int, void>(key: 'y', (ctx) async {});
+            async.flushMicrotasks();
+          });
+          Solo.debug = null;
+
+          expect(lines, contains(startsWith('q: drop Job(x)')));
+          expect(lines, isNot(contains('q: queue has no ready jobs')));
+          expect(y.isCancelled, isTrue);
+        });
+      }
+    }
+
     test('canStart and W are asked at the start, after an overtaking', () {
       fakeAsync((async) {
         final pool = _Any().p;
