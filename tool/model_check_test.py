@@ -647,6 +647,23 @@ class Tier(unittest.TestCase):
         code, calls = self.call(["tier", "full", "--item", "mutations"])
         self.assertEqual(calls, [("mutations", "full", None, None, None)])
 
+    def test_full_item_trace_is_trace_full(self):
+        import model_trace
+
+        calls = []
+
+        def fake_full(args):
+            calls.append(("trace full", args.jobs, args.heap))
+            return 1
+
+        with mock.patch.object(model_trace, "COMMANDS",
+                               {**model_trace.COMMANDS, "full": fake_full}):
+            code, others = self.call(["tier", "full", "--item", "trace",
+                                      "--jobs", "4"])
+        self.assertEqual(others, [])
+        self.assertEqual(calls, [("trace full", 4, None)])
+        self.assertEqual(code, 1)
+
     def test_full_needs_a_known_item(self):
         for argv in (["tier", "full"], ["tier", "full", "--item", "livep"],
                      ["tier", "push", "--item", "small"]):

@@ -246,7 +246,7 @@
 от scopo во время работы, тогда как `flutter_solo` — только в тестах.
 Подробности в `docs/conventions.md`.
 
-Те же команды гоняет CI — `.github/workflows/gate.yml`, шесть заданий: `dart`
+Те же команды гоняет CI — `.github/workflows/gate.yml`, семь заданий: `dart`
 (ядро, его пример, `async_job_lints` и `solo_lints`, без Flutter в PATH — так
 проверяется заодно и обещание «никакого Flutter в ядре»; шаг «Plugins» гоняет
 оба плагина из дерева через сервер анализа, `tool/plugin_probe.py`), `flutter`
@@ -260,11 +260,12 @@
 и `packages/solo/doc/bloc.md` в шесть пакетов и прогоняют все драйверы), `docs`
 (семь питоновских проверок, сторожа четырёх из них — `reflow.py`,
 `check_line_width.py`, `check_links.py` и `check_dartdoc.py`, сторож
-`archive_floor_test.py`, тест раннера модели `model_check_test.py` — и сборка
-сайта со своим сторожем `build_site_test.py`) и `model` (модель очереди `solo`
-на TLC, о ней ниже). Триггеры: push в `main`, pull request и ручной запуск.
-Прогон перед коммитом это не отменяет: CI говорит уже после того, как правка
-в `main`.
+`archive_floor_test.py`, тесты раннера модели `model_check_test.py`
+и `model_trace_test.py` — и сборка сайта со своим сторожем
+`build_site_test.py`), `model` (модель очереди `solo` на TLC, о ней ниже)
+и `trace` (сверка журнала кода моделью, тоже ниже). Триггеры: push в `main`,
+pull request и ручной запуск. Прогон перед коммитом это не отменяет: CI говорит
+уже после того, как правка в `main`.
 
 `floor` проверяет не дерево, а то, что получит пользователь: архив, без
 dev-зависимостей, на полу. `tool/archive_floor.py stage <каталог>` раскладывает
@@ -345,6 +346,42 @@ python3 tool/model_check.py tier full --item pool   # задание model-full.
 python3 tool/model_check.py run livep --workers 6 --heap 14000
 ```
 
+Сверка журнала кода моделью — задание `trace`. Генератор `model/solo/trace/`
+гоняет настоящий `SoloLanes` под `fake_async` по сценариям из зёрен и пишет
+журнал: вызовы, ответы обратных вызовов и снимок очереди после каждого вызова.
+`tool/model_check.py trace` проверяет на TLC, что модель проходит журнал ход
+в ход. Задание гоняет `trace push`: подделанные журналы `fixtures/`, каждый
+обязан отвергаться на своём ходе, свежий корпус из зёрен, эталонный корпус
+`model/solo/trace/reference/` на чистой модели и каждый нацеленный сценарий
+эталона под своей мутацией, которая обязана его отвергнуть. Пакет генератора
+проверяется в том же задании, как пакеты: `dart format`,
+`dart analyze --fatal-infos`, `dart test` из его папки. В `model-full.yml`
+пункт `trace` гоняет `trace full`: свежий корпус побольше и эталонный против
+каждой мутации модели, которая ловится или нет так, как говорит таблица
+`model/solo/trace/mutations.txt`. Доказывает сверка узкое: модель объясняет эти
+прогоны кода, а не любой. Строку «queue has no ready jobs» после закрытия
+с отменой она не сверяет по построению, а мутации, которые меняют только
+призраки и невидимое в снимке, не ловит; таблица называет их с причиной.
+
+После правки насоса в `packages/solo/lib/src/` и правки `model/solo/`
+до коммита гоняют `trace push`: свежий корпус меняется вместе с кодом,
+и расхождение иначе найдёт только CI. После правки `model/solo/` — ещё
+и `trace mutations`: строгой таблицы мутаций сверки в гейте нет. Красная
+сверка — либо правка модели тем же коммитом вместе
+с `model/solo/mutations.txt`, `model/solo/trace/mutations.txt` и эталонным
+корпусом, либо строка в `model/solo/trace/known.txt` и вопрос владельцу: код
+по находке сверки без его слова не правят. Эталон пишет только
+`trace update-reference`, и его дифф смотрят глазами; смена его состава заново
+меряет таблицу (`trace mutations --measure`). Упавший журнал с выводом TLC
+задание выкладывает артефактом `trace-logs`.
+
+```sh
+python3 tool/model_check.py trace push                # задание trace
+python3 tool/model_check.py trace check FILE --mut NAME
+python3 tool/model_check.py trace full                # пункт model-full.yml
+python3 tool/model_check.py trace update-reference
+```
+
 ## Оверрайды разработки
 
 Пакеты зависят друг от друга по версии с pub.dev, а не по пути. Пока правка
@@ -355,17 +392,22 @@ python3 tool/model_check.py run livep --workers 6 --heap 14000
 Поэтому между выпусками в дереве живут файлы `pubspec_overrides.yaml` —
 у `packages/solo`, у `packages/solo/example`, у `packages/async_job_lints`,
 у `packages/solo_lints`, у `packages/flutter_solo`,
-у `packages/flutter_solo/example` и у `packages/flutter_solo/camera_example`.
+у `packages/flutter_solo/example`, у `packages/flutter_solo/camera_example` и,
+пока оверрайд живёт у `packages/solo`, у генератора сверки `model/solo/trace`.
 Они под гитом, а не в `.gitignore`: их состояние — часть состояния репозитория.
 Первой строкой в каждом комментарий о том, до чего оверрайд живёт. Оверрайды
 обоих пакетов линтов ведут на `async_job` и `solo`: против них идут тесты
 правил. Оверрайд `packages/solo_lints` ведёт ещё и на `async_job_lints`:
-от него `solo_lints` зависит во время работы.
+от него `solo_lints` зависит во время работы. Оверрайд генератора ведёт
+на `async_job`: `solo` генератор берёт путём, а `async_job` — прямой
+зависимостью с pub.dev.
 
-Два последних нужны именно отдельными файлами: pub применяет оверрайды только
-того пакета, который разрешает, а путевая зависимость приносит с собой один
-свой `pubspec.yaml`. Без них пример и приложение `flutter_solo` разрешаются
-против опубликованного `solo` и о дереве не говорят ничего.
+Файлы примера и приложения `flutter_solo` и генератора нужны именно отдельными:
+pub применяет оверрайды только того пакета, который разрешает, а путевая
+зависимость приносит с собой один свой `pubspec.yaml`. Без них пример
+и приложение `flutter_solo` разрешаются против опубликованного `solo`,
+генератор — против опубликованного `async_job`, и о дереве они не говорят
+ничего.
 
 Правило простое: **правишь нижний пакет — верни оверрайды**, иначе проверки
 верхнего лгут. Не нужны они только тогда, когда всё опубликовано и правок ниже

@@ -7,6 +7,8 @@
 #   reason   the rest of the line: what catches it, or why no log can.
 # `python3 tool/model_check.py trace mutations --measure` prints the rows.
 # A caught row names the first reference log that catches it, at its event.
+# The strict run, `trace mutations` and `trace full`, checks the outcome of
+# a row and not the log or the event its reason names.
 laneTwo              caught  by seed-1002 at 36
 poolOverfill         caught  by seed-1011 at 14
 keyNotHeld           caught  by seed-1008 at 14

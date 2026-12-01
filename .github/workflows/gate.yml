@@ -16,7 +16,7 @@ name: gate
 # without a commit. That is the same news the maintainer would get on the
 # next local run, a few days earlier.
 #
-# Six jobs rather than one, and the split is the point. `dart` never
+# Seven jobs rather than one, and the split is the point. `dart` never
 # installs Flutter: that is what keeps `solo` and `async_job` the pure Dart
 # they promise to be, because a stray `package:flutter` import would stop
 # resolving there and nowhere else. `flutter` covers the package that needs it,
@@ -30,7 +30,9 @@ name: gate
 # suites from the archives on the lowest SDK the pubspecs admit, and the
 # camera app on the lowest `camera` its constraint admits, on the lowest
 # SDK the app admits. `model` needs Java and no Dart: it runs TLC on the
-# model of the solo queue in `model/solo/`.
+# model of the solo queue in `model/solo/`. `trace` needs both: the real
+# queue writes logs under `fake_async`, and TLC checks them against the
+# model.
 #
 # What `floor` proves is what `dart`, `flutter` and `snippets` cannot. They
 # resolve the tree: every file in it, the dev dependencies along with the rest,
@@ -530,6 +532,12 @@ jobs:
       - name: The model runner reads TLC right
         run: python3 -m unittest tool/model_check_test.py
 
+      # And the log check: a log out of its grammar, a corpus the generator
+      # did not write, a TLC cut short or a run with too few nested calls is
+      # red, never "0 of 0 passed". On saved outputs, with no Dart or Java.
+      - name: The log check reads logs and TLC right
+        run: python3 -m unittest tool/model_trace_test.py
+
       - name: Translations answer their originals
         run: python3 tool/check_translations.py
 
@@ -617,6 +625,89 @@ jobs:
         with:
           name: model-logs-${{ matrix.shard }}
           path: ${{ runner.temp }}/model-logs
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Nothing drifted
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+
+  # The model against the code: the generator of `model/solo/trace/` drives
+  # the real `SoloLanes` under `fake_async` through seeded scenarios and
+  # writes what the code did, and TLC checks that the model can take every
+  # log move for move. `trace push` runs the forged fixtures, the fresh
+  # corpus of its seeds, the reference corpus on the clean model and each
+  # targeted log under the mutation it is written for. What it proves is
+  # narrow: the model explains these runs of the code, not every run. The
+  # larger fresh corpus and the reference corpus against every mutation run
+  # in `model-full.yml`.
+  trace:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # As in `model`: the sum the runner pins keys the cache.
+      - name: The pinned TLC
+        id: tlc
+        run: |
+          sum=$(sed -n 's/^JAR_SHA256 = "\([0-9a-f]*\)"$/\1/p' tool/model_check.py)
+          test -n "$sum"
+          echo "sum=$sum" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/solo-model
+          key: tlc-${{ steps.tlc.outputs.sum }}
+
+      - name: Toolchain
+        run: |
+          dart --version
+          java -version
+
+      - name: Dependencies
+        working-directory: model/solo/trace
+        run: dart pub get
+
+      - name: Formatting
+        working-directory: model/solo/trace
+        run: dart format --output=none --set-exit-if-changed .
+
+      - name: Analyze
+        working-directory: model/solo/trace
+        run: dart analyze --fatal-infos
+
+      - name: Tests
+        working-directory: model/solo/trace
+        run: dart test
+
+      # The fixtures run on TLC here as well, inside `push`. Under the job's
+      # ceiling, so a run that hits it fails this step and the log upload
+      # below still runs.
+      - name: The model explains the code
+        timeout-minutes: 8
+        run: |
+          MODEL_LOG_DIR="$RUNNER_TEMP/trace-logs" \
+            python3 tool/model_check.py trace push --jobs 4
+
+      # Every log of the run with the whole output of its TLC run, the seed
+      # in its name: the console has only the event the model could not
+      # explain.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: trace-logs
+          path: ${{ runner.temp }}/trace-logs
           retention-days: 7
           if-no-files-found: ignore
 

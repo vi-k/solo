@@ -7,6 +7,12 @@ name: model-full
 # a tier run only by hand is a tier nobody remembers to run, and by hand
 # after a change to the model or to the pump.
 #
+# `trace` is the larger half of the log check of the `trace` job of
+# `gate.yml`: the fresh corpus of size full, then the reference corpus of
+# `model/solo/trace/reference/` against every mutation of the model, each
+# caught or missed as `model/solo/trace/mutations.txt` says. It is the one
+# item that needs Dart, for the generator of `model/solo/trace/`.
+#
 # `livep`, the full liveness of the pool, is in neither workflow: it needs
 # more than the six hours a job may take on this runner. It is run by hand
 # before a release that changed the pump, and after a change to the model.
@@ -36,7 +42,7 @@ jobs:
       # Each item is a separate answer; one red item hides nothing else.
       fail-fast: false
       matrix:
-        item: [small, lane, two, pool, both, livefix, mutations]
+        item: [small, lane, two, pool, both, livefix, mutations, trace]
     steps:
       - uses: actions/checkout@v7
 
@@ -44,6 +50,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+
+      - uses: dart-lang/setup-dart@v1
+        if: matrix.item == 'trace'
+        with:
+          sdk: stable
 
       # As in `gate.yml`: the sum the runner pins keys the cache.
       - name: The pinned TLC
@@ -60,6 +71,13 @@ jobs:
 
       - name: Toolchain
         run: java -version
+
+      - name: Dependencies of the generator
+        if: matrix.item == 'trace'
+        working-directory: model/solo/trace
+        run: |
+          dart --version
+          dart pub get
 
       # Under the job's ceiling, so a run that hits it fails this step and
       # the log upload below still runs.
