@@ -356,6 +356,35 @@ void main() {
     expect(keeps, greaterThan(0));
   });
 
+  test('a call nested in a window finds its job off every queue', () {
+    var inside = 0;
+    for (final log in wide) {
+      final events = eventsOf(log);
+      for (final (n, e) in events.indexed) {
+        if (e['do'] != 'window' || n + 1 == events.length) continue;
+        final next = events[n + 1];
+        if (next['in'] != 'window' || !next.containsKey('snap')) continue;
+        final where = '${log['name']} event ${n + 2}';
+        final job = e['job'];
+        inside++;
+        final snap = snapOf(next);
+        expect(
+          recordsOf(snap)[job]!['st'],
+          isIn(['window', 'done']),
+          reason: where,
+        );
+        for (final queue in (snap['queues']! as Map).values) {
+          expect(queue, isNot(contains(job)), reason: where);
+        }
+      }
+      for (final e in eventsOf(log)) {
+        if (e['do'] != 'error') continue;
+        expect(e['message'], isNot(contains('in the window')));
+      }
+    }
+    expect(inside, greaterThan(0));
+  });
+
   test('almost every scenario lets the pump run', () {
     final idle = wide.where(
       (log) => !eventsOf(log).any((e) => e['do'] == 'window'),

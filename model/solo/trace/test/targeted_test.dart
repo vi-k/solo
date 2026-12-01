@@ -236,8 +236,8 @@ void main() {
     expect(events[added + 1]['do'], 'flush');
     final quiet = quietAfter(events, added);
     final pass = events.sublist(added + 1, quiet);
-    // The pool said its line for the second group and stays silent for
-    // the third: a waiting group is said once.
+    // No `said` is required of this pass: the pool says its line for the
+    // waiting group once (`saidWaiting`), and it may have said it already.
     expect(pass.where((e) => e['do'] == 'window'), isEmpty);
     expect(recordsOf(snapOf(events[quiet]))[third]!['st'], 'queued');
     expect(

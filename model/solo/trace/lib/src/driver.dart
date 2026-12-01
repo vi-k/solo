@@ -939,6 +939,14 @@ final class _Run {
     if (job.isFinished) {
       st = 'done';
     } else if (identical(entry, _window)) {
+      // In its `canStart` the code holds the job off the queue and not
+      // started: the stage is read from the job, not taken on trust.
+      if (job.isRunning || job.isQueued) {
+        throw StateError(
+          '${entry.name} is in the window but '
+          '${job.isRunning ? 'running' : 'queued'}',
+        );
+      }
       st = 'window';
     } else if (job.isRunning) {
       st = 'running';
