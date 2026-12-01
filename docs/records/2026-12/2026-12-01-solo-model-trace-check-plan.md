@@ -1,5 +1,7 @@
 > **Состояние на 2026-12-01:** прошёл ревью codex вместе с дизайном: здесь
-> четыре критических находки, восемь важных и две мелких, все внесены, разбор —
+> четыре критических находки, восемь важных и две мелких; второй круг codex
+> по правкам — три критических, шесть важных и три мелких, по плану
+> и дизайну вместе. Все внесены, разбор —
 > `2026-12-01-solo-model-trace-check-review-report.md`. Ждёт одобрения
 > владельца.
 > **Что это:** план работ по дизайну сверки журнала кода моделью очереди
@@ -110,14 +112,14 @@
 | `enqueue` | `job`, `core`, `key`, `pol` (`seq`, `drop`, `keep`, `restart`), `cn`, `first`, `ret` — задача, которую вернул вызов | да |
 | `add` | `job` (`null` при `merge`), `acc`, `got` (`new`, `merge`, `refused`), `group` (при `merge`) | да |
 | `cancel` | `job` | да |
-| `keep` | `jobs` — список без повторов, может быть пустым | да |
+| `keep` | `job` — обречённая обычная задача — или `acc` — обречённый накопитель, ровно одно из двух; `jobs` — адресаты, которых генератор назвал до записи: `[job]` или все идущие группы `acc`, список без повторов, может быть пустым | да |
 | `end` | `job` | нет |
 | `cancelAll` | `force` | да |
 | `close` | `mode` (`cancel`, `drain`) | да |
 | `flush` | — | нет |
 | `elapse` | `ms` | нет |
 | `quiet` | — | да |
-| `window` | `job`, `core`, `answer` — что ответит `canStart` | нет |
+| `window` | `job`, `core`, `answer` — что ответит `canStart`, `done` — задачи с `end`, у которых при входе в `canStart` уже `isFinished` | нет |
 | `start` | `job` | нет |
 | `said` | `core`, `checked` | нет |
 | `error` | `message` | нет |
@@ -131,6 +133,8 @@
   `window`, `said` или `quiet`; `in: said` — так же после `said`
   с `checked: true`;
 - `end` — задачи, чей `start` уже был, не больше одного раза;
+- `keep` — ровно одно из `job` и `acc`; при `job` — `jobs` равен `[job]`;
+- `done` у `window` — только задачи, чей `end` уже был;
 - `error` — последнее событие и единственное, после которого журнал вправе
   оборваться внутри `flush` или `elapse`.
 
@@ -245,8 +249,18 @@
 `Queued(c)'`), а аргумент — `e.snap` без штриха. `Snap(e.snap)'` штрихует
 и `e`: при `i' = i + 1` он сравнил бы снимок следующего события.
 
-`Settled` — пустая очередь микрозадач: `pass = <<>> /\ ~due /\ \A j \in ended :
-st[j] # "running" /\ ~ENABLED FinishClose`.
+`Settled` — пустая очередь микрозадач, `Finished` — кончившиеся тела с `end`:
+
+```tla
+Settled == pass = <<>> /\ ~due /\ (\A j \in ended : st[j] # "running")
+             /\ ~ENABLED FinishClose
+Elems(s) == {s[n] : n \in DOMAIN s}
+Finished == {j \in ended : st[j] # "running"}
+```
+
+Скобки в `Settled` обязательны: тело квантора тянется до конца формулы, и без
+них при пустом `ended` выпадает и `~ENABLED FinishClose` (проверено на TLC
+v1.7.4: без скобок проходит `quiet` в `cancelling` после пустого `close()`).
 
 Вызов без `in` требует `phase = "call" /\ cb = "none"`, вложенный —
 `phase # "call" /\ cb = e.in`. Пока `kept # {}`, разрешены только шаги того же
@@ -261,12 +275,13 @@ st[j] # "running" /\ ~ENABLED FinishClose`.
 | `cancel` | холостой `CancelJob(j)` | снимок |
 | `cancelAll` | холостой `CancelAllWith(e.force)` | снимок |
 | `close` | холостой `cl \in {"open", "draining"} /\ StopWork` или `Drain` по `mode` | снимок |
-| `keep`, пустой `jobs` | `UNCHANGED vars`, `i' = i + 1` | снимок |
-| `keep` | по шагу на `j \in J \ kept`, `J` — множество `jobs`: холостой `RuleCancel(j)`; `nk == kept \cup {j}`; `kept' = IF nk = J THEN {} ELSE nk`; `i' = IF nk = J THEN i + 1 ELSE i` | снимок, когда `nk = J` |
+| `keep`, вход | при `kept = {}`: `cl # "closed"` и `J = Elems(e.jobs)` равно предсостоянию — при `acc` это `{y \in JOBS : ac[y] = e.acc /\ st[y] = "running"}`, при `job` — `{e.job}` и `st[e.job] = "running"` | — |
+| `keep`, пустой `jobs` | вход, `UNCHANGED vars`, `i' = i + 1` | снимок |
+| `keep` | по шагу на `j \in J \ kept`: холостой `RuleCancel(j)`; `nk == kept \cup {j}`; `kept' = IF nk = J THEN {} ELSE nk`; `i' = IF nk = J THEN i + 1 ELSE i` | снимок, когда `nk = J` |
 | `end` | `st[j] = "running" /\ j \notin ended`, `UNCHANGED vars`, `ended' = ended \cup {j}` | — |
 | `flush`, `elapse` | `UNCHANGED vars`, `phase'` — вид события | — |
 | `quiet` | `phase # "call" /\ cb = "none" /\ Settled`, `UNCHANGED vars`, `phase' = "call"` | снимок |
-| `window` | `phase # "call" /\ cb = "none"`, `Step /\ win' = e.job /\ Head(pass) = e.core`, `ans' = e.answer`, `cb' = "window"` | — |
+| `window` | `phase # "call" /\ cb = "none" /\ Finished = Elems(e.done)` до шага, `Step /\ win' = e.job /\ Head(pass) = e.core`, `ans' = e.answer`, `cb' = "window"` | — |
 | `start` | `cb = "window" /\ ans = TRUE`, `Decide /\ win = e.job /\ st'[e.job] = "running"`, `ans' = "none"`, `cb' = "none"` | — |
 | `said`, `checked` | `phase # "call" /\ cb = "none"`, `Step /\ said' /\ Head(pass) = e.core`, `cb' = "said"` | — |
 | `said`, не `checked` | `phase # "call" /\ cb = "none" /\ cl \in {"cancelling", "closed"}`, `UNCHANGED vars` | — |
@@ -286,19 +301,22 @@ st[j] # "running" /\ ~ENABLED FinishClose`.
 
 `Reach`: если `i` больше регистра 1 этого потока, `TLCSet(1, i)`
 и `PrintT(<<"reached", i>>)`; всегда `TRUE`. `reached` — наибольшее
-из выведенных.
+из выведенных; у `passed` — всегда `total`: последнюю печать TLC выводит
+то до нарушения инварианта, то нет.
 
 - [ ] **Шаг 1. Готовые выводы** в `tool/model_trace_fixtures/`: `passed.txt`
   (нарушен `Unfinished`, строки `<<"reached", 5>>` и `<<"reached", 11>>`),
-  `rejected.txt` (`No error has been found`, наибольшее `reached` 7), `oom.txt`
-  (`java.lang.OutOfMemoryError`), `parse.txt` (ошибка разбора модуля),
-  `undefined.txt` (`TLCGet(1) was undefined`).
+  `passed-last.txt` (то же, но последней перед нарушением идёт
+  `<<"reached", 12>>`), `rejected.txt` (`No error has been found`, наибольшее
+  `reached` 7), `oom.txt` (`java.lang.OutOfMemoryError`), `parse.txt` (ошибка
+  разбора модуля), `undefined.txt` (`TLCGet(1) was undefined`).
 - [ ] **Шаг 2. Падающие тесты** в `tool/model_trace_test.py`:
 
 ```python
 def test_passed(self):
-    v = parse_trace_output(fixture("passed.txt"), total=12)
-    self.assertEqual((v.kind, v.reached), ("passed", 12))
+    for name in ("passed.txt", "passed-last.txt"):
+        v = parse_trace_output(fixture(name), total=12)
+        self.assertEqual((v.kind, v.reached), ("passed", 12))
 
 def test_rejected_names_first_unexplained(self):
     v = parse_trace_output(fixture("rejected.txt"), total=12)
@@ -326,15 +344,15 @@ def test_bad_logs(self):
     # unknown do, unknown job, enqueue without snap, empty events,
     # a call inside an unclosed flush, a log ending inside a flush,
     # a nested call with no callback before it, a second end of a job,
-    # an end before its start, a keep naming a job twice
+    # an end before its start, a keep naming a job twice,
+    # a keep with both job and acc, a window done naming a job never ended
     for bad in BAD_LOGS:
         with self.assertRaises(LogError):
             validate(bad)
 ```
 
-  `passed.txt` с `total=12`: `reached` — `total`, а не наибольшее выведенное:
-  последний шаг нарушает инвариант раньше, чем `Reach` его печатает. `rejected`
-  без единой строки `reached` — `reached = 0`.
+  `passed.txt` и `passed-last.txt` с `total=12`: `reached` — `total` в обоих.
+  `rejected` без единой строки `reached` — `reached = 0`.
 - [ ] **Шаг 3.** Тесты красные: `python3 -m unittest tool/model_trace_test.py`.
 - [ ] **Шаг 4. Журналы руками.** Каждый пишется по коду, а не по модели; ответы
   кода `solo` 2.1.1, которые дали зонды ревью, — в скобках. `fixtures/pass/` —
@@ -352,7 +370,12 @@ def test_bad_logs(self):
     `cancelAll(force: false)`: задача ждёт (код: `queued=true finished=false`);
   - `empty-close` — `close()` без задач, `flush`, `quiet` в `closed`: пустые
     `accs` и пустые `jobs` снимка;
-  - `merge-group` — две склейки в ждущую группу.
+  - `merge-group` — две склейки в ждущую группу;
+  - `pool-both-end` — пул на две, A и B с ключами `k1` и `k2` идут, за ними
+    ждут C с `k1` и D с `k2`; `end` A, `end` B, `flush`: окна C, затем D,
+    у обоих `done` — A и B (код: `window C`, `start C`, `window D`, `start D`);
+  - `keep-acc` — пул, две бесключевые группы накопителя идут, `keep` с `acc`:
+    обе берут отмену (код: `first.taken=true second.taken=true`).
 
   `fixtures/forged/` — каждый с `expect.rejected_at`:
   - прежние: `pool-overtake` (`window` позже готовой задачи), `key-twins` (две
@@ -375,7 +398,13 @@ def test_bad_logs(self):
   - `unchecked-open` — строка без `checked` при открытом контроллере;
   - `dup-returns-offered` — отказанный `drop` дубликат, `ret` — он сам (код:
     возвращает прежнюю);
-  - `merge-wrong-group` — склейка, где `group` — не ждущая группа.
+  - `merge-wrong-group` — склейка, где `group` — не ждущая группа;
+  - `end-order` — `pool-both-end`, где окна идут D, затем C (насос прошёл при
+    ещё идущей A), отвергнут на `window` D;
+  - `keep-half-acc` — `keep-acc`, где `jobs` и снимок называют только первую
+    группу;
+  - `keep-after-closed` — `empty-close`, затем `keep` с пустым `jobs` (код:
+    `StateError: Controller has finished closing`).
 - [ ] **Шаг 5.** `CancelAllWith(force)` в `SoloQueue.tla`;
   `python3 tool/model_check.py tier push` — зелёный, трассы мутаций прежние.
   `TraceSoloQueue.tla` по таблице выше, `tool/model_trace.py` по интерфейсам,
@@ -421,11 +450,13 @@ def test_bad_logs(self):
 задачи, `keep` одной идущей, `end` начатого тела, `cancelAll` с `force` или
 без, `close` в обоих режимах, повторы `close` и `cancel` не исключаются,
 `flush`. Тело ждёт свой `Completer`; `canStart` отвечает заранее выбранным
-ответом и первым делом пишет `window` с этим `answer`, тело первым делом пишет
-`start`. `enqueue` пишет в `ret` задачу, которую вернул вызов. `keepWhile`
-читает множество обречённых; `keep` — назвать адресатов, обречь,
-`externalSetState`, снять обречённость после хода. `end` — только начатого
-и не кончавшегося тела.
+ответом и первым делом пишет `window` с этим `answer` и с `done` — теми
+из задач, чей `end` журнал уже записал, у которых `isFinished`; тело первым
+делом пишет `start`. `enqueue` пишет в `ret` задачу, которую вернул вызов.
+`keepWhile` читает множество обречённых; `keep` — назвать адресатов, обречь,
+`externalSetState`, снять обречённость после хода. `keep` не выбирается после
+того, как контроллер `isFinished`: там код бросает `StateError`, а у модели
+такого хода нет. `end` — только начатого и не кончавшегося тела.
 
 Снимок — по разделу «Формат журнала»: законченная задача — `done`, даже
 в снимке из её же `canStart`; `why` и `started` — из исхода отменённой задачи,
@@ -449,6 +480,8 @@ test('a seed gives the same log twice', () {
 test('every flush and elapse ends with quiet', ...);
 test('every job a snapshot names is in jobs', ...);
 test('a window names the answer of canStart', ...);
+test('a window names the ended jobs that are finished', ...);
+test('no keep after the controller is finished', ...);
 test('a refused droppable duplicate returns the older job', ...);
 test('why and started come only with a cancelled outcome', ...);
 test('nested calls come from the rules and from the line only', ...);
@@ -487,15 +520,16 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
 и `throttle(startAtOnce: false)` с длительностью 10–50 мс, кратной 10),
 политикой и `cancellable`. Правила групп — одни на накопитель; `window` пишет
 группу, которой нет в `queue.jobs` и нет среди идущих. Тело группы находит свой
-`Completer` через `ctx.job`. `keep` накопителя называет все его идущие группы
-до записи состояния, затем обрекает накопитель; обречённость снимается после
-хода. `add` после `close` — `refused`. `elapse` — 10–60 мс, кратно 10.
+`Completer` через `ctx.job`. `keep` накопителя пишет `acc` и называет в `jobs`
+все его идущие группы до записи состояния, затем обрекает накопитель;
+обречённость снимается после хода. `add` после `close` — `refused`. `elapse` —
+10–60 мс, кратно 10.
 
 - [ ] **Шаг 1. Падающие тесты:** `add after close is refused` (`got: refused`,
   у задачи `why: closed`, `started: false`; `cl` — каким его показал код: при
   осушении `draining`, после `close()` — `cancelling` или `closed`);
   `a merge names the waiting group`;
-  `keep of an accumulator names every running group`;
+  `keep of an accumulator names the accumulator and every running group`;
   `the window of a group names the group out of the queue`; детерминизм сидов
   1–20 с накопителем.
 - [ ] **Шаг 2.** Красные: `dart test` в `model/solo/trace`.
@@ -518,10 +552,13 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
 - Consumes: `check_log`, `TraceVerdict`, `load_log` из задачи 1; CLI генератора
   из задачи 2.
 - Produces (`tool/model_trace.py`):
-  - `TRACE_DIR = <корень>/model/solo/trace`; `PUSH_SEEDS`, `FULL_SEEDS`,
-    `REFERENCE_SEEDS` — `range`, пока `range(1, 41)`, `range(1, 401)`,
-    `range(1, 61)`; `NESTED_MIN = {"window": 1, "said": 1}` — числа задача 5
-    ставит по первому прогону, размеры — задача 7;
+  - `TRACE_DIR = <корень>/model/solo/trace`; `PUSH_SEEDS`, `FULL_SEEDS` —
+    `range`, пока `range(1, 41)` и `range(1, 401)`; `REFERENCE_SEEDS` — явный
+    `tuple[int, ...]`, пока `tuple(range(1001, 1061))`: не пересекается
+    с `PUSH_SEEDS`, иначе `push` гонял бы одни журналы дважды, а известное
+    расхождение свежего корпуса не давало бы собрать эталон;
+    `NESTED_MIN = {"window": 1, "said": 1}` — числа задача 5 ставит по первому
+    прогону, размеры — задача 7;
   - `generate(out: pathlib.Path, *, seeds: range | None = None,
     size: str = "push", targeted: bool = False) -> list[pathlib.Path]` — зовёт
     `dart run bin/generate.dart` в `TRACE_DIR`; `RuntimeError` при ненулевом
@@ -529,6 +566,11 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
     на каждое зерно, у каждого `name` совпадает с именем файла, при
     `targeted` — ровно `targetedNames`;
   - `nested_counts(logs: list[dict]) -> dict[str, int]`;
+  - `load_reference(path: pathlib.Path) -> dict[str, dict]` — журналы эталона
+    по имени; `RuntimeError`, если нет хоть одного `seed-N.json`
+    из `REFERENCE_SEEDS`, если `name` журнала не совпадает с файлом или если
+    обычных зёрен больше; остальные файлы — нацеленные, их имена сверяет задача
+    6;
   - `load_known(path: pathlib.Path) -> dict[tuple[str, str], tuple[int, str]]`
     — строки `CORPUS NAME EVENT RECORD`, `CORPUS` — `push`, `full` или
     `reference`, `#` — комментарий;
@@ -541,32 +583,39 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
     tuple[str, str]]` — строки `NAME caught|missed REASON`; `ValueError`, если
     множество имён не равно множеству различных имён `model/solo/mutations.txt`
     (их 28);
-  - `mutation_outcome(clean: dict[str, TraceVerdict], mutated: dict[str,
-    TraceVerdict]) -> str` — `error`, если хоть один вердикт `error`, если
-    `clean` пуст, если в `clean` есть не `passed` или если имена `clean`
-    и `mutated` разные; `caught`, если хоть один журнал мутация отвергла;
-    `missed` — только если каждый журнал мутант прошёл.
+  - `mutation_outcome(expected: set[str], clean: dict[str, TraceVerdict],
+    mutated: dict[str, TraceVerdict]) -> str` — по порядку: `error`, если
+    `expected` пуст, если имена `clean` не равны `expected`, если в `clean`
+    есть не `passed`, если в `mutated` есть имя вне `expected` или хоть один
+    вердикт `error`; `caught`, если мутант отверг хоть один журнал — сколько бы
+    журналов он ни успел пройти; `missed` — только если имена `mutated` равны
+    `expected` и все `passed`; иначе — журнал потерян, `error`.
 - Produces (CLI `python3 tool/model_check.py trace …`):
   - `fixtures` — из задачи 1;
   - `fresh [--size push|full] [--seeds A..B] [--jobs N] [--heap MB]` — свежий
     корпус и счёт вложенных против `NESTED_MIN`, без эталона и таблицы: им
     первый прогон задачи 5;
-  - `push [--jobs N] [--heap MB]` — `fixtures`, свежий корпус `PUSH_SEEDS`,
-    эталонный корпус на `MUT = "none"`; пустой `reference/` — красное; один
-    итог в конце, код 0 только при всём зелёном;
-  - `full [--jobs N] [--heap MB]` — свежий корпус `FULL_SEEDS` с `--size full`
-    и `mutations`;
-  - `mutations [--only NAME...] [--measure] [--jobs N]` — эталонный корпус
-    на чистой модели, весь `passed`, иначе красное; затем по мутации исход
-    `mutation_outcome`; `caught` останавливает прогон мутации на первом
-    отвергнутом журнале, `missed` требует всего корпуса. Без `--measure` исходы
-    сверяются с таблицей, и нет таблицы или строки — красное. С `--measure`
-    таблица не читается, печатаются строки для неё в её формате, а код 0 только
-    без `error`;
+  - `push [--jobs N] [--heap MB]` — до первого запуска TLC: `load_reference`
+    и `load_trace_mutations`, нет таблицы или строки — красное; затем
+    `fixtures`, всё, что делает `fresh --size push` (и счёт против
+    `NESTED_MIN`), эталонный корпус на `MUT = "none"`; один итог в конце, код 0
+    только при всём зелёном;
+  - `full [--jobs N] [--heap MB]` — всё, что делает `fresh --size full`, затем
+    `mutations`;
+  - `mutations [--only NAME...] [--measure] [--jobs N]` — `load_reference`,
+    эталонный корпус на чистой модели, весь `passed`, иначе красное; затем
+    по мутации исход `mutation_outcome` с `expected` — именами эталона. Прогон
+    мутации останавливается на первом отвергнутом журнале: новых проверок
+    не начинает, уже начатые дожидается, и их `error` делает исход `error`. Без
+    `--measure` исходы сверяются с таблицей, и нет таблицы или строки —
+    красное. С `--measure` таблица не читается, печатаются строки для неё в её
+    формате, а код 0 только без `error`;
   - `update-reference` — пишет новый набор во временный каталог
     из `REFERENCE_SEEDS` и `--targeted all`, проверяет его полноту и что чистая
-    модель проходит каждый журнал, и только затем заменяет `reference/`
-    и печатает `git diff --stat` каталога.
+    модель проходит каждый журнал — иначе красное с именами отвергнутых,
+    и `reference/` не тронут; затем сравнивает с прежним `reference/`, печатает
+    списки добавленных, изменённых и удалённых журналов и только потом заменяет
+    каталог.
 
 Выводы TLC — в `MODEL_LOG_DIR/<корпус>/<мутация>/<имя>.txt`, с журналом рядом:
 у свежего и эталонного корпусов и у разных мутаций имена совпадают, и общий
@@ -577,7 +626,13 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
   - `test_missing_seed_is_red` — из 40 зёрен записано 39;
   - `test_foreign_name_is_red` — `name` журнала не совпадает с файлом;
   - `test_empty_reference_is_red` — `push` при пустом `reference/`;
+  - `test_reference_missing_seed_is_red` — из непустого эталона удалён один
+    `seed-N.json`: красные и `push`, и `mutations`;
   - `test_nested_below_min_is_red` — сообщение называет вид, счёт и минимум;
+    корпус с вложенными вызовами ниже порога краснит и `fresh`, и `push`;
+  - `test_push_needs_full_table` — из полной таблицы удалена одна строка:
+    `push` красный до первого запуска TLC; `fresh` и `mutations --measure`
+    таблицы не читают;
   - `test_known_rejected_at_its_event_is_green`, `test_known_passing_is_red`,
     `test_known_at_other_event_is_red`, `test_known_of_other_corpus_is_red`;
   - `test_error_event_is_red`;
@@ -589,9 +644,19 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
     не прошла, мутацию не ловит, а делает исход `error`;
   - `test_error_is_never_missed` — `clean` весь `passed`, у мутанта один
     `error`, в таблице `missed` — красное;
-  - `test_missed_needs_every_log` — пропущенный журнал мутанта — `error`;
+  - `test_missed_needs_every_log` — пропущенный журнал мутанта, остальные
+    `passed` — `error`;
+  - `test_early_caught_is_caught` — эталон A и B, мутант отверг A, B
+    не запускался — `caught`;
+  - `test_error_in_flight_is_error` — мутант отверг A, а начатая проверка B
+    кончилась `error` — `error`;
+  - `test_update_reference_lists_changes` — новый эталон с добавленным,
+    изменённым и удалённым журналом: все три списка называют свои файлы; чистая
+    модель отвергла журнал — `reference/` прежний;
   - `test_missed_row_caught_is_red`;
   - `test_measure_needs_no_table`.
+
+  Тесты мутаций зовут `mutation_outcome` с `expected` из двух имён.
 - [ ] **Шаг 2.** Красные: `python3 -m unittest tool/model_trace_test.py`.
 - [ ] **Шаг 3.** Раннер по интерфейсам.
 - [ ] **Шаг 4.** Зелёные: оба набора тестов раннера;
@@ -655,8 +720,19 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
   `Map<String, String> targetedMutant` — мутант, ради которого написан
   сценарий; CLI `--targeted-mutants` печатает эту карту в JSON; таблица на все
   28 различных имён `model/solo/mutations.txt`.
-- Produces (раннер): `push` проверяет каждый нацеленный журнал эталона дважды —
-  чистая модель его проходит, его мутант отвергает; иначе красное.
+- Produces (раннер): `load_reference` требует, чтобы нацеленные файлы эталона
+  были ровно ключами `targetedMutant`; `push` проверяет каждый нацеленный
+  журнал эталона дважды — чистая модель его проходит, его мутант отвергает;
+  иначе красное.
+
+Круг эталона. Любая смена состава эталона — `REFERENCE_SEEDS`, размера,
+`targetedNames` — проходит его целиком: `update-reference`,
+`trace mutations --measure --jobs 4`, сверка напечатанного с таблицей
+(изменённая строка — в отчёт с причиной), строгие `trace mutations`
+и `trace push --jobs 4`; круг повторяется, пока строгие команды не зелёные.
+`update-reference` отверг обычное зерно — это расхождение кода или модели:
+разбор по задаче 5, а номер зерна в `REFERENCE_SEEDS` заменяется следующим
+за наибольшим, и замена — в отчёт.
 
 - [ ] **Шаг 1.** Падающие тесты: `runTargeted(name)` для каждого имени даёт
   журнал без события `error` с формой, которую мутация трогает, — по строке
@@ -668,10 +744,12 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
 - [ ] **Шаг 2.** Сценарии; `dart test` зелёный; `trace check` на журналах
   `--targeted all` — все `passed`, и каждый отвергнут под своим мутантом
   (`trace check --mut NAME`); иначе — разбор по задаче 5.
-- [ ] **Шаг 3.** `python3 tool/model_check.py trace update-reference`; дифф —
-  только новые файлы.
+- [ ] **Шаг 3.** `python3 tool/model_check.py trace update-reference`; списки
+  команды: только добавленные журналы, по одному на зерно и на нацеленный
+  сценарий.
 - [ ] **Шаг 4. Таблица.** `trace mutations --measure --jobs 4` печатает строки;
-  в таблицу — `caught` или `missed` с причиной. Ожидаемые `missed` —
+  в таблицу — `caught` или `missed` с причиной. Новый нацеленный сценарий
+  меняет состав эталона — круг эталона с начала. Ожидаемые `missed` —
   `noRestart`, `closeKeepsTimers`, `noSealOnTake` (дизайн, «Самопроверка
   сверки»); любое другое `missed` — сначала нацеленный сценарий, и только если
   форма недостижима генератором, `missed` с причиной. Исход `error` — разбор,
@@ -688,7 +766,9 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
   `python3 -m unittest tool/model_trace_test.py`
 - Modify: `.github/workflows/model-full.yml` — `trace` в матрице, `FULL_ITEMS`
   раннера
-- Modify: `tool/model_trace.py` — размеры корпусов
+- Modify: `tool/model_trace.py` — размеры корпусов;
+  `model/solo/trace/reference/*.json` и `model/solo/trace/mutations.txt` —
+  кругом эталона, если сменился его состав
 - Modify: `AGENTS.md`, `docs/handoff.md`, шапки дизайна, плана и отчёта
 
 **Interfaces:**
@@ -699,8 +779,10 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
   генератора, каждый корпус, фикстуры) — в отчёт. Размеры `PUSH_SEEDS`
   и `REFERENCE_SEEDS` подбираются так, чтобы `push` шёл здесь не дольше трёх
   минут: в CI к нему добавятся установка Dart и Java, `pub get`, анализ
-  и тесты. Нацеленные сценарии и пороги `NESTED_MIN` не урезаются.
-  `FULL_SEEDS` — чтобы `full` без мутаций шёл не дольше часа.
+  и тесты. Нацеленные сценарии и пороги `NESTED_MIN` не урезаются. Смена
+  `REFERENCE_SEEDS` — круг эталона задачи 6; без него `push` краснеет
+  на `load_reference`. Пороги `NESTED_MIN` проверяются на окончательном
+  `PUSH_SEEDS`. `FULL_SEEDS` — чтобы `full` без мутаций шёл не дольше часа.
 - [ ] **Шаг 2. Задание `trace`** в `gate.yml`: `runs-on: ubuntu-26.04`,
   `timeout-minutes: 10`; `actions/checkout@v7`, `dart-lang/setup-dart@v1`
   (`sdk: stable`), `actions/setup-java@v6` (temurin 21), кэш TLC тем же ключом,
@@ -735,5 +817,5 @@ test('seeds 1..20 nest calls in the rules and in the line', () {
 - [ ] **Шаг 8. Приёмка.** Первый прогон на GitHub — после пуша по слову
   владельца. Время задания `trace` по шагам и пункта `trace`
   в `model-full.yml` — в отчёт отдельным коммитом. Задание `trace` дольше пяти
-  минут — размеры корпусов урезаются тем же коммитом, а решение пишется
-  в отчёт.
+  минут — размеры корпусов урезаются тем же коммитом, эталон — кругом эталона,
+  а решение пишется в отчёт.
