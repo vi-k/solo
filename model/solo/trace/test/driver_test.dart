@@ -117,7 +117,9 @@ void main() {
         for (final field in ['job', 'ret', 'group']) {
           if (e[field] != null) expect(jobs, contains(e[field]));
         }
-        if (e['do'] == 'enqueue') created.add(e['job']);
+        if (e['do'] == 'enqueue' || (e['do'] == 'add' && e['job'] != null)) {
+          created.add(e['job']);
+        }
         if (!e.containsKey('snap')) continue;
         final snap = snapOf(e);
         final records = recordsOf(snap);
@@ -216,8 +218,14 @@ void main() {
   test('a refused droppable duplicate returns the older job', () {
     var duplicates = 0;
     for (final log in logs) {
-      final enqueued = <Object?, Event>{};
+      // The core and the key of every job: a group of an accumulator has
+      // those of its accumulator, and a duplicate may find it.
+      final enqueued = <Object?, Map<String, Object?>>{};
+      final accs = (log['accs']! as Map).cast<String, Map<String, Object?>>();
       for (final e in eventsOf(log)) {
+        if (e['do'] == 'add' && e['got'] == 'new') {
+          enqueued[e['job']] = accs[e['acc']]!;
+        }
         if (e['do'] != 'enqueue') continue;
         final records = recordsOf(snapOf(e));
         final job = e['job'];
