@@ -1,0 +1,8 @@
+# The mutations of model/solo/mutations.txt against the reference corpus of
+# the log check. Fields: name outcome reason.
+#   name     a mutation; every distinct name of model/solo/mutations.txt
+#            has exactly one row.
+#   outcome  caught (the mutated model rejects some reference log the clean
+#            model passes) or missed (the mutated model passes every one).
+#   reason   the rest of the line: what catches it, or why no log can.
+# `python3 tool/model_check.py trace mutations --measure` prints the rows.

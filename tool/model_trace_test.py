@@ -5,10 +5,13 @@ Run from the repository root:
     python3 -m unittest tool/model_trace_test.py
 """
 
+import contextlib
 import copy
 import io
 import json
+import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -25,6 +28,13 @@ from model_trace import (  # noqa: E402
     log_config,
     log_module,
     parse_trace_output,
+    judge,
+    load_known,
+    load_reference,
+    load_trace_mutations,
+    mutation_outcome,
+    nested_counts,
+    replacement_seed,
     tla_value,
     validate,
 )
@@ -441,7 +451,9 @@ def verdicts(table):
 class Commands(unittest.TestCase):
     def run_main(self, argv, table):
         out = io.StringIO()
+        logs = self.enterContext(tempfile.TemporaryDirectory())
         with mock.patch.object(model_check, "_java_ok", return_value=True), \
+                mock.patch.dict(os.environ, {"MODEL_LOG_DIR": logs}), \
                 mock.patch.object(model_trace, "check_log",
                                   verdicts(table)), \
                 mock.patch.object(model_trace.model_check, "tlc_jar"), \
@@ -498,6 +510,855 @@ class Commands(unittest.TestCase):
         code, out = self.run_main(["trace", "fixtures"], table)
         self.assertEqual(code, 1)
         self.assertIn("lane-basic", out)
+
+
+# The corpus runner: the generator, TLC and the tables are all stand-ins.
+
+MUTATION_NAMES = sorted(
+    {m.name for m in model_check.load_mutations(
+        model_check.MODEL_DIR / "mutations.txt")}
+)
+
+
+def seed_log(name, window=1, said=1, error=None):
+    """A valid log with `window` and `said` nested calls."""
+    log = copy.deepcopy(GOOD)
+    log["name"] = name
+    events = [
+        enqueue("j1"),
+        {"do": "flush"},
+        {"do": "window", "job": "j1", "core": "L", "answer": True,
+         "done": []},
+    ]
+    events += [{"do": "cancel", "job": "j2", "in": "window",
+                "snap": snap(j1="window")} for _ in range(window)]
+    events.append({"do": "start", "job": "j1"})
+    if said:
+        events.append({"do": "said", "core": "L", "checked": True,
+                       "done": []})
+        events += [{"do": "cancel", "job": "j2", "in": "said",
+                    "snap": snap(j1="running")} for _ in range(said)]
+    events.append({"do": "quiet", "snap": snap(j1="running")})
+    if error is not None:
+        events.append({"do": "error", "message": error})
+    log["events"] = events
+    return validate(log)
+
+
+class FakeDart:
+    """Stands in for `dart run bin/generate.dart`."""
+
+    def __init__(self, make=None, targeted=None, code=0, extra=None):
+        self.calls = []
+        self.make = make or (lambda seed, size: seed_log(f"seed-{seed}"))
+        self.targeted = targeted or {}
+        self.code = code
+        self.extra = extra
+
+    def __call__(self, args):
+        self.calls.append(list(args))
+        if args == ["--targeted-mutants"]:
+            return subprocess.CompletedProcess(
+                args, 0, json.dumps(self.targeted), "")
+        opts = dict(zip(args[::2], args[1::2]))
+        out = pathlib.Path(opts["--out"])
+        out.mkdir(parents=True, exist_ok=True)
+        if "--seeds" in opts:
+            for seed in model_trace.parse_seeds(opts["--seeds"]):
+                log = self.make(seed, opts.get("--size", "push"))
+                if log is not None:
+                    (out / f"seed-{seed}.json").write_text(json.dumps(log))
+        else:
+            for name in self.targeted:
+                (out / f"{name}.json").write_text(
+                    json.dumps(seed_log(name)))
+        if self.extra:
+            (out / self.extra).write_text("{}")
+        return subprocess.CompletedProcess(args, self.code, "", "boom")
+
+
+def default_decide(corpus, mut, log):
+    if "expect" in log:
+        return "rejected", log["expect"]["rejected_at"] - 1
+    return "passed", len(log["events"])
+
+
+class FakeTLC:
+    """Stands in for `check_log`: the corpus is the parent of out_dir."""
+
+    def __init__(self, decide=default_decide):
+        self.calls = []
+        self.decide = decide
+
+    def __call__(self, log, *, name, mut="none", heap_mb, out_dir=None):
+        corpus = out_dir.parent.name
+        self.calls.append((corpus, mut, log["name"]))
+        kind, reached = self.decide(corpus, mut, log)
+        out = out_dir / f"{name}.txt"
+        out.write_text(f"{corpus} {mut} {log['name']}")
+        return TraceVerdict(kind, reached, len(log["events"]), out)
+
+    def corpora(self):
+        return {c for c, _, _ in self.calls}
+
+
+def table_text(rows=None, drop=()):
+    rows = rows or {}
+    lines = ["# a header"]
+    for name in MUTATION_NAMES:
+        if name not in drop:
+            outcome = rows.get(name, "caught")
+            lines.append(f"{name} {outcome} because of a reason")
+    return "\n".join(lines) + "\n"
+
+
+class Env:
+    """A green world for the trace commands, in a temporary directory."""
+
+    def __init__(self, test, *, dart=None, tlc=None, known="",
+                 table=None, reference=(1001, 1002)):
+        self.test = test
+        self.dart = dart or FakeDart()
+        self.tlc = tlc or FakeTLC()
+        root = pathlib.Path(test.enterContext(tempfile.TemporaryDirectory()))
+        self.root = root
+        self.logs = root / "logs"
+        self.reference = root / "reference"
+        self.reference.mkdir()
+        (self.reference / ".gitkeep").write_text("")
+        for seed in reference:
+            (self.reference / f"seed-{seed}.json").write_text(
+                json.dumps(seed_log(f"seed-{seed}")))
+        self.known = root / "known.txt"
+        self.known.write_text("# known\n" + known)
+        self.table = root / "mutations.txt"
+        self.table.write_text(table_text() if table is None else table)
+        for target, value in (
+            ("PUSH_SEEDS", range(1, 4)),
+            ("FULL_SEEDS", range(1, 6)),
+            ("REFERENCE_SEEDS", (1001, 1002)),
+            ("NESTED_MIN", {"window": 1, "said": 1}),
+            ("REFERENCE_DIR", self.reference),
+            ("KNOWN", self.known),
+            ("TRACE_MUTATIONS", self.table),
+            ("_dart", self.dart),
+            ("check_log", self.tlc),
+        ):
+            test.enterContext(mock.patch.object(model_trace, target, value))
+        test.enterContext(
+            mock.patch.object(model_check, "_java_ok", return_value=True))
+        test.enterContext(mock.patch.object(model_check, "tlc_jar"))
+        test.enterContext(
+            mock.patch.dict(os.environ, {"MODEL_LOG_DIR": str(self.logs)}))
+
+    def run(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(out):
+            code = model_check.main(["trace", *argv, "--jobs", "2"])
+        return code, out.getvalue()
+
+
+class SeedSets(unittest.TestCase):
+    def test_seed_ranges(self):
+        self.assertEqual(model_trace.seed_ranges([1, 2, 3, 5, 7, 8]),
+                         "1..3,5,7..8")
+        self.assertEqual(model_trace.parse_seeds("1..3,5,7..8"),
+                         [1, 2, 3, 5, 7, 8])
+        for bad_list in ("1..3,2", "3..1", "x", "1...3", ""):
+            with self.subTest(bad_list), self.assertRaises(ValueError):
+                model_trace.parse_seeds(bad_list)
+        with self.assertRaises(ValueError):
+            model_trace.seed_ranges([1, 1])
+
+    def test_reference_is_apart_from_the_fresh_corpora(self):
+        self.assertIsInstance(model_trace.REFERENCE_SEEDS, tuple)
+        fresh = set(model_trace.PUSH_SEEDS) | set(model_trace.FULL_SEEDS)
+        self.assertFalse(set(model_trace.REFERENCE_SEEDS) & fresh)
+
+    def test_replacement_skips_pinned(self):
+        self.assertEqual(
+            replacement_seed(range(1001, 1020), {1020}, set(range(1, 41))),
+            1021,
+        )
+        self.assertEqual(replacement_seed((5, 1001), set(), {1002}), 1003)
+
+    def test_replacement_refuses_overlaps(self):
+        with self.assertRaises(ValueError):
+            replacement_seed(range(1001, 1020), {1005}, set())
+        with self.assertRaises(ValueError):
+            replacement_seed(range(1001, 1020), set(), {1019})
+
+
+class Generate(unittest.TestCase):
+    def setUp(self):
+        self.out = pathlib.Path(
+            self.enterContext(tempfile.TemporaryDirectory())) / "out"
+
+    def generate(self, dart, **kwargs):
+        with mock.patch.object(model_trace, "_dart", dart):
+            return model_trace.generate(self.out, **kwargs)
+
+    def test_empty_corpus_is_red(self):
+        dart = FakeDart(make=lambda seed, size: None)
+        with self.assertRaisesRegex(RuntimeError, "seed-1"):
+            self.generate(dart, seeds=range(1, 41))
+
+    def test_empty_corpus_is_red_in_fresh(self):
+        env = Env(self, dart=FakeDart(make=lambda seed, size: None))
+        code, out = env.run("fresh")
+        self.assertNotEqual(code, 0)
+        self.assertFalse(env.tlc.calls)
+        self.assertNotIn("0 of 0", out)
+
+    def test_missing_seed_is_red(self):
+        dart = FakeDart(make=lambda seed, size:
+                        None if seed == 17 else seed_log(f"seed-{seed}"))
+        with self.assertRaisesRegex(RuntimeError, "seed-17"):
+            self.generate(dart, seeds=range(1, 41))
+
+    def test_seed_set_with_gap(self):
+        dart = FakeDart()
+        seeds = [*range(1001, 1020), *range(1021, 1062)]
+        paths = self.generate(dart, seeds=seeds)
+        self.assertEqual(len(dart.calls), 1)
+        args = dart.calls[0]
+        self.assertEqual(args[args.index("--seeds") + 1],
+                         "1001..1019,1021..1061")
+        self.assertEqual(args[args.index("--size") + 1], "push")
+        self.assertEqual([p.name for p in paths],
+                         [f"seed-{s}.json" for s in seeds])
+        self.assertFalse((self.out / "seed-1020.json").exists())
+
+    def test_size_goes_to_the_generator(self):
+        dart = FakeDart()
+        self.generate(dart, seeds=[3], size="full")
+        args = dart.calls[0]
+        self.assertEqual(args[args.index("--size") + 1], "full")
+
+    def test_foreign_name_is_red(self):
+        dart = FakeDart(make=lambda seed, size: seed_log(
+            "seed-3" if seed == 2 else f"seed-{seed}"))
+        with self.assertRaisesRegex(RuntimeError, "seed-2"):
+            self.generate(dart, seeds=[1, 2])
+        ref = self.out.parent / "ref"
+        ref.mkdir()
+        for seed in (1001, 1002):
+            (ref / f"seed-{seed}.json").write_text(json.dumps(
+                seed_log("seed-1001")))
+        with mock.patch.object(model_trace, "REFERENCE_SEEDS",
+                               (1001, 1002)), \
+                self.assertRaisesRegex(RuntimeError, "seed-1002"):
+            load_reference(ref)
+
+    def test_an_empty_log_file_is_red(self):
+        def dart(args):
+            out = pathlib.Path(args[args.index("--out") + 1])
+            out.mkdir(parents=True)
+            (out / "seed-1.json").write_text("")
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with self.assertRaisesRegex(RuntimeError, "seed-1.json"):
+            self.generate(dart, seeds=[1])
+
+    def test_a_failed_generator_is_red(self):
+        with self.assertRaisesRegex(RuntimeError, "boom"):
+            self.generate(FakeDart(code=1), seeds=[1])
+
+    def test_an_extra_file_is_red(self):
+        with self.assertRaisesRegex(RuntimeError, "stray.json"):
+            self.generate(FakeDart(extra="stray.json"), seeds=[1])
+
+    def test_out_must_be_empty(self):
+        self.out.mkdir()
+        (self.out / "old.json").write_text("{}")
+        with self.assertRaises(ValueError):
+            self.generate(FakeDart(), seeds=[1])
+
+    def test_nothing_to_generate(self):
+        with self.assertRaises(ValueError):
+            self.generate(FakeDart())
+
+    def test_no_targeted_scenarios_yet(self):
+        dart = FakeDart()
+        self.assertEqual(self.generate(dart, targeted=True), [])
+        self.assertEqual(dart.calls, [["--targeted-mutants"]])
+
+    def test_targeted_are_the_names_of_the_generator(self):
+        dart = FakeDart(targeted={"drainDrop": "noPumpOnDrainDrop"})
+        paths = self.generate(dart, targeted=True)
+        self.assertEqual([p.name for p in paths], ["drainDrop.json"])
+        self.assertIn(["--targeted", "all", "--out", str(self.out)],
+                      dart.calls)
+        out2 = self.out.parent / "out2"
+        dart = FakeDart(targeted={"drainDrop": "noPumpOnDrainDrop"},
+                        extra="other.json")
+        with mock.patch.object(model_trace, "_dart", dart), \
+                self.assertRaisesRegex(RuntimeError, "other.json"):
+            model_trace.generate(out2, targeted=True)
+
+
+class Reference(unittest.TestCase):
+    def test_load_reference(self):
+        env = Env(self)
+        (env.reference / "drainDrop.json").write_text(
+            json.dumps(seed_log("drainDrop")))
+        logs = load_reference(env.reference)
+        self.assertEqual(sorted(logs), ["drainDrop", "seed-1001",
+                                        "seed-1002"])
+
+    def test_empty_reference_is_red(self):
+        env = Env(self, reference=())
+        with self.assertRaises(RuntimeError):
+            load_reference(env.reference)
+        code, out = env.run("push")
+        self.assertNotEqual(code, 0)
+        self.assertFalse(env.tlc.calls)
+
+    def test_reference_missing_seed_is_red(self):
+        env = Env(self, reference=(1001,))
+        with self.assertRaisesRegex(RuntimeError, "seed-1002"):
+            load_reference(env.reference)
+        for command in ("push", "mutations"):
+            with self.subTest(command):
+                code, out = env.run(command)
+                self.assertNotEqual(code, 0)
+                self.assertIn("seed-1002", out)
+                self.assertFalse(env.tlc.calls)
+
+    def test_an_extra_seed_is_red(self):
+        env = Env(self, reference=(1001, 1002, 1003))
+        with self.assertRaisesRegex(RuntimeError, "seed-1003"):
+            load_reference(env.reference)
+
+
+class Known(unittest.TestCase):
+    def known(self, text):
+        with tempfile.TemporaryDirectory() as root:
+            path = pathlib.Path(root) / "known.txt"
+            path.write_text(text)
+            return load_known(path)
+
+    def test_load_known(self):
+        known = self.known(
+            "# comment\n\npush seed-3 12 2026-12-01-x-report.md\n"
+            "pinned seed-1020 7 2026-12-01-y-report.md\n"
+        )
+        self.assertEqual(known, {
+            ("push", "seed-3"): (12, "2026-12-01-x-report.md"),
+            ("pinned", "seed-1020"): (7, "2026-12-01-y-report.md"),
+        })
+
+    def test_bad_known_lines(self):
+        for line in ("push seed-3 12", "fresh seed-3 12 r.md",
+                     "push seed-3 0 r.md", "push seed-3 x r.md",
+                     "pinned drainDrop 3 r.md",
+                     "push seed-3 1 r.md\npush seed-3 2 r.md"):
+            with self.subTest(line), self.assertRaises(ValueError):
+                self.known(line + "\n")
+
+    def verdict(self, kind, at=None):
+        return TraceVerdict(kind, None if at is None else at - 1, 20, None)
+
+    KNOWN = {("push", "seed-3"): (12, "2026-12-01-x-report.md")}
+
+    def test_known_rejected_at_its_event_is_green(self):
+        ok, note = judge("push", "seed-3", self.verdict("rejected", 12),
+                         self.KNOWN)
+        self.assertTrue(ok)
+        self.assertIn("known", note)
+
+    def test_known_passing_is_red(self):
+        ok, note = judge("push", "seed-3", self.verdict("passed"),
+                         self.KNOWN)
+        self.assertFalse(ok)
+        self.assertEqual(
+            note, "known discrepancy passes: remove seed-3 from known.txt")
+
+    def test_known_at_other_event_is_red(self):
+        ok, note = judge("push", "seed-3", self.verdict("rejected", 11),
+                         self.KNOWN)
+        self.assertFalse(ok)
+
+    def test_known_of_other_corpus_is_red(self):
+        ok, _ = judge("full", "seed-3", self.verdict("rejected", 12),
+                      self.KNOWN)
+        self.assertFalse(ok)
+
+    def test_known_error_is_red(self):
+        for known in (self.KNOWN, {}):
+            ok, note = judge("push", "seed-3", self.verdict("error"), known)
+            self.assertFalse(ok)
+            self.assertEqual(note, "error")
+
+    def test_unknown_logs(self):
+        self.assertTrue(judge("push", "seed-4", self.verdict("passed"),
+                              self.KNOWN)[0])
+        self.assertFalse(judge("push", "seed-4",
+                               self.verdict("rejected", 5), self.KNOWN)[0])
+
+    def test_known_in_fresh(self):
+        def decide(corpus, mut, log):
+            if log["name"] == "seed-2":
+                return "rejected", 3
+            return default_decide(corpus, mut, log)
+
+        env = Env(self, tlc=FakeTLC(decide),
+                  known="push seed-2 4 2026-12-01-x-report.md\n")
+        code, out = env.run("fresh")
+        self.assertEqual(code, 0, out)
+        env.known.write_text("push seed-2 5 2026-12-01-x-report.md\n")
+        code, out = env.run("fresh")
+        self.assertEqual(code, 1, out)
+
+
+class ErrorEvent(unittest.TestCase):
+    def test_error_event_is_red(self):
+        log = seed_log("seed-1", error="StateError: nested keep")
+        with mock.patch.object(model_check, "run_tlc") as run_tlc:
+            v = model_trace.check_log(log, name="seed-1", heap_mb=512)
+        run_tlc.assert_not_called()
+        self.assertEqual(v.kind, "error")
+        self.assertFalse(judge("push", "seed-1", v, {})[0])
+
+    def test_error_event_is_an_error_line(self):
+        def make(seed, size):
+            return seed_log(f"seed-{seed}",
+                            error="StateError: x" if seed == 2 else None)
+
+        # Even a TLC that says "rejected" at the error does not decide.
+        env = Env(self, dart=FakeDart(make=make),
+                  tlc=FakeTLC(lambda c, m, log: ("rejected",
+                                                 len(log["events"]) - 1)))
+        code, out = env.run("fresh")
+        self.assertNotEqual(code, 0)
+        self.assertIn("seed-2: error", out)
+        self.assertIn("StateError: x", out)
+        self.assertNotIn("seed-2: rejected", out)
+
+
+class Nested(unittest.TestCase):
+    def test_nested_counts(self):
+        logs = [seed_log("a", window=2, said=0),
+                seed_log("b", window=1, said=3)]
+        self.assertEqual(nested_counts(logs), {"window": 3, "said": 3})
+        self.assertEqual(nested_counts([]), {"window": 0, "said": 0})
+
+    def test_nested_below_min_is_red(self):
+        problems = model_trace.nested_problems({"window": 3, "said": 9},
+                                               {"window": 5, "said": 5})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("window", problems[0])
+        self.assertIn("3", problems[0])
+        self.assertIn("5", problems[0])
+        dart = FakeDart(make=lambda seed, size:
+                        seed_log(f"seed-{seed}", said=0))
+        for command in ("fresh", "push"):
+            with self.subTest(command):
+                env = Env(self, dart=dart)
+                code, out = env.run(command)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn("said", out)
+                self.assertIn("minimum 1", out)
+
+
+class Push(unittest.TestCase):
+    def test_push_is_green(self):
+        env = Env(self)
+        code, out = env.run("push")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(env.tlc.corpora(), {"fixtures", "push",
+                                             "reference"})
+        self.assertEqual({m for _, m, _ in env.tlc.calls}, {"none"})
+        seeds = [args for args in env.dart.calls if "--seeds" in args]
+        self.assertEqual([a[a.index("--seeds") + 1] for a in seeds],
+                         ["1..3"])
+
+    def test_push_needs_full_table(self):
+        env = Env(self, table=table_text(drop=[MUTATION_NAMES[0]]))
+        code, out = env.run("push")
+        self.assertNotEqual(code, 0)
+        self.assertIn(MUTATION_NAMES[0], out)
+        self.assertFalse(env.tlc.calls)
+        self.assertFalse(env.dart.calls)
+        env.table.unlink()
+        code, out = env.run("push")
+        self.assertNotEqual(code, 0)
+        self.assertFalse(env.tlc.calls)
+        code, out = env.run("fresh")
+        self.assertEqual(code, 0, out)
+        code, out = env.run("mutations", "--measure", "--only", "pickLast")
+        self.assertEqual(code, 0, out)
+
+    def test_pinned_seed_is_checked(self):
+        for kind, at, green in (("rejected", 7, True),
+                                ("passed", None, False),
+                                ("rejected", 8, False)):
+            with self.subTest(kind=kind, at=at):
+                def decide(corpus, mut, log, kind=kind, at=at):
+                    if corpus == "pinned":
+                        return kind, (at or 1) - 1
+                    return default_decide(corpus, mut, log)
+
+                env = Env(self, tlc=FakeTLC(decide),
+                          known="pinned seed-1020 7 2026-12-01-x.md\n")
+                code, out = env.run("push")
+                self.assertEqual(code == 0, green, out)
+                self.assertIn(("pinned", "none", "seed-1020"),
+                              env.tlc.calls)
+                args = next(a for a in env.dart.calls
+                            if "--seeds" in a and "1020" in a)
+                self.assertEqual(args[args.index("--size") + 1], "push")
+
+    def test_pinned_seed_must_leave_the_reference(self):
+        env = Env(self, known="pinned seed-1001 7 2026-12-01-x.md\n")
+        code, out = env.run("push")
+        self.assertNotEqual(code, 0)
+        self.assertFalse(env.tlc.calls)
+
+    def test_a_rejected_reference_log_is_red(self):
+        def decide(corpus, mut, log):
+            if corpus == "reference" and log["name"] == "seed-1002":
+                return "rejected", 2
+            return default_decide(corpus, mut, log)
+
+        env = Env(self, tlc=FakeTLC(decide))
+        code, out = env.run("push")
+        self.assertEqual(code, 1, out)
+        self.assertIn("seed-1002", out)
+
+    def test_full_runs_the_full_corpus_then_mutations(self):
+        env = Env(self)
+        code, out = env.run("full")
+        self.assertEqual(code, 1, out)  # the fake catches nothing
+        seeds = [a for a in env.dart.calls if "--seeds" in a]
+        self.assertEqual(seeds[0][seeds[0].index("--size") + 1], "full")
+        self.assertIn("full", env.tlc.corpora())
+        self.assertTrue(any(m != "none" for _, m, _ in env.tlc.calls))
+
+
+class Outputs(unittest.TestCase):
+    def test_outputs_do_not_overwrite(self):
+        env = Env(self)
+        a, b = env.root / "a", env.root / "b"
+        for d in (a, b):
+            d.mkdir()
+            (d / "seed-1.json").write_text(json.dumps(seed_log("seed-1")))
+        tasks = [model_trace.Task("push", a / "seed-1.json"),
+                 model_trace.Task("reference", b / "seed-1.json")]
+        results = list(model_trace.check_tasks(tasks, jobs=2, heap=512,
+                                               root=env.logs))
+        outs = {r.verdict.output for r in results}
+        self.assertEqual(outs, {
+            env.logs / "push" / "none" / "seed-1.txt",
+            env.logs / "reference" / "none" / "seed-1.txt",
+        })
+        for out in outs:
+            self.assertTrue(out.with_suffix(".json").is_file())
+
+    def test_same_names_in_one_run_do_not_overwrite(self):
+        env = Env(self)
+        a, b = env.root / "a", env.root / "b"
+        for d in (a, b):
+            d.mkdir()
+            (d / "x.json").write_text(json.dumps(seed_log("x")))
+        code, out = env.run("check", str(a / "x.json"), str(b / "x.json"))
+        self.assertEqual(code, 0, out)
+        files = sorted(
+            p.name for p in (env.logs / "check" / "none").glob("*.txt"))
+        self.assertEqual(len(files), 2, files)
+
+
+def v(kind, at=None):
+    return TraceVerdict(kind, None if at is None else at - 1, 9, None)
+
+
+CLEAN = {"A": v("passed"), "B": v("passed")}
+
+
+class MutationOutcome(unittest.TestCase):
+    def test_mutation_table_names_match(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = pathlib.Path(root) / "mutations.txt"
+            names = set(MUTATION_NAMES)
+            path.write_text(table_text({"noRestart": "missed"}))
+            table = load_trace_mutations(path, names)
+            self.assertEqual(table["noRestart"][0], "missed")
+            self.assertEqual(table["pickLast"],
+                             ("caught", "because of a reason"))
+            for text in (
+                table_text(drop=["pickLast"]),
+                table_text() + "madeUp caught reason\n",
+                table_text() + "pickLast caught again\n",
+                table_text({"pickLast": "maybe"}),
+                table_text().replace("pickLast caught because of a reason",
+                                     "pickLast caught"),
+            ):
+                path.write_text(text)
+                with self.subTest(text), self.assertRaises(ValueError):
+                    load_trace_mutations(path, names)
+
+    def test_there_are_28_names(self):
+        self.assertEqual(len(MUTATION_NAMES), 28)
+
+    def test_catch_counts_only_clean_logs(self):
+        clean = {"A": v("rejected", 3), "B": v("passed")}
+        self.assertEqual(
+            mutation_outcome({"A", "B"}, clean, {"A": v("rejected", 3)}),
+            "error")
+
+    def test_error_is_never_missed(self):
+        self.assertEqual(
+            mutation_outcome({"A", "B"}, CLEAN,
+                             {"A": v("passed"), "B": v("error")}),
+            "error")
+
+    def test_missed_needs_every_log(self):
+        self.assertEqual(
+            mutation_outcome({"A", "B"}, CLEAN, {"A": v("passed")}),
+            "error")
+        self.assertEqual(
+            mutation_outcome({"A", "B"}, CLEAN,
+                             {"A": v("passed"), "B": v("passed")}),
+            "missed")
+
+    def test_early_caught_is_caught(self):
+        self.assertEqual(
+            mutation_outcome({"A", "B"}, CLEAN, {"A": v("rejected", 4)}),
+            "caught")
+
+    def test_error_in_flight_is_error(self):
+        self.assertEqual(
+            mutation_outcome({"A", "B"}, CLEAN,
+                             {"A": v("rejected", 4), "B": v("error")}),
+            "error")
+
+    def test_other_errors(self):
+        self.assertEqual(mutation_outcome(set(), {}, {}), "error")
+        self.assertEqual(
+            mutation_outcome({"A", "B"}, {"A": v("passed")},
+                             {"A": v("rejected", 2)}), "error")
+        self.assertEqual(
+            mutation_outcome({"A", "B"}, CLEAN, {"C": v("rejected", 2)}),
+            "error")
+
+
+def catching(*muts):
+    """A fake TLC whose mutants in `muts` reject seed-1001 at event 2."""
+    def decide(corpus, mut, log):
+        if mut in muts and log["name"] == "seed-1001":
+            return "rejected", 1
+        return default_decide(corpus, mut, log)
+    return FakeTLC(decide)
+
+
+class Mutations(unittest.TestCase):
+    def test_strict_run_follows_the_table(self):
+        rows = {n: "missed" for n in MUTATION_NAMES if n != "pickLast"}
+        env = Env(self, tlc=catching("pickLast"), table=table_text(rows))
+        code, out = env.run("mutations")
+        self.assertEqual(code, 0, out)
+
+    def test_missed_row_caught_is_red(self):
+        env = Env(self, tlc=catching("pickLast"),
+                  table=table_text({"pickLast": "missed"}))
+        code, out = env.run("mutations", "--only", "pickLast")
+        self.assertEqual(code, 1, out)
+        self.assertIn("pickLast", out)
+
+    def test_caught_row_missed_is_red(self):
+        env = Env(self, tlc=catching())
+        code, out = env.run("mutations", "--only", "pickLast")
+        self.assertEqual(code, 1, out)
+
+    def test_error_is_never_missed_by_the_command(self):
+        def decide(corpus, mut, log):
+            if mut == "noRestart" and log["name"] == "seed-1002":
+                return "error", None
+            return default_decide(corpus, mut, log)
+
+        env = Env(self, tlc=FakeTLC(decide),
+                  table=table_text({"noRestart": "missed"}))
+        code, out = env.run("mutations", "--only", "noRestart")
+        self.assertEqual(code, 1, out)
+
+    def test_measure_needs_no_table(self):
+        env = Env(self, tlc=catching("pickLast"))
+        env.table.unlink()
+        code, out = env.run("mutations", "--measure", "--only", "pickLast",
+                            "noRestart")
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertTrue(any(ln.startswith("pickLast caught ")
+                            for ln in lines), out)
+        self.assertTrue(any(ln.startswith("noRestart missed ")
+                            for ln in lines), out)
+
+    def test_measure_is_red_on_error(self):
+        def decide(corpus, mut, log):
+            if mut == "noRestart":
+                return "error", None
+            return default_decide(corpus, mut, log)
+
+        env = Env(self, tlc=FakeTLC(decide))
+        code, out = env.run("mutations", "--measure", "--only", "noRestart")
+        self.assertEqual(code, 1, out)
+
+    def test_unknown_only_is_refused(self):
+        env = Env(self)
+        code, out = env.run("mutations", "--only", "pickLats")
+        self.assertNotEqual(code, 0)
+        self.assertFalse(env.tlc.calls)
+
+    def test_a_dirty_clean_run_is_red(self):
+        def decide(corpus, mut, log):
+            if mut == "none" and log["name"] == "seed-1002":
+                return "rejected", 2
+            return default_decide(corpus, mut, log)
+
+        env = Env(self, tlc=FakeTLC(decide))
+        code, out = env.run("mutations", "--measure", "--only", "pickLast")
+        self.assertEqual(code, 1, out)
+        self.assertFalse([c for c in env.tlc.calls if c[1] != "none"])
+
+    def test_a_mutant_stops_at_its_first_rejection(self):
+        env = Env(self, tlc=catching("pickLast"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = model_check.main(["trace", "mutations", "--measure",
+                                     "--only", "pickLast", "--jobs", "1"])
+        self.assertEqual(code, 0, out.getvalue())
+        mutated = [c for c in env.tlc.calls if c[1] == "pickLast"]
+        self.assertEqual(mutated, [("reference", "pickLast", "seed-1001")])
+
+
+class UpdateReference(unittest.TestCase):
+    def test_update_reference_lists_changes(self):
+        env = Env(self, reference=(1001, 1002, 1003))
+        changed = seed_log("seed-1002", window=2)
+        dart = FakeDart(make=lambda seed, size:
+                        changed if seed == 1002 else seed_log(f"seed-{seed}"))
+        with mock.patch.object(model_trace, "_dart", dart), \
+                mock.patch.object(model_trace, "REFERENCE_SEEDS",
+                                  (1001, 1002, 1004)):
+            code, out = env.run("update-reference")
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"added:.*seed-1004\.json")
+        self.assertRegex(out, r"changed:.*seed-1002\.json")
+        self.assertRegex(out, r"removed:.*seed-1003\.json")
+        self.assertNotRegex(out, r"(added|changed|removed):.*seed-1001")
+        names = sorted(p.name for p in env.reference.iterdir())
+        self.assertEqual(names, [".gitkeep", "seed-1001.json",
+                                 "seed-1002.json", "seed-1004.json"])
+        self.assertEqual(
+            json.loads((env.reference / "seed-1002.json").read_text()),
+            changed)
+        sizes = [a[a.index("--size") + 1] for a in dart.calls
+                 if "--seeds" in a]
+        self.assertEqual(sizes, ["push"])
+        self.assertIn(["--targeted-mutants"], dart.calls)
+
+    def test_rejected_new_log_keeps_the_reference(self):
+        def decide(corpus, mut, log):
+            if log["name"] == "seed-1002":
+                return "rejected", 2
+            return default_decide(corpus, mut, log)
+
+        env = Env(self, tlc=FakeTLC(decide), reference=(1001,))
+        before = {p.name: p.read_text() for p in env.reference.iterdir()}
+        code, out = env.run("update-reference")
+        self.assertEqual(code, 1, out)
+        self.assertIn("seed-1002", out)
+        self.assertEqual(
+            {p.name: p.read_text() for p in env.reference.iterdir()},
+            before)
+
+
+class TaskOneMinors(unittest.TestCase):
+    def test_wrong_types_are_log_errors(self):
+        changes = [
+            lambda log: ev(log)[1].update({"do": []}),
+            lambda log: ev(log)[0].update({"pol": ["seq"]}),
+            lambda log: ev(log)[0].update({"key": {}}),
+            lambda log: ev(log)[0]["snap"].update({"cl": ["open"]}),
+            lambda log: ev(log)[0]["snap"]["jobs"]["j1"].update(
+                {"st": ["queued"]}),
+            lambda log: ev(log).insert(5, {
+                "do": "keep", "acc": {"x": 1}, "jobs": [],
+                "snap": snap(j1="running")}),
+            lambda log: ev(log)[2].update({"core": ["L"]}),
+            lambda log: ev(log)[2].update({"job": ["j1"]}),
+        ]
+        for n, change in enumerate(changes):
+            with self.subTest(n), \
+                    self.assertRaisesRegex(LogError, r"\bevent \d+"):
+                validate(bad(change))
+        for n, change in enumerate((
+            lambda log: log["accs"]["a1"].update({"time": ["none"]}),
+            lambda log: log["accs"]["a1"].update({"pol": {}}),
+            lambda log: log["accs"]["a1"].update({"core": ["L"]}),
+            lambda log: log["accs"]["a1"].update({"key": ["k"]}),
+            lambda log: log.update({"cores": [{"id": ["L"]}]}),
+        )):
+            with self.subTest(header=n), self.assertRaises(LogError):
+                validate(bad(change))
+
+    def test_a_wrong_type_is_an_error_line(self):
+        env = Env(self)
+        broken = env.root / "broken.json"
+        broken.write_text(json.dumps(bad(
+            lambda log: ev(log)[1].update({"do": []}))))
+        good = env.root / "good.json"
+        good.write_text(json.dumps(GOOD))
+        code, out = env.run("check", str(broken), str(good))
+        self.assertEqual(code, 1, out)
+        self.assertIn("broken: error", out)
+        self.assertIn("good: passed", out)
+
+    def test_unknown_mutation_is_refused(self):
+        env = Env(self)
+        code, out = env.run("check", str(PASS / "lane-basic.json"),
+                            "--mut", "pickLats")
+        self.assertNotEqual(code, 0)
+        self.assertIn("pickLats", out)
+        self.assertFalse(env.tlc.calls)
+        code, out = env.run("check", str(PASS / "lane-basic.json"),
+                            "--mut", "pickLast")
+        self.assertEqual(code, 0, out)
+
+    def test_forged_by_directory(self):
+        env = Env(self)
+        root = env.root / "fixtures"
+        for d in ("pass", "forged"):
+            (root / d).mkdir(parents=True)
+        (root / "pass" / "fine.json").write_text(
+            json.dumps(seed_log("fine")))
+        (root / "forged" / "no-expect.json").write_text(
+            json.dumps(seed_log("no-expect")))
+        with mock.patch.object(model_trace, "FIXTURES", root):
+            code, out = env.run("fixtures")
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"FAIL.*no-expect")
+        self.assertNotRegex(out, r"FAIL.*fine")
+        (root / "forged" / "no-expect.json").unlink()
+        (root / "forged" / "forged-ok.json").write_text(json.dumps(
+            dict(seed_log("forged-ok"), expect={"rejected_at": 2})))
+        (root / "pass" / "has-expect.json").write_text(json.dumps(
+            dict(seed_log("has-expect"), expect={"rejected_at": 2})))
+        with mock.patch.object(model_trace, "FIXTURES", root):
+            code, out = env.run("fixtures")
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"FAIL.*has-expect")
+        self.assertNotRegex(out, r"FAIL.*forged-ok")
+
+    def test_default_jobs_respect_the_budget(self):
+        with mock.patch("os.cpu_count", return_value=14):
+            self.assertEqual(model_trace.default_jobs(), 6)
+            self.assertEqual(model_trace.pool_size(None, 40), 6)
+            self.assertEqual(model_trace.pool_size(None, 2), 2)
+            self.assertEqual(model_trace.pool_size(9, 40), 9)
+        with mock.patch("os.cpu_count", return_value=4):
+            self.assertEqual(model_trace.default_jobs(), 4)
 
 
 if __name__ == "__main__":

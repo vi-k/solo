@@ -11,6 +11,12 @@ Run from the repository root:
     python3 tool/model_check.py trace check FILE... [--mut NAME] [--jobs J]
         [--heap MB]
     python3 tool/model_check.py trace fixtures [--jobs J] [--heap MB]
+    python3 tool/model_check.py trace fresh [--size push|full] [--seeds LIST]
+        [--jobs J] [--heap MB]
+    python3 tool/model_check.py trace push|full [--jobs J] [--heap MB]
+    python3 tool/model_check.py trace mutations [--only NAME ...] [--measure]
+        [--jobs J] [--heap MB]
+    python3 tool/model_check.py trace update-reference [--jobs J] [--heap MB]
 
 NAME is a file in `model/solo/` without `.cfg`: `queue`, `small`, `livefix`.
 The exit code of `run` is 0 only when TLC said "No error has been found".
@@ -29,8 +35,9 @@ in part 1 (or with no shard), then the push rows of the table in part K of N.
 A configuration of a tier runs on J threads, by default on every core.
 `livep` is in no tier: it is run by hand.
 
-`trace` checks logs of the real code against the model, J logs at once, one
-TLC thread each; `tool/model_trace.py` says how.
+`trace` checks logs of the real code against the model, J logs at once (by
+default the cores, up to six), one TLC thread each; `tool/model_trace.py`
+says how.
 
 TLC is the one pinned file, `tla2tools.jar` v1.7.4. `TLA2TOOLS` names a copy
 of it; without that the runner keeps one in `~/.cache/solo-model/`, fetching
@@ -609,8 +616,31 @@ def main(argv: list[str]) -> int:
     fixtures = traces.add_parser(
         "fixtures", help="check model/solo/trace/fixtures/"
     )
-    for each in (check, fixtures):
-        each.add_argument("--jobs", type=int, default=None)
+    fresh = traces.add_parser("fresh", help="check a fresh corpus")
+    fresh.add_argument("--size", choices=["push", "full"], default="push")
+    fresh.add_argument("--seeds", metavar="LIST",
+                       help="seeds such as 1..40,45 instead of the corpus")
+    trace_push = traces.add_parser(
+        "push", help="fixtures, fresh, pinned and reference corpora"
+    )
+    trace_full = traces.add_parser(
+        "full", help="the fresh corpus of size full, then mutations"
+    )
+    trace_muts = traces.add_parser(
+        "mutations", help="the reference corpus against the mutations"
+    )
+    trace_muts.add_argument("--only", nargs="+", metavar="NAME")
+    trace_muts.add_argument(
+        "--measure", action="store_true",
+        help="print the rows of the table instead of checking them",
+    )
+    update = traces.add_parser(
+        "update-reference", help="write the reference corpus anew"
+    )
+    for each in (check, fixtures, fresh, trace_push, trace_full, trace_muts,
+                 update):
+        each.add_argument("--jobs", type=int, default=None,
+                          help="TLC runs at once (default: cores, up to 6)")
         each.add_argument("--heap", type=int, default=None,
                           help="-Xmx in MB for each run")
     args = parser.parse_args(argv)
@@ -622,9 +652,7 @@ def main(argv: list[str]) -> int:
         if not _java_ok():
             return 2
         try:
-            if args.trace == "check":
-                return model_trace.check_command(args)
-            return model_trace.fixtures_command(args)
+            return model_trace.COMMANDS[args.trace](args)
         except (RuntimeError, ValueError) as e:
             print(f"model_check: {e}", file=sys.stderr)
             return 2
