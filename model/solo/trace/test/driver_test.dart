@@ -30,11 +30,14 @@ Map<String, Object?>? nextSnap(List<Event> events, int at) {
 
 void main() {
   final logs = <Map<String, Object?>>[];
+  // Rare shapes need more seeds than the other tests.
+  final wide = <Map<String, Object?>>[];
 
   setUpAll(() {
-    for (var seed = 1; seed <= 40; seed++) {
-      logs.add(runSeed(seed));
+    for (var seed = 1; seed <= 300; seed++) {
+      wide.add(runSeed(seed));
     }
+    logs.addAll(wide.take(40));
   });
 
   test('a seed gives the same log twice', () {
@@ -277,6 +280,38 @@ void main() {
       }
     }
     expect(from, {'window', 'said'});
+  });
+
+  test('a nested keep comes from the rules only', () {
+    final from = <Object?, int>{};
+    for (final log in wide) {
+      for (final e in eventsOf(log)) {
+        if (e.containsKey('in')) from[e['in']] = (from[e['in']] ?? 0) + 1;
+        if (e['in'] == 'said') expect(e['do'], isNot('keep'));
+      }
+    }
+    expect(from['said'], greaterThan(0));
+  });
+
+  test('a nested keep never dooms the job in the window', () {
+    var keeps = 0;
+    for (final log in wide) {
+      Object? window;
+      for (final e in eventsOf(log)) {
+        if (e['do'] == 'window') window = e['job'];
+        if (e['do'] != 'keep' || e['in'] != 'window') continue;
+        keeps++;
+        expect(e['job'], isNot(window), reason: '${log['name']}');
+      }
+    }
+    expect(keeps, greaterThan(0));
+  });
+
+  test('almost every scenario lets the pump run', () {
+    final idle = wide.where(
+      (log) => !eventsOf(log).any((e) => e['do'] == 'window'),
+    );
+    expect(idle.length, lessThanOrEqualTo(wide.length ~/ 20));
   });
 
   test('a throwing nested call ends the log with an error event', () {

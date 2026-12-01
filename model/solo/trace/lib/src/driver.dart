@@ -162,24 +162,56 @@ final class _Run {
   }
 
   void _play(int calls) {
+    // A close or a cancelAll in the first third would leave the scenario
+    // with nothing for the pump to do.
+    _quietUntil = calls ~/ 3;
     for (var n = 1; n < calls && !journal.isOver; n++) {
-      _call(_pick(nested: false), null);
+      _made = n - 1;
+      final move = _pick(null);
+      if (move != null) _call(move, null);
     }
+    _made = calls - 1;
     if (!journal.isOver) _call(_Move.flush, null);
   }
 
-  /// A move of the test, or one nested in the callback [from] names.
-  _Move _pick({required bool nested}) {
+  /// The calls of the test made so far, nested ones not counted.
+  var _made = 0;
+
+  /// Before this many calls of the test, no close and no cancelAll.
+  var _quietUntil = 0;
+
+  /// Whether the scenario has called close: what it enqueues after that is
+  /// refused, and it enqueues less.
+  var _closed = false;
+
+  /// A move of the test, or one nested in the callback [from] names; null
+  /// when a nested call has nothing to do.
+  ///
+  /// Chosen from the history of the scenario, not from the state of the
+  /// code: which jobs there are, which bodies began and had no `end`, how
+  /// many calls were made and whether one was a close.
+  _Move? _pick(String? from) {
+    final nested = from != null;
+    final early = _made < _quietUntil;
     final options = <(_Move, int)>[
-      if (_jobs.length < size.jobs) (_Move.enqueue, nested ? 8 : 10),
+      if (_jobs.length < size.jobs) (_Move.enqueue, _closed ? 2 : 10),
       if (!nested) (_Move.flush, 8),
-      if (_endable.isNotEmpty) (_Move.end, 5),
+      if (_endable.isNotEmpty) (_Move.end, 10),
       if (_jobs.isNotEmpty) (_Move.cancel, nested ? 6 : 3),
-      if (!_ctl.isFinished && _keepable.isNotEmpty) (_Move.keep, 3),
-      (_Move.cancelAll, nested ? 2 : 1),
-      (_Move.close, nested ? 2 : 1),
+      // A keep nests only in the rules: the model does not let the line
+      // doom a job.
+      if (from != 'said' && !_ctl.isFinished && _keepable.isNotEmpty)
+        (_Move.keep, nested ? 6 : 3),
+      if (!early) (_Move.cancelAll, nested ? 2 : 1),
+      if (!early) (_Move.close, nested ? 2 : 1),
     ];
-    return _weighted(options);
+    return options.isEmpty ? null : _weighted(options);
+  }
+
+  /// A call nested in the callback [from] names, if it has one to make.
+  void _nest(String from) {
+    final move = _pick(from);
+    if (move != null) _call(move, from);
   }
 
   void _call(_Move move, String? from) {
@@ -211,6 +243,7 @@ final class _Run {
           );
         case _Move.close:
           final drain = random.nextBool();
+          _closed = true;
           unawaited(
             _ctl.close(
               mode: drain ? SoloCloseMode.drain : SoloCloseMode.cancel,
@@ -249,7 +282,7 @@ final class _Run {
     final entry = _Entry(
       'j${_jobs.length + 1}',
       core,
-      answer: random.nextInt(6) != 0,
+      answer: random.nextInt(4) != 0,
     );
     final owner = _ctl.owners[core]!;
     // Made with `job()` and queued with `enqueueJob`: the log knows the job
@@ -314,7 +347,7 @@ final class _Run {
     _window = entry;
     _inCallback = true;
     try {
-      if (random.nextInt(5) == 0) _call(_pick(nested: true), 'window');
+      if (random.nextInt(5) == 0) _nest('window');
     } finally {
       _window = null;
       _inCallback = false;
@@ -348,7 +381,7 @@ final class _Run {
     if (!checked || _inCallback || journal.isOver) return;
     _inCallback = true;
     try {
-      if (random.nextInt(10) < 3) _call(_pick(nested: true), 'said');
+      if (random.nextInt(2) == 0) _nest('said');
     } finally {
       _inCallback = false;
     }
