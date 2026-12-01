@@ -14,7 +14,7 @@
        "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false},
        "j2": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
     {"do": "flush"},
-    {"do": "window", "job": "j1", "core": "L", "answer": true, "done": []},
+    {"do": "window", "job": "j1", "core": "L", "answer": true, "done": [], "back": []},
     {"do": "start", "job": "j1"},
     {"do": "quiet",
      "snap": {"cl": "open", "queues": {"L": ["j2"]}, "jobs": {
@@ -22,7 +22,7 @@
        "j2": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
     {"do": "end", "job": "j1"},
     {"do": "flush"},
-    {"do": "window", "job": "j2", "core": "L", "answer": true, "done": ["j1"]},
+    {"do": "window", "job": "j2", "core": "L", "answer": true, "done": ["j1"], "back": []},
     {"do": "start", "job": "j2"},
     {"do": "quiet",
      "snap": {"cl": "open", "queues": {"L": []}, "jobs": {

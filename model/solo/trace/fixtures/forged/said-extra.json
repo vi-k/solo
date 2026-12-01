@@ -14,9 +14,9 @@
        "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false},
        "j2": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
     {"do": "flush"},
-    {"do": "window", "job": "j1", "core": "P", "answer": true, "done": []},
+    {"do": "window", "job": "j1", "core": "P", "answer": true, "done": [], "back": []},
     {"do": "start", "job": "j1"},
-    {"do": "window", "job": "j2", "core": "P", "answer": true, "done": []},
+    {"do": "window", "job": "j2", "core": "P", "answer": true, "done": [], "back": []},
     {"do": "start", "job": "j2"},
     {"do": "quiet",
      "snap": {"cl": "open", "queues": {"P": []}, "jobs": {
@@ -36,8 +36,8 @@
     {"do": "end", "job": "j1"},
     {"do": "end", "job": "j2"},
     {"do": "flush"},
-    {"do": "said", "core": "P", "checked": true, "done": ["j1", "j2"]},
-    {"do": "window", "job": "j3", "core": "P", "answer": true, "done": ["j1", "j2"]},
+    {"do": "said", "core": "P", "checked": true, "done": ["j1", "j2"], "back": []},
+    {"do": "window", "job": "j3", "core": "P", "answer": true, "done": ["j1", "j2"], "back": []},
     {"do": "start", "job": "j3"},
     {"do": "quiet",
      "snap": {"cl": "open", "queues": {"P": []}, "jobs": {

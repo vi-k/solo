@@ -14,8 +14,8 @@ EXTENDS SoloQueue, TraceLog
 VARIABLES
   i,      \* the events of the log explained so far
   ended,  \* the jobs whose `end` came: their bodies may end now
-  back,   \* the jobs of `ended` whose body has returned before they are
-          \* over: their rules cancel them no more
+  back,   \* the jobs of `ended` the callback under way says are not over
+          \* and have their body returned: their rules cancel them no more
   phase,  \* "call", or "flush" or "elapse" until its `quiet`
   kept,   \* the targets of the `keep` under way already taken
   ans,    \* the answer of the rules in the window: "none", TRUE, FALSE
@@ -133,8 +133,8 @@ DoClose ==
 
 \* keep: the doomed job or the doomed accumulator, and the running jobs it
 \* names, checked against the model before the first of them; then one
-\* step for each of them, the snapshot after the last. A job whose body has
-\* returned takes no step: the code asks its rules no more.
+\* step for each of them, the snapshot after the last. A job the callback
+\* names in `back` takes no step: the code asks its rules no more.
 KeepJobs == Elems(e.jobs)
 KeepEntry ==
   /\ cl # "closed"
@@ -178,16 +178,19 @@ DoQuiet ==
   /\ phase # "call" /\ cb = "none" /\ Settled
   /\ UNCHANGED vars
   /\ SnapAfter(e.snap)
-  /\ i' = i + 1 /\ phase' = "call"
-  /\ UNCHANGED <<ended, back, kept, ans, cb>>
+  /\ i' = i + 1 /\ phase' = "call" /\ back' = {}
+  /\ UNCHANGED <<ended, kept, ans, cb>>
 
 \* The pump takes a job into the window of its rules, once the bodies the
-\* log says are over are over.
+\* log says are over are over. Which bodies have returned the log says too:
+\* when a body returns against a pass is the code's microtasks, not a step
+\* of the model.
 DoWindow ==
   /\ phase # "call" /\ cb = "none" /\ Finished = Elems(e.done)
   /\ Step /\ win' = e.job /\ Head(pass) = e.core
   /\ i' = i + 1 /\ ans' = e.answer /\ cb' = "window"
-  /\ UNCHANGED <<ended, back, phase, kept>>
+  /\ back' = Elems(e.back)
+  /\ UNCHANGED <<ended, phase, kept>>
 
 DoStart ==
   /\ cb = "window" /\ ans = TRUE
@@ -201,8 +204,8 @@ DoSaid ==
   IF e.checked
   THEN /\ phase # "call" /\ cb = "none" /\ Finished = Elems(e.done)
        /\ Step /\ said' /\ Head(pass) = e.core
-       /\ i' = i + 1 /\ cb' = "said"
-       /\ UNCHANGED <<ended, back, phase, kept, ans>>
+       /\ i' = i + 1 /\ cb' = "said" /\ back' = Elems(e.back)
+       /\ UNCHANGED <<ended, phase, kept, ans>>
   ELSE /\ phase # "call" /\ cb = "none" /\ cl \in {"cancelling", "closed"}
        /\ UNCHANGED vars
        /\ Explained
@@ -225,16 +228,6 @@ Event ==
        [] e.do = "said" -> DoSaid
        [] OTHER -> FALSE
 
-\* The body of a job whose `end` came returns, and the job is not over yet:
-\* the code finishes it a few microtasks later, and a pass may run in
-\* between. Nothing of the model moves; BodyEnd may come without it.
-BodyBack ==
-  /\ \E j \in ended \ back :
-       /\ st[j] = "running" /\ pass = <<>>
-       /\ back' = back \cup {j}
-  /\ UNCHANGED vars
-  /\ UNCHANGED <<i, ended, phase, kept, ans, cb>>
-
 \* What runs inside a flush or an elapse without an event of its own: the
 \* pump, the bodies whose `end` came, the end of a close, and inside an
 \* elapse the timers, once nothing else is left; in a callback only its
@@ -242,17 +235,16 @@ BodyBack ==
 Inner ==
   /\ phase # "call" /\ kept = {}
   /\ CASE cb = "none" ->
-            \/ /\ \/ PassStart
-                  \/ Step /\ win' = "none"
-                  \/ LineSaid
-                  \/ \E j \in ended : BodyEnd(j)
-                  \/ FinishClose
-                  \/ phase = "elapse" /\ Settled
-                     /\ \E j \in JOBS : DebounceFires(j)
-                  \/ phase = "elapse" /\ Settled
-                     /\ \E a \in ACCS : ThrottleFires(a)
-               /\ UNCHANGED trace
-            \/ BodyBack
+            /\ \/ PassStart
+               \/ Step /\ win' = "none"
+               \/ LineSaid
+               \/ \E j \in ended : BodyEnd(j)
+               \/ FinishClose
+               \/ phase = "elapse" /\ Settled
+                  /\ \E j \in JOBS : DebounceFires(j)
+               \/ phase = "elapse" /\ Settled
+                  /\ \E a \in ACCS : ThrottleFires(a)
+            /\ UNCHANGED trace
        [] cb = "window" ->
             /\ \/ ans = FALSE /\ Decide /\ st'[win] = "done"
                \/ WindowEnded

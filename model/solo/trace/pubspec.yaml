@@ -8,6 +8,8 @@ environment:
   sdk: ^3.10.0
 
 dependencies:
+  # The core of the jobs of solo: the driver reads when a body returned.
+  async_job: '>=1.0.0 <1.1.0'
   fake_async: ^1.3.3
   meta: ^1.17.0
   solo:

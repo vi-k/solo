@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:async_job/engine.dart' show JobBase;
 import 'package:fake_async/fake_async.dart';
 import 'package:meta/meta.dart';
 import 'package:solo/solo.dart';
@@ -513,7 +514,13 @@ final class _Run {
   }
 
   bool _canStart(_Entry entry) {
-    journal.window(entry.name, entry.core, answer: entry.answer, done: _done());
+    journal.window(
+      entry.name,
+      entry.core,
+      answer: entry.answer,
+      done: _done(),
+      back: _back(),
+    );
     if (_inCallback || journal.isOver) return entry.answer;
     _window = entry;
     _inCallback = true;
@@ -580,7 +587,12 @@ final class _Run {
     // After a close that cancels the code says the line where the model
     // ends the pass without one: the line pins nothing there.
     final checked = !_ctl.isClosed || _ctl.isDraining;
-    journal.said(core, checked: checked, done: checked ? _done() : null);
+    journal.said(
+      core,
+      checked: checked,
+      done: checked ? _done() : null,
+      back: checked ? _back() : null,
+    );
     if (!checked || _inCallback || journal.isOver) return;
     _inCallback = true;
     try {
@@ -595,6 +607,22 @@ final class _Run {
     for (final name in journal.ended)
       if (_byName[name]!.job.isFinished) name,
   ];
+
+  /// The jobs with `end` in the log that are not over yet and whose body
+  /// has returned: the code asks their rules no more.
+  List<String> _back() => [
+    for (final name in journal.ended)
+      if (_returned(_byName[name]!.job)) name,
+  ];
+
+  /// Whether [job] is not over and its body has returned. Read from the
+  /// flag the code asks before its rules cancel: the future of the body
+  /// completes a few microtasks before the flag is set.
+  static bool _returned(SoloJob<void> job) {
+    final core = job as JobBase<void>;
+    // ignore: invalid_use_of_protected_member
+    return !core.isFinished && core.bodyEnded;
+  }
 
   /// The bodies that began and have had no `end`.
   List<_Entry> get _endable => [

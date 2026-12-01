@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:async_job/engine.dart' show JobBase;
 import 'package:fake_async/fake_async.dart';
 import 'package:solo/solo.dart';
 import 'package:test/test.dart';
@@ -15,12 +16,24 @@ final class _Lanes extends SoloLanes<int> {
   void write() => externalSetState(currentState + 1);
 }
 
+/// When the test lets the body of `a` go.
+enum _Release {
+  /// Before the call that schedules the pass: the body has returned and `a`
+  /// is not over yet when the pass runs.
+  beforePass,
+
+  /// After the call that schedules the pass, in the same turn: the pass
+  /// runs before the body returns.
+  afterPassScheduled,
+
+  /// After the flush that runs the pass.
+  afterFlush,
+}
+
 /// What one call [how] made from the `canStart` of another job does to the
-/// running job `a` of a pool of [cap]: [ended] says whether the body of `a`
-/// is let go before the pass that asks, so that it has returned and `a` is
-/// not over yet when the pass runs.
+/// running job `a` of a pool of [cap], its body let go at [release].
 final class _Gap {
-  _Gap(this.how, {required this.ended, this.cap = 3}) {
+  _Gap(this.how, this.release, {this.cap = 3}) {
     final debug = Solo.debug;
     Solo.debug = (message) {
       if (message.endsWith(': queue has no ready jobs')) lines.add(message);
@@ -33,7 +46,7 @@ final class _Gap {
   }
 
   final String how;
-  final bool ended;
+  final _Release release;
   final int cap;
   late final _Lanes _ctl;
 
@@ -41,6 +54,10 @@ final class _Gap {
   /// call made from it.
   bool? finishedInWindow;
   bool? cancelledInWindow;
+
+  /// The flag the generator writes as `back`, read when the window opens:
+  /// whether the body of `a` has returned.
+  bool? returnedInWindow;
 
   /// The lines of empty steps the pump said.
   final lines = <String>[];
@@ -62,12 +79,14 @@ final class _Gap {
     _ctl.p.enqueueJob(a);
     async.flushMicrotasks();
     expect(a.isRunning, isTrue);
-    if (ended) body.complete();
+    if (release == _Release.beforePass) body.complete();
     // Its body waits, as every body of a scenario does until its `end`.
     final b = _ctl.p.enqueue<int, void>(
       (ctx) => Completer<void>().future,
       canStart: (state) {
         finishedInWindow = a.isFinished;
+        // ignore: invalid_use_of_protected_member
+        returnedInWindow = (a as JobBase<void>).bodyEnded;
         switch (how) {
           case 'keep':
             doomed = true;
@@ -90,8 +109,9 @@ final class _Gap {
         return true;
       },
     );
+    if (release == _Release.afterPassScheduled) body.complete();
     async.flushMicrotasks();
-    if (!ended) {
+    if (release == _Release.afterFlush) {
       body.complete();
       async.flushMicrotasks();
     }
@@ -109,8 +129,9 @@ void main() {
   // job no more; every other cancellation still does.
   group('after the body returned', () {
     test('a write its keepWhile refuses leaves the job done', () {
-      final gap = _Gap('keep', ended: true);
+      final gap = _Gap('keep', _Release.beforePass);
       expect(gap.finishedInWindow, isFalse);
+      expect(gap.returnedInWindow, isTrue);
       expect(gap.cancelledInWindow, isFalse);
       expect(gap.outcome, isA<Done<void>>());
     });
@@ -122,7 +143,7 @@ void main() {
       ('restart', ReplacedCancelReason),
     ]) {
       test('$how cancels the job', () {
-        final gap = _Gap(how, ended: true);
+        final gap = _Gap(how, _Release.beforePass);
         expect(gap.finishedInWindow, isFalse);
         expect(gap.cancelledInWindow, isTrue);
         expect(_reason(gap.outcome), reason);
@@ -131,15 +152,37 @@ void main() {
   });
 
   test('while the body runs, a write its keepWhile refuses cancels it', () {
-    final gap = _Gap('keep', ended: false);
+    final gap = _Gap('keep', _Release.afterFlush);
+    expect(gap.returnedInWindow, isFalse);
     expect(gap.cancelledInWindow, isTrue);
     expect(_reason(gap.outcome), RulesCancelReason);
   });
 
+  // The body is let go in the turn that scheduled the pass: the pass runs
+  // first. An `end` before the flush says nothing of the moment; the flag
+  // the generator writes as `back` does.
+  test('a body let go after the pass was scheduled has not returned', () {
+    final gap = _Gap('keep', _Release.afterPassScheduled);
+    expect(gap.finishedInWindow, isFalse);
+    expect(gap.returnedInWindow, isFalse);
+    expect(gap.cancelledInWindow, isTrue);
+    expect(_reason(gap.outcome), RulesCancelReason);
+  });
+
+  // The forged fixture late-end is this run on a pool of two, with the
+  // cancellation left out.
+  test('the code cancels where the forged fixture late-end does not', () {
+    final gap = _Gap('keep', _Release.afterPassScheduled, cap: 2);
+    expect(gap.returnedInWindow, isFalse);
+    expect(gap.cancelledInWindow, isTrue);
+    expect(gap.lines, isEmpty);
+  });
+
   // The fixture keep-after-body is this run on a pool of two.
   test('the fixture keep-after-body is what the code does', () {
-    final gap = _Gap('keep', ended: true, cap: 2);
+    final gap = _Gap('keep', _Release.beforePass, cap: 2);
     expect(gap.finishedInWindow, isFalse);
+    expect(gap.returnedInWindow, isTrue);
     expect(gap.cancelledInWindow, isFalse);
     expect(gap.outcome, isA<Done<void>>());
     expect(gap.lines, isEmpty);

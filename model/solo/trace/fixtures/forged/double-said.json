@@ -10,8 +10,8 @@
      "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {
        "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
     {"do": "flush"},
-    {"do": "said", "core": "L", "checked": true, "done": []},
-    {"do": "said", "core": "L", "checked": true, "done": []},
+    {"do": "said", "core": "L", "checked": true, "done": [], "back": []},
+    {"do": "said", "core": "L", "checked": true, "done": [], "back": []},
     {"do": "quiet",
      "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {
        "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}}

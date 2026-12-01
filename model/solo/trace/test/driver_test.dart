@@ -197,6 +197,47 @@ void main() {
     expect(named, greaterThan(0));
   });
 
+  test('a window and a checked line name the ended jobs still running '
+      'whose body has returned', () {
+    var named = 0;
+    for (final log in wide) {
+      final ended = <Object?>{};
+      for (final e in eventsOf(log)) {
+        if (e['do'] == 'end') ended.add(e['job']);
+        final checked =
+            e['do'] == 'window' || (e['do'] == 'said' && e['checked'] == true);
+        if (!checked) continue;
+        final back = (e['back']! as List).toSet();
+        named += back.length;
+        expect(ended, containsAll(back));
+        expect(back.intersection((e['done']! as List).toSet()), isEmpty);
+      }
+    }
+    expect(named, greaterThan(0));
+  });
+
+  // The four logs of the first full run the old check rejected: a keep from
+  // a window dooms a job whose body has returned, and the code cancels
+  // nothing.
+  test('a keep from a window spares a job the window names in back', () {
+    for (final seed in [15, 232, 233, 360]) {
+      final events = eventsOf(runSeed(seed, size: ScenarioSize.full));
+      var spared = 0;
+      List<Object?> back = const [];
+      for (final e in events) {
+        if (e['do'] == 'window') back = e['back']! as List;
+        if (e['do'] != 'keep' || e['in'] != 'window') continue;
+        final records = recordsOf(snapOf(e));
+        for (final job in (e['jobs']! as List).where(back.contains)) {
+          expect(records[job]!['taken'], isFalse, reason: 'seed-$seed $job');
+          expect(records[job]!['out'], isNot('cancelled'));
+          spared++;
+        }
+      }
+      expect(spared, greaterThan(0), reason: 'seed-$seed');
+    }
+  });
+
   test('no keep after the controller is finished', () {
     var keeps = 0;
     var closed = 0;

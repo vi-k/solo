@@ -72,12 +72,13 @@ final class Journal {
   }
 
   /// The pump asks the rules of [job]; [done] are the jobs with `end` that
-  /// are over by then.
+  /// are over by then, [back] those of the others whose body has returned.
   void window(
     String job,
     String core, {
     required bool answer,
     required List<String> done,
+    required List<String> back,
   }) {
     if (!_inside('window')) return;
     _events.add({
@@ -86,6 +87,7 @@ final class Journal {
       'core': core,
       'answer': answer,
       'done': done,
+      'back': back,
     });
     _callback = 'window';
   }
@@ -98,15 +100,21 @@ final class Journal {
     _callback = null;
   }
 
-  /// [core] said "queue has no ready jobs"; [done] as for [window], only
-  /// when the line is [checked].
-  void said(String core, {required bool checked, List<String>? done}) {
+  /// [core] said "queue has no ready jobs"; [done] and [back] as for
+  /// [window], only when the line is [checked].
+  void said(
+    String core, {
+    required bool checked,
+    List<String>? done,
+    List<String>? back,
+  }) {
     if (!_inside('said')) return;
     _events.add({
       'do': 'said',
       'core': core,
       'checked': checked,
       if (checked) 'done': done ?? const <String>[],
+      if (checked) 'back': back ?? const <String>[],
     });
     _callback = checked ? 'said' : null;
   }

@@ -92,9 +92,10 @@ KINDS = {
     "flush": (set(), set(), False, False),
     "elapse": ({"ms"}, set(), False, False),
     "quiet": (set(), set(), True, False),
-    "window": ({"job", "core", "answer", "done"}, set(), False, False),
+    "window": ({"job", "core", "answer", "done", "back"}, set(), False,
+               False),
     "start": ({"job"}, set(), False, False),
-    "said": ({"core", "checked"}, {"done"}, False, False),
+    "said": ({"core", "checked"}, {"done", "back"}, False, False),
     "error": ({"message"}, set(), False, False),
 }
 POLS = {"seq", "drop", "keep", "restart"}
@@ -240,6 +241,10 @@ def _fields(e: dict, log: dict, started: set[str],
         _names(e["done"], "done")
         for j in e["done"]:
             _need(j in ended, f"done: {j} has had no end")
+        _names(e["back"], "back")
+        for j in e["back"]:
+            _need(j in ended, f"back: {j} has had no end")
+            _need(j not in e["done"], f"back: {j} is done")
 
     if do == "enqueue":
         job("job")
@@ -292,8 +297,8 @@ def _fields(e: dict, log: dict, started: set[str],
     elif do == "said":
         core()
         flag("checked")
-        _need(("done" in e) == e["checked"],
-              "said names done exactly when checked")
+        _need(("done" in e) == e["checked"] and ("back" in e) == e["checked"],
+              "said names done and back exactly when checked")
         if e["checked"]:
             done()
     elif do == "error":
