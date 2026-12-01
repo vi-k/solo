@@ -1,5 +1,5 @@
-> **Состояние на 2026-12-02:** план написан, ждёт ревью и одобрения
-> владельца. Кода нет.
+> **Состояние на 2026-12-02:** план прошёл ревью (раздел «Ревью плана»),
+> находки внесены; ждёт одобрения владельца. Кода нет.
 > **Что это:** план правки насоса `solo` — четыре места, где строка
 > `Solo.debug` стоит посреди вызова раньше, чем вызов доделал то, что
 > вложенный из строки вызов читает.
@@ -74,16 +74,20 @@
   - `final class _Solo extends Solo<int> with OpenSolo<int>` — `Solo`
     с открытыми `enqueue` и `externalSetState` (`OpenSolo`
     из `test/support/test_solo.dart`), начальное состояние `0`.
-  - `final class _Lanes extends SoloLanes<int>` — объявляет в конструкторе
-    линию `q` или пул `q` на два места.
+    - `final class _Lanes extends SoloLanes<int>` — объявляет в конструкторе
+      линию `q` или пул `q` на два места в поле
+      `late final SoloQueueOwner<int> q`.
   - `typedef _Enqueue = SoloJob<void> Function(String name, {Policy policy,
     bool cancellable, Future<void> Function()? body});` — ставит задачу ключа
-    `k` с `describe: () => name`; `body` по умолчанию — `() async {}`.
+    `k` с `describe: () => name`; умолчания задаёт замыкание в `_target`:
+    `policy = Policy.sequential`, `cancellable = true`, `body` — `() async {}`.
   - `(SoloController<int>, _Enqueue) _target(String kind)` — `kind` один
     из `'Solo'`, `'lane'`, `'pool'`.
   - `List<String> _lines(void Function(FakeAsync async,
-    List<String> lines) body)` — гоняет `body` в `fakeAsync`, сам ставит
-    и снимает `Solo.debug`, если `body` его не поставил, и возвращает строки;
+    List<String> lines) body)` — ставит `Solo.debug = lines.add`, гоняет `body`
+    в `fakeAsync`, в `finally` снимает `Solo.debug` и возвращает строки. Тест,
+    которому нужен свой колбэк, ставит его внутри `body`, и первой строкой
+    колбэк делает `lines.add(line)`, а вложенный вызов — только после неё.
     `tearDown` файла снимает `Solo.debug` в любом случае.
 
 - [ ] **Step 1: Write the failing tests**
@@ -96,7 +100,7 @@
 test('a $policy queued from the enqueue line of a $policy of its key '
     'stays in a $kind', () {
   fakeAsync((async) {
-    final (controller, enqueue) = _target(kind);
+        final (_, enqueue) = _target(kind);
     var nested = false;
     late SoloJob<void> inner;
     Solo.debug = (line) {
@@ -119,18 +123,22 @@ test('a $policy queued from the enqueue line of a $policy of its key '
 ```
 
 `_replaced` — исход `Cancelled` с `ReplacedCancelReason`, как
-в `test/pool_test.dart`. Там же, для каждого `kind` и `policy`, второй тест
-`'... does not take a not cancellable $policy of its key out in a $kind'`:
-`outer` поставлен с `cancellable: false`; ожидания — `old.outcome` `_replaced`,
-`outer.isFinished` и `inner.isFinished` ложь сразу после вызова, после
-`async.flushMicrotasks()` (и `flushTimers`, если `outer` идёт) обе с исходом
-`Done`.
+в `test/pool_test.dart`. Там же, для каждого `kind` и `policy`, ещё два теста:
+
+- `'a $policy queued from the enqueue line of a $policy of its key does not
+  take a not cancellable $policy of its key out in a $kind'`: `outer` поставлен
+  с `cancellable: false`; ожидания — `old.outcome` `_replaced`,
+  `outer.isFinished` и `inner.isFinished` ложь сразу после вызова, после
+  `async.flushMicrotasks()` обе с исходом `Done`;
+- `'a sequential job queued from the enqueue line of a $policy of its key stays
+  in a $kind'`: `inner` ставится с умолчанием `Policy.sequential`; ожидания
+  те же, что у предыдущего.
 
 - [ ] **Step 2: Run them to verify they fail**
 
 Run: `dart test test/debug_reentry_test.dart` из `packages/solo`. Expected:
-FAIL у всех тестов группы: `inner` снят (`Cancelled(replaced)`), у второго
-теста — `inner.isFinished` правда.
+FAIL у всех тестов группы на `expect(inner.isFinished, isFalse)`:
+`Expected: false, Actual: <true>` — `inner` снят (`Cancelled(replaced)`).
 
 - [ ] **Step 3: Collect the jobs of the key before the `enqueue` line**
 
@@ -170,18 +178,21 @@ git commit -m "fix: keep a job queued from the enqueue line of its key in solo"
 Группа `'close from the drain lines'`, для каждого `kind`:
 
 1. `'a cancelling close from the line close: draining cancels the work of a
-   $kind'`. Ставятся `a` с телом, которое ждёт `Completer`, и `b`;
+   $kind'`. Ставятся `a` с телом, которое ждёт `Completer` `gate`, и `b`;
    `async.flushMicrotasks()` (`a` идёт); колбэк на строке, равной
    `'close: draining'`, один раз зовёт `controller.close()`; затем
-   `controller.close(mode: SoloCloseMode.drain)`, `async.flushTimers()`.
-   Ожидания: `a.outcome` и `b.outcome` — `Cancelled` с `ClosedCancelReason`;
-   `controller.isDraining` ложь; `lines.where((l) => l.startsWith('close'))`
-   равно `['close: draining', 'close: the drain gives way', 'closed']`.
+   `controller.close(mode: SoloCloseMode.drain)`, сразу за ним
+   `expect(controller.isDraining, isFalse)`, затем `gate.complete()`
+   и `async.flushTimers()` — отмена ждёт возврата тела. Ожидания после:
+   `a.outcome` и `b.outcome` — `Cancelled` с `ClosedCancelReason`;
+   `lines.where((l) => l.startsWith('close'))` равно
+   `['close: draining', 'close: the drain gives way', 'closed']`.
 2. `'a cancelling close from the line the drain gives way says it once in a
    $kind'`. Так же, но колбэк один раз зовёт `controller.close()` на строке
    `'close: the drain gives way'`, а сама отмена — `controller.close()` после
-   `close(mode: SoloCloseMode.drain)`. Ожидания: те же строки, что в тесте 1,
-   ровно по одной.
+   `close(mode: SoloCloseMode.drain)`; затем `gate.complete()`
+   и `async.flushTimers()`. Ожидания: те же исходы и строки, что в тесте 1,
+   строки ровно по одной.
 
 Строки `close…` у линии и пула идут без префикса ядра: их говорит контроллер,
 а не ядро.
@@ -189,9 +200,9 @@ git commit -m "fix: keep a job queued from the enqueue line of its key in solo"
 - [ ] **Step 2: Run them to verify they fail**
 
 Run: `dart test test/debug_reentry_test.dart -N 'close from the drain lines'`.
-Expected: FAIL. Тест 1: `a` и `b` с исходом `Done`, строки
-`['close: draining', 'closed']`. Тест 2: строка `close: the drain gives way`
-дважды.
+Expected: FAIL. Тест 1: `isDraining` правда, а без этого ожидания — `a`
+с исходом `Done`. Тест 2: строка `close: the drain gives way` дважды
+(`at location [2] is 'close: the drain gives way' instead of 'closed'`).
 
 - [ ] **Step 3: Set the flag before its line**
 
@@ -276,9 +287,9 @@ git commit -m "fix: publish a state set from the state line of solo in order"
 Три пункта в `### Fixed` после существующего, ровно этот текст:
 
 ```markdown
-- A job queued with `Policy.keepLatest` or `Policy.restart` by a
-  `Solo.debug` callback on the `enqueue` line of an earlier job of its key
-  stays queued: the earlier call no longer cancels it.
+- A job queued by a `Solo.debug` callback on the `enqueue` line of a
+  `Policy.keepLatest` or `Policy.restart` job of its key stays queued: that
+  call no longer cancels it.
 - A cancelling `close()` made by a `Solo.debug` callback on the line
   `close: draining` cancels the work instead of letting the drain run, and
   one made on the line `close: the drain gives way` no longer repeats that
@@ -291,9 +302,9 @@ git commit -m "fix: publish a state set from the state line of solo in order"
 Перевод в `### Исправлено`:
 
 ```markdown
-- Задача, которую колбэк `Solo.debug` ставит с `Policy.keepLatest` или
-  `Policy.restart` на строке `enqueue` прежней задачи того же ключа,
-  остаётся в очереди: прежний вызов её больше не отменяет.
+- Задача, которую колбэк `Solo.debug` ставит на строке `enqueue` задачи
+  того же ключа с `Policy.keepLatest` или `Policy.restart`, остаётся
+  в очереди: тот вызов её больше не отменяет.
 - Отменяющее `close()`, позванное колбэком `Solo.debug` на строке
   `close: draining`, отменяет работу, а не даёт осушению идти, а позванное
   на строке `close: the drain gives way` больше не повторяет эту строку.
@@ -303,7 +314,10 @@ git commit -m "fix: publish a state set from the state line of solo in order"
   которое держит контроллер.
 ```
 
-Run: `python3 /Users/user/.claude/skills/humanizer--ru/scripts/lint.py` на трёх
+Run:
+`python3 tool/reflow.py packages/solo/CHANGELOG.md docs/ru/solo/CHANGELOG.md` —
+пункты заливаются по ширине. Run:
+`python3 /Users/user/.claude/skills/humanizer--ru/scripts/lint.py` на трёх
 русских абзацах. Expected: ни одного `ERROR`. Run:
 `python3 tool/check_translations.py` из корня. Expected: без расхождений.
 
@@ -324,13 +338,16 @@ Run: `python3 tool/model_check.py trace push` из корня. Expected: все 
 - [ ] **Step 4: Write the report and update the records**
 
 Отчёт `2026-12-02-solo-debug-line-order-report.md` по шаблону шапки
-`AGENTS.md`: что правлено, где, цифры наборов и сверки. Вердикты находок 1, 9
-и 12 в «Ревью дизайна» получают итог: коммит и имя отчёта. Шапка дизайна:
-правка кода сделана, дальше часть о модели. Шапка этого плана: сделан.
-`docs/handoff.md`: шаг 3 — правка кода сделана, не отправлена; следующее —
-дописать дизайн модели по находкам 2–8. Заливка: `python3 tool/reflow.py`
-с названными записями, затем `python3 tool/reflow.py --check`
-и `python3 tool/check_line_width.py`.
+`AGENTS.md`: что правлено, где, цифры наборов и сверки. Отчёт называет две
+видимые перемены, которые в список изменений не выносятся: `droppable`
+из строки `close: draining` получает задачу ключа, а не отказ «закрыт»,
+и `isDraining` там правда; колбэк строки `state: X` читает `currentState`
+прежним, а не новым. Вердикты находок 1, 9 и 12 в «Ревью дизайна» получают
+итог: коммит и имя отчёта. Шапка дизайна: правка кода сделана, дальше часть
+о модели. Шапка этого плана: сделан. `docs/handoff.md`: шаг 3 — правка кода
+сделана, не отправлена; следующее — дописать дизайн модели по находкам 2–8.
+Заливка: `python3 tool/reflow.py` с названными записями, затем
+`python3 tool/reflow.py --check` и `python3 tool/check_line_width.py`.
 
 - [ ] **Step 5: Commit**
 
@@ -338,3 +355,62 @@ Run: `python3 tool/model_check.py trace push` из корня. Expected: все 
 git add packages/solo/CHANGELOG.md docs/ru/solo/CHANGELOG.md docs/handoff.md docs/records/2026-12/
 git commit -m "docs: record the order of the debug lines inside solo calls"
 ```
+
+## Ревью плана
+
+Независимое ревью на Opus 2026-12-02 по копии на `8cd87f9`. Ревьюер исполнил
+задачи 1–3 буквально и проверочную часть задачи 4. Итоговый файл тестов — 26
+тестов с добавками из находок 1 и 3 — на правленом коде зелёный, на прежнем
+`solo.dart` красный весь (`-26`); набор `solo` `+2621: All tests passed!`,
+пример `+112`, `trace push` зелёный за 47 с (`fixtures: 36 of 36`,
+`push: 40 of 40`, `fresh-targeted: 5 of 5`, `reference: 65 of 65`,
+`targeted: 5 of 5`), `check_translations.py` — `no differences`, линтер
+перевода — `0 errors`. Все три дыры есть в выпуске `solo-v2.1.1`, так что
+записи в список изменений законны. Пакеты выше `Solo.debug` не трогают.
+
+**1. Важная. Тесты задачи 2 не могли позеленеть: `Completer` никто
+не завершал.** Отмена ждёт возврата тела, и `a` не кончался бы никогда.
+С `gate.complete()` после вызовов `close` и до `async.flushTimers()` всё
+сходится: до правки тест 1 давал `Done`, тест 2 — двойную строку.
+
+Вердикт: принято, `gate.complete()` вписан в оба теста задачи 2.
+
+**2. Важная. Правка 1 шире своих тестов и записи списка изменений.** Задача
+того же ключа с любой политикой, поставленная из строки `enqueue` задачи
+с `keepLatest` или `restart`, теперь остаётся; зонд с `sequential` на прежнем
+коде дал `inner Cancelled(replaced)`, на правленом — обе `Done`. Дизайн этого
+и хочет, а запись сужала политику вложенной задачи и не называла политику
+внешней.
+
+Вердикт: принято. Третий тест с `sequential` в задаче 1, текст записи
+и перевода переписан по предложению.
+
+**3. Мелкая. `isDraining` ложь после `flushTimers` ничего не ловит:**
+`_finishClose` сбрасывает флаг всегда (`solo.dart:596`).
+
+Вердикт: принято, проверка стоит сразу после `close(mode: drain)`.
+
+**4. Мелкая. `_lines` был описан так, что исполнитель угадывал, кто пишет
+строки при своём колбэке теста и когда.** Запись после вложенного вызова
+переставляет строки.
+
+Вердикт: принято, описание `_lines` переписано по предложению.
+
+**5. Мелкая. Мелочи интерфейсов:** тип поля `_Lanes` (`SoloQueueOwner<int>`),
+умолчания `_Enqueue`, имя второго теста через «...», лишний `flushTimers`,
+неиспользуемый `controller`.
+
+Вердикт: принято, всё внесено.
+
+**6. Мелкая. Текст списка изменений не залит по ширине,** и `--check` в конце
+покраснел бы.
+
+Вердикт: принято, заливка обоих списков — в шаге 1 задачи 4.
+
+**7. Мелкая. Две видимые перемены, о которых план молчал:** `droppable`
+из строки `close: draining` получает задачу ключа и `isDraining` там правда;
+колбэк строки `state: X` читает прежнее состояние. Обе верны по смыслу,
+отладочный вывод в публичный API не входит.
+
+Вердикт: принято, обе названы в отчёте задачи 4, в список изменений
+не выносятся; отдельного теста не заводим.
