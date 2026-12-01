@@ -638,8 +638,10 @@ jobs:
   # writes what the code did, and TLC checks that the model can take every
   # log move for move. `trace push` runs the fixtures, where every log of
   # `pass/` must pass and every forged one must be rejected at its event,
-  # the fresh corpus of its seeds, the reference corpus on the clean model
-  # and each targeted log under the mutation it is written for. What it
+  # the fresh corpus of its seeds, the targeted scenarios written anew on
+  # the code as it is (`fresh-targeted`, each must pass), the reference
+  # corpus on the clean model and each targeted log of it under the
+  # mutation it is written for. What it
   # proves is narrow: the model explains these runs of the code, not every
   # run. The larger fresh corpus and the reference corpus against every
   # mutation run in `model-full.yml`.
