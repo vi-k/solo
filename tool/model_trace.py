@@ -574,8 +574,9 @@ FULL_SEEDS = range(1, 401)
 REFERENCE_SEEDS: tuple[int, ...] = tuple(range(1001, 1061))
 # The fewest nested calls a fresh corpus of size push must have, by the
 # callback they come from: a changed text of the line would switch them
-# off without a word.
-NESTED_MIN = {"window": 1, "said": 1}
+# off without a word. Half of what the first green run of PUSH_SEEDS
+# counted (window 31, said 18), at least 5.
+NESTED_MIN = {"window": 15, "said": 9}
 # TLC runs at once by default: the budget of the machine.
 MAX_JOBS = 6
 
@@ -1214,7 +1215,8 @@ def fresh_command(args: argparse.Namespace) -> int:
     NESTED_MIN."""
     known = load_known(KNOWN)
     size = args.size
-    seeds = parse_seeds(args.seeds) if args.seeds else list(_seeds_of(size))
+    seeds = (list(_seeds_of(size)) if args.seeds is None
+             else parse_seeds(args.seeds))
     root = _log_dir()
     tally = _Tally()
     with _corpus_dir() as work:

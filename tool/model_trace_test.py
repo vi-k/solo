@@ -711,6 +711,13 @@ class Generate(unittest.TestCase):
         self.assertFalse(env.tlc.calls)
         self.assertNotIn("0 of 0", out)
 
+    def test_empty_seed_list_is_refused(self):
+        env = Env(self)
+        code, out = env.run("fresh", "--seeds", "")
+        self.assertNotEqual(code, 0, out)
+        self.assertFalse(env.dart.calls)
+        self.assertFalse(env.tlc.calls)
+
     def test_missing_seed_is_red(self):
         dart = FakeDart(make=lambda seed, size:
                         None if seed == 17 else seed_log(f"seed-{seed}"))
@@ -943,6 +950,12 @@ class Nested(unittest.TestCase):
                 seed_log("b", window=1, said=3)]
         self.assertEqual(nested_counts(logs), {"window": 3, "said": 3})
         self.assertEqual(nested_counts([]), {"window": 0, "said": 0})
+
+    def test_nested_min_is_at_least_five(self):
+        self.assertEqual(set(model_trace.NESTED_MIN), {"window", "said"})
+        for kind, least in model_trace.NESTED_MIN.items():
+            with self.subTest(kind):
+                self.assertGreaterEqual(least, 5)
 
     def test_nested_below_min_is_red(self):
         problems = model_trace.nested_problems({"window": 3, "said": 9},
