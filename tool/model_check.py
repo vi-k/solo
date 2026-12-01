@@ -8,6 +8,9 @@ Run from the repository root:
         [--kind inv|live] [--only NAME ...] [--jobs J] [--heap MB]
     python3 tool/model_check.py tier push [--shard K/N] [--jobs J] [--heap MB]
     python3 tool/model_check.py tier full --item ITEM [--jobs J] [--heap MB]
+    python3 tool/model_check.py trace check FILE... [--mut NAME] [--jobs J]
+        [--heap MB]
+    python3 tool/model_check.py trace fixtures [--jobs J] [--heap MB]
 
 NAME is a file in `model/solo/` without `.cfg`: `queue`, `small`, `livefix`.
 The exit code of `run` is 0 only when TLC said "No error has been found".
@@ -25,6 +28,9 @@ in part 1 (or with no shard), then the push rows of the table in part K of N.
 `pool`, `both` or `livefix`, or `mutations` for the full rows of the table.
 A configuration of a tier runs on J threads, by default on every core.
 `livep` is in no tier: it is run by hand.
+
+`trace` checks logs of the real code against the model, J logs at once, one
+TLC thread each; `tool/model_trace.py` says how.
 
 TLC is the one pinned file, `tla2tools.jar` v1.7.4. `TLA2TOOLS` names a copy
 of it; without that the runner keeps one in `~/.cache/solo-model/`, fetching
@@ -220,8 +226,10 @@ def tlc_command(
     final_liveness: bool,
     metadir: pathlib.Path,
     tmpdir: pathlib.Path,
+    spec: str = SPEC,
 ) -> list[str]:
-    """The whole java command line for one TLC run, to run in MODEL_DIR."""
+    """The whole java command line for one TLC run, to run where `spec` is
+    (MODEL_DIR for the model's own configurations)."""
     cmd = [
         java_binary(),
         "-XX:+UseParallelGC",
@@ -240,9 +248,9 @@ def tlc_command(
     ]
     if final_liveness:
         cmd += ["-lncheck", "final"]
-    # The spec is named relative to MODEL_DIR, where the command must run:
+    # The spec is named relative to the directory the command runs in:
     # given by an absolute path, TLC fails to find the configuration file.
-    cmd += ["-config", str(cfg), SPEC]
+    cmd += ["-config", str(cfg), spec]
     return cmd
 
 
@@ -253,12 +261,18 @@ def run_tlc(
     workers: int | str,
     heap_mb: int,
     final_liveness: bool,
+    spec: str = SPEC,
+    cwd: pathlib.Path = MODEL_DIR,
+    log_dir: pathlib.Path | None = None,
 ) -> tuple[Verdict, pathlib.Path]:
-    """Runs TLC on a configuration; returns the verdict and the full output."""
+    """Runs TLC on a configuration of `spec` in `cwd`; returns the verdict
+    and the full output, written to `log_dir` when it is given."""
     check_config(cfg_text)
     tlc_jar()
     log_root = os.environ.get("MODEL_LOG_DIR")
-    if log_root:
+    if log_dir is not None:
+        log_dir.mkdir(parents=True, exist_ok=True)
+    elif log_root:
         log_dir = pathlib.Path(log_root)
         log_dir.mkdir(parents=True, exist_ok=True)
     else:
@@ -277,10 +291,11 @@ def run_tlc(
             final_liveness=final_liveness,
             metadir=work / "states",
             tmpdir=tmpdir,
+            spec=spec,
         )
         with log.open("w") as out:
             proc = subprocess.run(
-                cmd, stdout=out, stderr=subprocess.STDOUT, cwd=MODEL_DIR
+                cmd, stdout=out, stderr=subprocess.STDOUT, cwd=cwd
             )
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -585,7 +600,34 @@ def main(argv: list[str]) -> int:
         each.add_argument("--jobs", type=int, default=None)
         each.add_argument("--heap", type=int, default=None,
                           help="-Xmx in MB for each run")
+    trace = sub.add_parser("trace", help="check logs of the code")
+    traces = trace.add_subparsers(dest="trace", required=True)
+    check = traces.add_parser("check", help="check the logs FILE...")
+    check.add_argument("files", nargs="+", metavar="FILE")
+    check.add_argument("--mut", default="none",
+                       help="a mutation of the model (default: none)")
+    fixtures = traces.add_parser(
+        "fixtures", help="check model/solo/trace/fixtures/"
+    )
+    for each in (check, fixtures):
+        each.add_argument("--jobs", type=int, default=None)
+        each.add_argument("--heap", type=int, default=None,
+                          help="-Xmx in MB for each run")
     args = parser.parse_args(argv)
+
+    if args.command == "trace":
+        # Imported here: model_trace imports this module.
+        import model_trace
+
+        if not _java_ok():
+            return 2
+        try:
+            if args.trace == "check":
+                return model_trace.check_command(args)
+            return model_trace.fixtures_command(args)
+        except (RuntimeError, ValueError) as e:
+            print(f"model_check: {e}", file=sys.stderr)
+            return 2
 
     if args.command == "tier":
         if args.tier == "push" and args.shard:

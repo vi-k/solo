@@ -1,0 +1,21 @@
+{
+  "name": "merge-wrong-group",
+  "expect": {"rejected_at": 3},
+  "cores": [{"id": "L", "kind": "lane"}],
+  "jobs": ["j1", "j2"],
+  "keys": [],
+  "accs": {"a1": {"core": "L", "key": "nokey", "time": "none", "pol": "join", "cn": true}},
+  "events": [
+    {"do": "add", "job": "j1", "acc": "a1", "got": "new",
+     "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {
+       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "enqueue", "job": "j2", "core": "L", "key": "nokey", "pol": "seq", "cn": true, "first": false, "ret": "j2",
+     "snap": {"cl": "open", "queues": {"L": ["j1", "j2"]}, "jobs": {
+       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false},
+       "j2": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "add", "job": null, "acc": "a1", "got": "merge", "group": "j2",
+     "snap": {"cl": "open", "queues": {"L": ["j1", "j2"]}, "jobs": {
+       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false},
+       "j2": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}}
+  ]
+}

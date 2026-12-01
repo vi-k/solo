@@ -1,0 +1,923 @@
+Synthetic: passed-last.txt without its last print, the order TLC also gives.
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module SoloQueue
+Semantic processing of module TraceLog
+Semantic processing of module TraceSoloQueue
+Starting... (2026-12-01 11:23:34)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-01 11:23:35.
+<<"reached", 1>>
+<<"reached", 2>>
+<<"reached", 3>>
+<<"reached", 4>>
+<<"reached", 5>>
+<<"reached", 6>>
+<<"reached", 7>>
+<<"reached", 8>>
+<<"reached", 9>>
+<<"reached", 10>>
+<<"reached", 11>>
+Error: Invariant Unfinished is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = "call"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "none", j2 |-> "none"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = FALSE
+/\ i = 0
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "none", j2 |-> "none"]
+/\ pos = [j1 |-> 0, j2 |-> 0]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> FALSE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "new", j2 |-> "new"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 0
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 2: <Event line 208, col 3 to line 222, col 24 of module TraceSoloQueue>
+/\ phase = "call"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "none"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = FALSE
+/\ i = 1
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "none"]
+/\ pos = [j1 |-> 1, j2 |-> 0]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> TRUE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "queued", j2 |-> "new"]
+/\ tsb = FALSE
+/\ due = TRUE
+/\ hi = 1
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 3: <Event line 208, col 3 to line 222, col 24 of module TraceSoloQueue>
+/\ phase = "flush"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "none"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = FALSE
+/\ i = 2
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "none"]
+/\ pos = [j1 |-> 1, j2 |-> 0]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> TRUE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "queued", j2 |-> "new"]
+/\ tsb = FALSE
+/\ due = TRUE
+/\ hi = 1
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 4: <Inner line 229, col 3 to line 249, col 55 of module TraceSoloQueue>
+/\ phase = "flush"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "none"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = FALSE
+/\ i = 2
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "none"]
+/\ pos = [j1 |-> 1, j2 |-> 0]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> TRUE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "queued", j2 |-> "new"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 1
+/\ kob = FALSE
+/\ pass = <<"P">>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 5: <Event line 208, col 3 to line 222, col 24 of module TraceSoloQueue>
+/\ phase = "flush"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "none"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "window"
+/\ lch = FALSE
+/\ i = 3
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "none"]
+/\ pos = [j1 |-> 1, j2 |-> 0]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "j1"
+/\ open = [j1 |-> FALSE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = TRUE
+/\ kept = {}
+/\ st = [j1 |-> "window", j2 |-> "new"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 1
+/\ kob = FALSE
+/\ pass = <<"P">>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 6: <Event line 208, col 3 to line 222, col 24 of module TraceSoloQueue>
+/\ phase = "flush"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "none"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = TRUE
+/\ i = 4
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "none"]
+/\ pos = [j1 |-> 1, j2 |-> 0]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> FALSE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "running", j2 |-> "new"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 1
+/\ kob = FALSE
+/\ pass = <<"P">>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 7: <Inner line 229, col 3 to line 249, col 55 of module TraceSoloQueue>
+/\ phase = "flush"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "none"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = TRUE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = TRUE
+/\ i = 4
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "none"]
+/\ pos = [j1 |-> 1, j2 |-> 0]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> FALSE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "running", j2 |-> "new"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 1
+/\ kob = FALSE
+/\ pass = <<"P">>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 8: <Inner line 229, col 3 to line 249, col 55 of module TraceSoloQueue>
+/\ phase = "flush"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "none"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = FALSE
+/\ i = 4
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "none"]
+/\ pos = [j1 |-> 1, j2 |-> 0]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> FALSE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "running", j2 |-> "new"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 1
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 9: <Event line 208, col 3 to line 222, col 24 of module TraceSoloQueue>
+/\ phase = "call"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "none"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = FALSE
+/\ i = 5
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "none"]
+/\ pos = [j1 |-> 1, j2 |-> 0]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> FALSE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "running", j2 |-> "new"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 1
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 10: <Event line 208, col 3 to line 222, col 24 of module TraceSoloQueue>
+/\ phase = "call"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "a1"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = FALSE
+/\ i = 6
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "P"]
+/\ pos = [j1 |-> 1, j2 |-> 2]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> FALSE, j2 |-> TRUE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "running", j2 |-> "queued"]
+/\ tsb = FALSE
+/\ due = TRUE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 11: <Event line 208, col 3 to line 222, col 24 of module TraceSoloQueue>
+/\ phase = "flush"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "a1"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = FALSE
+/\ i = 7
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "P"]
+/\ pos = [j1 |-> 1, j2 |-> 2]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> FALSE, j2 |-> TRUE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "running", j2 |-> "queued"]
+/\ tsb = FALSE
+/\ due = TRUE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 12: <Inner line 229, col 3 to line 249, col 55 of module TraceSoloQueue>
+/\ phase = "flush"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "a1"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = FALSE
+/\ i = 7
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "P"]
+/\ pos = [j1 |-> 1, j2 |-> 2]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> FALSE, j2 |-> TRUE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "running", j2 |-> "queued"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<"P">>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 13: <Event line 208, col 3 to line 222, col 24 of module TraceSoloQueue>
+/\ phase = "flush"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "a1"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "window"
+/\ lch = FALSE
+/\ i = 8
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "P"]
+/\ pos = [j1 |-> 1, j2 |-> 2]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "j2"
+/\ open = [j1 |-> FALSE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = TRUE
+/\ kept = {}
+/\ st = [j1 |-> "running", j2 |-> "window"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<"P">>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 14: <Event line 208, col 3 to line 222, col 24 of module TraceSoloQueue>
+/\ phase = "flush"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "a1"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = TRUE
+/\ i = 9
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "P"]
+/\ pos = [j1 |-> 1, j2 |-> 2]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> FALSE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "running", j2 |-> "running"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<"P">>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 15: <Inner line 229, col 3 to line 249, col 55 of module TraceSoloQueue>
+/\ phase = "flush"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "a1"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = FALSE
+/\ i = 9
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "P"]
+/\ pos = [j1 |-> 1, j2 |-> 2]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> FALSE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "running", j2 |-> "running"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 16: <Event line 208, col 3 to line 222, col 24 of module TraceSoloQueue>
+/\ phase = "call"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "no", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "a1"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = FALSE
+/\ i = 10
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "P"]
+/\ pos = [j1 |-> 1, j2 |-> 2]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> FALSE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "none", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "running", j2 |-> "running"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 17: <Event line 208, col 3 to line 222, col 24 of module TraceSoloQueue>
+/\ phase = "call"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "request", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "a1"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = FALSE
+/\ i = 11
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "P"]
+/\ pos = [j1 |-> 1, j2 |-> 2]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> FALSE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "manual", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "running", j2 |-> "running"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 18: <Event line 208, col 3 to line 222, col 24 of module TraceSoloQueue>
+/\ phase = "call"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "request", j2 |-> "no"]
+/\ ac = [j1 |-> "a1", j2 |-> "a1"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = FALSE
+/\ i = 11
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "P"]
+/\ pos = [j1 |-> 1, j2 |-> 2]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> FALSE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "manual", j2 |-> "none"]
+/\ ans = "none"
+/\ kept = {"j1"}
+/\ st = [j1 |-> "running", j2 |-> "running"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+State 19: <Event line 208, col 3 to line 222, col 24 of module TraceSoloQueue>
+/\ phase = "call"
+/\ lo = 0
+/\ atb = FALSE
+/\ mk = [j1 |-> "request", j2 |-> "rule"]
+/\ ac = [j1 |-> "a1", j2 |-> "a1"]
+/\ af = [ a1 |->
+      [ core |-> "P",
+        key |-> "nokey",
+        pol |-> "join",
+        cn |-> TRUE,
+        time |-> "none" ] ]
+/\ fob = FALSE
+/\ said = FALSE
+/\ stopped = FALSE
+/\ cb = "none"
+/\ lch = FALSE
+/\ i = 12
+/\ out = [j1 |-> "none", j2 |-> "none"]
+/\ cl = "open"
+/\ cn = [j1 |-> TRUE, j2 |-> TRUE]
+/\ co = [j1 |-> "P", j2 |-> "P"]
+/\ pos = [j1 |-> 1, j2 |-> 2]
+/\ rcb = FALSE
+/\ deb = [j1 |-> 0, j2 |-> 0]
+/\ pl = [j1 |-> "seq", j2 |-> "seq"]
+/\ win = "none"
+/\ open = [j1 |-> FALSE, j2 |-> FALSE]
+/\ klb = FALSE
+/\ ev = 0
+/\ rs = [j1 |-> "manual", j2 |-> "keep"]
+/\ ans = "none"
+/\ kept = {}
+/\ st = [j1 |-> "running", j2 |-> "running"]
+/\ tsb = FALSE
+/\ due = FALSE
+/\ hi = 2
+/\ kob = FALSE
+/\ pass = <<>>
+/\ thr = [a1 |-> FALSE]
+/\ ths = [a1 |-> FALSE]
+/\ dwb = FALSE
+/\ drained = 0
+/\ ky = [j1 |-> "nokey", j2 |-> "nokey"]
+/\ seb = FALSE
+/\ ended = {}
+
+22 states generated, 20 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 19.
+The average outdegree of the complete state graph is 1 (minimum is 1, the maximum 2 and the 95th percentile is 2).
+Finished in 02s at (2026-12-01 11:23:35)

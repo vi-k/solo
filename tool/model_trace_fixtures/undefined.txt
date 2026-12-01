@@ -1,0 +1,81 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module SoloQueue
+Semantic processing of module TraceLog
+Semantic processing of module TraceSoloQueue
+Starting... (2026-12-01 11:23:42)
+Computing initial states...
+Error: TLCGet(1) was undefined.
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 254, column 3 to line 257, column 32 in TraceSoloQueue
+1. Line 254, column 6 to line 254, column 9 in TraceSoloQueue
+2. Line 175, column 3 to line 197, column 61 in SoloQueue
+3. Line 175, column 6 to line 175, column 32 in SoloQueue
+4. Line 176, column 6 to line 176, column 33 in SoloQueue
+5. Line 177, column 6 to line 177, column 32 in SoloQueue
+6. Line 178, column 6 to line 178, column 32 in SoloQueue
+7. Line 179, column 6 to line 179, column 31 in SoloQueue
+8. Line 180, column 6 to line 180, column 29 in SoloQueue
+9. Line 181, column 6 to line 181, column 21 in SoloQueue
+10. Line 181, column 6 to line 181, column 11 in SoloQueue
+11. Line 181, column 16 to line 181, column 21 in SoloQueue
+12. Line 182, column 6 to line 182, column 31 in SoloQueue
+13. Line 183, column 6 to line 183, column 34 in SoloQueue
+14. Line 184, column 6 to line 184, column 33 in SoloQueue
+15. Line 185, column 6 to line 185, column 33 in SoloQueue
+16. Line 186, column 6 to line 187, column 46 in SoloQueue
+17. Line 188, column 6 to line 188, column 34 in SoloQueue
+18. Line 189, column 6 to line 189, column 29 in SoloQueue
+19. Line 190, column 6 to line 190, column 33 in SoloQueue
+20. Line 191, column 6 to line 191, column 11 in SoloQueue
+21. Line 192, column 6 to line 192, column 76 in SoloQueue
+22. Line 192, column 6 to line 192, column 61 in SoloQueue
+23. Line 192, column 6 to line 192, column 46 in SoloQueue
+24. Line 192, column 6 to line 192, column 31 in SoloQueue
+25. Line 192, column 6 to line 192, column 16 in SoloQueue
+26. Line 192, column 21 to line 192, column 31 in SoloQueue
+27. Line 192, column 36 to line 192, column 46 in SoloQueue
+28. Line 192, column 51 to line 192, column 61 in SoloQueue
+29. Line 192, column 66 to line 192, column 76 in SoloQueue
+30. Line 193, column 6 to line 193, column 33 in SoloQueue
+31. Line 193, column 6 to line 193, column 17 in SoloQueue
+32. Line 193, column 22 to line 193, column 33 in SoloQueue
+33. Line 194, column 6 to line 194, column 61 in SoloQueue
+34. Line 194, column 6 to line 194, column 46 in SoloQueue
+35. Line 194, column 6 to line 194, column 31 in SoloQueue
+36. Line 194, column 6 to line 194, column 16 in SoloQueue
+37. Line 194, column 21 to line 194, column 31 in SoloQueue
+38. Line 194, column 36 to line 194, column 46 in SoloQueue
+39. Line 194, column 51 to line 194, column 61 in SoloQueue
+40. Line 195, column 6 to line 195, column 20 in SoloQueue
+41. Line 196, column 6 to line 196, column 33 in SoloQueue
+42. Line 197, column 6 to line 197, column 61 in SoloQueue
+43. Line 197, column 6 to line 197, column 46 in SoloQueue
+44. Line 197, column 6 to line 197, column 31 in SoloQueue
+45. Line 197, column 6 to line 197, column 16 in SoloQueue
+46. Line 197, column 21 to line 197, column 31 in SoloQueue
+47. Line 197, column 36 to line 197, column 46 in SoloQueue
+48. Line 197, column 51 to line 197, column 61 in SoloQueue
+49. Line 255, column 6 to line 255, column 17 in TraceSoloQueue
+50. Line 256, column 6 to line 256, column 55 in TraceSoloQueue
+51. Line 256, column 6 to line 256, column 42 in TraceSoloQueue
+52. Line 256, column 6 to line 256, column 24 in TraceSoloQueue
+53. Line 256, column 6 to line 256, column 10 in TraceSoloQueue
+54. Line 256, column 15 to line 256, column 24 in TraceSoloQueue
+55. Line 256, column 29 to line 256, column 42 in TraceSoloQueue
+56. Line 256, column 47 to line 256, column 55 in TraceSoloQueue
+57. Line 257, column 6 to line 257, column 32 in TraceSoloQueue
+58. Line 257, column 6 to line 257, column 17 in TraceSoloQueue
+59. Line 257, column 22 to line 257, column 32 in TraceSoloQueue
+60. Line 265, column 10 to line 266, column 18 in TraceSoloQueue
+61. Line 265, column 13 to line 265, column 25 in TraceSoloQueue
+62. Line 265, column 17 to line 265, column 25 in TraceSoloQueue
+
+
+1 states generated, 0 distinct states found, 0 states left on queue.
+Finished in 02s at (2026-12-01 11:23:43)

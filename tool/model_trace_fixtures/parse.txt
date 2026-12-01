@@ -1,0 +1,23 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+***Parse Error***
+Expression at location line 13, col 11 to line 13, col 11 of module TraceLog and expression at location line 13, col 13 to line 13, col 33 of module TraceLog follow each other without any intervening operator.
+
+Residual stack trace follows:
+Definition starting at line 13, column 1.
+Module body starting at line 3, column 1.
+Module definition starting at line 1, column 1.
+
+
+Fatal errors while parsing TLA+ spec in file TraceSoloQueue
+
+tla2sany.semantic.AbortException
+*** Abort messages: 1
+
+In module TraceLog
+
+Could not parse module TraceLog from file TraceLog.tla
+
+
+Starting... (2026-12-01 11:23:40)
+Error: Parsing or semantic analysis failed.
+Finished in 01s at (2026-12-01 11:23:40)

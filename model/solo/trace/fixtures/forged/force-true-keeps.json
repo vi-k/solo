@@ -1,0 +1,21 @@
+{
+  "name": "force-true-keeps",
+  "expect": {"rejected_at": 3},
+  "cores": [{"id": "L", "kind": "lane"}],
+  "jobs": ["j1", "j2"],
+  "keys": [],
+  "accs": {},
+  "events": [
+    {"do": "enqueue", "job": "j1", "core": "L", "key": "nokey", "pol": "seq", "cn": false, "first": false, "ret": "j1",
+     "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {
+       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "enqueue", "job": "j2", "core": "L", "key": "nokey", "pol": "seq", "cn": true, "first": false, "ret": "j2",
+     "snap": {"cl": "open", "queues": {"L": ["j1", "j2"]}, "jobs": {
+       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false},
+       "j2": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "cancelAll", "force": true,
+     "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {
+       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false},
+       "j2": {"st": "done", "out": "cancelled", "why": "manual", "started": false, "taken": false}}}}
+  ]
+}

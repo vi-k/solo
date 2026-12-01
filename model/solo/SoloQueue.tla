@@ -333,20 +333,22 @@ RuleCancel(j) ==
   /\ rs' = [rs EXCEPT ![j] = "keep"]
   /\ UNCHANGED <<st, out, due, jobFix, grpFix, open, deb, tim, pump>>
 
-\* cancelAll: every queue with the window, then every running job.
-CancelAll ==
-  \E force \in BOOLEAN :
-    LET D == {y \in JOBS : st[y] \in {"queued", "window"} /\ (force \/ cn[y])}
-        R == {y \in JOBS : st[y] = "running" /\ cn[y] /\ mk[y] = "no"}
-    IN /\ D \cup R # {}
-       /\ st' = [y \in JOBS |-> IF y \in D THEN "done" ELSE st[y]]
-       /\ out' = [y \in JOBS |-> IF y \in D THEN "cancelled" ELSE out[y]]
-       /\ rs' = [y \in JOBS |-> IF y \in D \cup R THEN "manual" ELSE rs[y]]
-       /\ mk' = [y \in JOBS |-> IF y \in R THEN "request" ELSE mk[y]]
-       /\ due' = (due \/ WakeDrain(D) \/ UnlinkWakes(D))
-       /\ Released(D)
-       /\ thr' = ThrAfterDrop(D)
-       /\ UNCHANGED <<jobFix, grpFix, pump, ths, tsb, dwb>>
+\* cancelAll: every queue with the window, then every running job; `force`
+\* goes past `cancellable: false` in the queues only.
+CancelAllWith(force) ==
+  LET D == {y \in JOBS : st[y] \in {"queued", "window"} /\ (force \/ cn[y])}
+      R == {y \in JOBS : st[y] = "running" /\ cn[y] /\ mk[y] = "no"}
+  IN /\ D \cup R # {}
+     /\ st' = [y \in JOBS |-> IF y \in D THEN "done" ELSE st[y]]
+     /\ out' = [y \in JOBS |-> IF y \in D THEN "cancelled" ELSE out[y]]
+     /\ rs' = [y \in JOBS |-> IF y \in D \cup R THEN "manual" ELSE rs[y]]
+     /\ mk' = [y \in JOBS |-> IF y \in R THEN "request" ELSE mk[y]]
+     /\ due' = (due \/ WakeDrain(D) \/ UnlinkWakes(D))
+     /\ Released(D)
+     /\ thr' = ThrAfterDrop(D)
+     /\ UNCHANGED <<jobFix, grpFix, pump, ths, tsb, dwb>>
+
+CancelAll == \E force \in BOOLEAN : CancelAllWith(force)
 
 \* close() and close() over a drain: every timer goes down, the window and
 \* every queue are dropped without asking, every running job is asked; a

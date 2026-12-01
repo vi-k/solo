@@ -1,0 +1,15 @@
+{
+  "name": "quiet-skips-finish",
+  "expect": {"rejected_at": 3},
+  "cores": [{"id": "L", "kind": "lane"}],
+  "jobs": [],
+  "keys": [],
+  "accs": {},
+  "events": [
+    {"do": "close", "mode": "cancel",
+     "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {}}},
+    {"do": "flush"},
+    {"do": "quiet",
+     "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {}}}
+  ]
+}

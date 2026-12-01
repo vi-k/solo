@@ -1,0 +1,12 @@
+Synthetic: hand-made in the shape of TLC output for this case, not a captured run.
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Semantic processing of module TraceSoloQueue
+Starting... (2026-12-01 11:40:02)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-01 11:40:03.
+<<"reached", 1>>
+<<"reached", 2>>
+<<"reached", 3>>
+Progress(9) at 2026-12-01 11:43:37: 2 720 863 states generated, 596 490 distinct states found, 248 788 states left on queue.
+Exception in thread "main" java.lang.OutOfMemoryError: Java heap space
+	at java.base/java.util.Arrays.copyOf(Arrays.java:3537)

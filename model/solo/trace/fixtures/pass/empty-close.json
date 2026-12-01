@@ -1,0 +1,14 @@
+{
+  "name": "empty-close",
+  "cores": [{"id": "L", "kind": "lane"}],
+  "jobs": [],
+  "keys": [],
+  "accs": {},
+  "events": [
+    {"do": "close", "mode": "cancel",
+     "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {}}},
+    {"do": "flush"},
+    {"do": "quiet",
+     "snap": {"cl": "closed", "queues": {"L": []}, "jobs": {}}}
+  ]
+}

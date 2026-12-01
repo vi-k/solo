@@ -1,0 +1,30 @@
+{
+  "name": "close-waits-body",
+  "cores": [{"id": "L", "kind": "lane"}],
+  "jobs": ["j1"],
+  "keys": [],
+  "accs": {},
+  "events": [
+    {"do": "enqueue", "job": "j1", "core": "L", "key": "nokey", "pol": "seq", "cn": true, "first": false, "ret": "j1",
+     "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {
+       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "flush"},
+    {"do": "window", "job": "j1", "core": "L", "answer": true, "done": []},
+    {"do": "start", "job": "j1"},
+    {"do": "quiet",
+     "snap": {"cl": "open", "queues": {"L": []}, "jobs": {
+       "j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "close", "mode": "cancel",
+     "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {
+       "j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": true}}}},
+    {"do": "flush"},
+    {"do": "quiet",
+     "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {
+       "j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": true}}}},
+    {"do": "end", "job": "j1"},
+    {"do": "flush"},
+    {"do": "quiet",
+     "snap": {"cl": "closed", "queues": {"L": []}, "jobs": {
+       "j1": {"st": "done", "out": "cancelled", "why": "closed", "started": true, "taken": false}}}}
+  ]
+}
