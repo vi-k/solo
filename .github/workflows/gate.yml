@@ -641,10 +641,9 @@ jobs:
   # the fresh corpus of its seeds, the targeted scenarios written anew on
   # the code as it is (`fresh-targeted`, each must pass), the reference
   # corpus on the clean model and each targeted log of it under the
-  # mutation it is written for. What it
-  # proves is narrow: the model explains these runs of the code, not every
-  # run. The larger fresh corpus and the reference corpus against every
-  # mutation run in `model-full.yml`.
+  # mutation it is written for. What it proves is narrow: the model explains
+  # these runs of the code, not every run. The larger fresh corpus and the
+  # reference corpus against every mutation run in `model-full.yml`.
   trace:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
