@@ -5,6 +5,15 @@
 - `Solo.debug` no longer gets the line `queue has no ready jobs` from a step
   that a cancelling `close()` ended, made from a `canStart` rule, a
   `Solo.debug` callback or a finish handler the step ran.
+- A job queued by a `Solo.debug` callback on the `enqueue` line of a
+  `Policy.keepLatest` or `Policy.restart` job of its key stays queued: that
+  call no longer cancels it.
+- A cancelling `close()` made by a `Solo.debug` callback on the line
+  `close: draining` cancels the work instead of letting the drain run, and one
+  made on the line `close: the drain gives way` no longer repeats that line.
+- A state set by a `Solo.debug` callback on the `state:` line of another change
+  reaches `onChange`, the observers and the listeners before that change, so
+  the last change they hear is the state the controller holds.
 
 ## 2.1.1
 
