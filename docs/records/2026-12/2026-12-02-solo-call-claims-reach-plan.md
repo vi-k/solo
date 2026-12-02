@@ -1,6 +1,8 @@
-> **Состояние на 2026-12-02:** план написан по слову владельца «C2 и D через
-> ядро, пиши план» (B2 выбран тем же днём). Ждёт независимого ревью и слова
-> владельца; кода нет.
+> **Состояние на 2026-12-02:** план написан по слову владельца «C2 и D
+> через ядро, пиши план» (B2 выбран тем же днём). Независимое ревью на Opus
+> нашло 12 находок (3 Important), вердикт «после правок»; план и дизайн
+> поправлены по всем двенадцати тем же коммитом, что и запись ревью. Ждёт
+> слова владельца; кода нет.
 > **Что это:** план охвата притязания вызова — два новых члена ядра
 > `async_job` и правки A, B2, C2 и D в `packages/solo/lib/src/`, семь задач.
 > **Связанные записи:** `2026-12-02-solo-call-claims-reach-design.md`,
@@ -58,7 +60,11 @@
   в группе `the claim of a call`, кроме оговорённых.
 - dartdoc и комментарии, перечисленные в дизайне («Что ещё меняется»), правятся
   в той задаче, что меняет их член.
-- dartdoc: абзац не длиннее 10 строк, член — 30 (`tool/check_dartdoc.py`).
+- dartdoc: абзац не длиннее 10 строк, член — 30 (`tool/check_dartdoc.py`);
+  правка dartdoc пакета — ещё `dart doc --dry-run` из его папки, как в гейте.
+- Задачи 1 и 2 трогают ядро, на котором стоит генератор сверки: в них тоже
+  `dart format`, `dart analyze --fatal-infos`, `dart test`
+  из `model/solo/trace` и `python3 tool/model_check.py trace push`.
 - Документы: ширина 79, `python3 tool/reflow.py`; перевод — в том же коммите,
   сверка `python3 tool/check_translations.py`, изменённые абзацы перевода —
   через линтер `humanizer--ru` (только `ERROR`).
@@ -74,8 +80,10 @@
 3. Два ребёнка подряд под одной обречённой задачей-потомком получают одну
    и ту же причину (`identical`), иначе группа не узнает отказ. Тест в задаче
    6.
-4. Подъём на дереве глубиной 3000 под живым `cancelAll` (решение 11): просьба
-   к листу не переполняет стек. Тест в задаче 4.
+4. Отказ D отменяемому ребёнку: ядро отменяет его через `_cancelChild`, и эта
+   отмена не должна уйти в очередь ребёнка подъёмом B2 — ребёнок кончается
+   `Cancelled(parent)` синхронно, без хозяина. Тест в задаче 6, правило «B2 —
+   только у работающей задачи» в задаче 4.
 5. Код без вложенных вызовов: строки и исходы прежние — весь набор, без правки
    ожиданий, в каждой задаче.
 
@@ -85,7 +93,8 @@
 
 **Files:**
 - Modify: `packages/async_job/lib/src/job_base.dart`
-- Test: `packages/async_job/test/cancel_test.dart`
+- Test: `packages/async_job/test/timeout_test.dart` (обёртка `Engine`, рядом
+  с `Cancelled? get held => heldCancel;`)
 - Create: `packages/solo/pubspec_overrides.yaml`,
   `packages/solo/example/pubspec_overrides.yaml`,
   `model/solo/trace/pubspec_overrides.yaml`
@@ -107,7 +116,8 @@
   в остальных — `dart pub get` (`flutter-pub-get-edits-analysis-options`);
   `pubspec.lock` смотри: `async_job` — `path`.
 
-- [ ] **Step 2: Write the failing tests** — в `cancel_test.dart`:
+- [ ] **Step 2: Write the failing tests** — в `timeout_test.dart`; `Engine`
+  получает `bool get holdsOwn => holdsOwnTimeout;`:
 
 `holdsOwnTimeout answers for the request of the job's own deadline held by a
 section` — задача с `timeout`, тело входит в секцию, таймаут истекает:
@@ -124,10 +134,12 @@ expect(job.holdsOwnTimeout, isTrue);
 `holdsOwnTimeout is false once a request behind the deadline takes its place` —
 таймаут в секции, за ним `cancel()`, тело кончается, секция открыта
 (`_liftTimeout`): `heldCancel` — ручная, `holdsOwnTimeout` `false`. Без
-придержанной — `false`.
+придержанной — `false`. `holdsOwnTimeout holds for a wrapped deadline` —
+таймаут с `wrap: true` в секции: `true` (`_isOwnTimeout` узнаёт экземпляр,
+а не тип причины).
 
 - [ ] **Step 3: Run to verify it fails.**
-  `cd packages/async_job && dart test test/cancel_test.dart` — FAIL: геттера
+  `cd packages/async_job && dart test test/timeout_test.dart` — FAIL: геттера
   нет (ошибка компиляции).
 
 - [ ] **Step 4: Implement** геттер по Interfaces; dartdoc — одна фраза о смысле
@@ -154,8 +166,7 @@ expect(job.holdsOwnTimeout, isTrue);
   `runAll`), `packages/async_job/lib/src/run_all.dart`
   (`identical(error, _ctx.pendingCancel)`, `_turnAwayTheRest`)
 - Test: `packages/async_job/test/extending_test.dart`
-- Modify: `packages/async_job/CHANGELOG.md`, `docs/ru/async_job/CHANGELOG.md`,
-  `packages/async_job/doc/extending.md`, `docs/ru/async_job/extending.md`
+- Modify: `packages/async_job/CHANGELOG.md`, `docs/ru/async_job/CHANGELOG.md`
 
 **Interfaces:**
 - Produces:
@@ -189,11 +200,14 @@ expect(childBodyRan, isFalse);
 бросает `same(c)`, обе ветки `Cancelled` с причиной `c`, ни одна не `created`.
 `a group a domain starts refusing halfway turns the rest away` — `doom` ставит
 `canStart`/старт первой ветки (по образцу групп в `extending_test.dart`):
-вторая и третья ветки кончаются отказом, группа бросает `same(c)`. Сторож:
+вторая и третья ветки кончаются отказом, группа бросает `same(c)`. По тесту
+на каждое из четырёх мест чтения, чтобы мутация любого из них краснела:
+`runAll` под отказом домена бросает `same(c)` синхронно, из самого вызова,
+а не из его future (предпроверка); группа, у второй ветки которой `adoptedBy`
+бросает `ArgumentError` под отказом домена, кончает остальные ветки отказом
+`c` (`_turnAwayTheRest`). Сторож:
 `a domain that does not override childRefusal refuses as before` — родитель
-отменён, `run` бросает `pendingCancel`. Отказанный ребёнок не сообщается
-наблюдателю как неотвеченный (метка каскада): наблюдатель родителя не получает
-`onUnanswered`.
+отменён, `run` бросает `pendingCancel`.
 
 - [ ] **Step 2: Run to verify it fails.**
   `dart test test/extending_test.dart` — FAIL: `childRefusal` не член
@@ -204,13 +218,13 @@ expect(childBodyRan, isFalse);
   фразах; комментарии мест, где читалась `pendingCancel`, переписываются
   на `childRefusal`.
 
-- [ ] **Step 4: Документы.** `doc/extending.md` — абзац рядом
-  с `beforeChildStart` (или в разделе о детях домена): когда домен отказывает
-  детям задачи, которую вот-вот отменит, и почему тот же экземпляр. CHANGELOG
-  `### Added` — второй пункт. Переводы обоих.
+- [ ] **Step 4: Документы.** Страницы `doc/` об отказе ребёнку у ядра нет,
+  и новая потянула бы стенд: контракт живёт в dartdoc. CHANGELOG `### Added` —
+  второй пункт, перевод.
 
 - [ ] **Step 5: Run** — весь набор `async_job`, `solo`, оба пакета линтов,
-  `flutter_solo` и пример ядра: зелёные. `python3 tool/check_dartdoc.py`,
+  `flutter_solo`, пример ядра и генератор сверки: зелёные; `trace push`;
+  `dart doc --dry-run` в `packages/async_job`; `python3 tool/check_dartdoc.py`,
   `python3 tool/check_translations.py`.
 
 - [ ] **Step 6: Commit** — `feat: let a domain turn children away before the
@@ -258,22 +272,26 @@ expect(newBodyRan, isTrue);
 
 **Interfaces:**
 - Produces:
-  - `static int _live` на `_SoloClaim`: растёт в конструкторе, падает в первом
-    `release`; `0` — подъёма нет.
-  - `({_SoloClaim<S> claim, _SoloJob<S, S,
-    Object?> root})? _reach( _SoloJob<S, S, Object?> job)` — статический
-    помощник в `claim.dart`. Подъём начинается с `job`. Звено проходит, если
-    оно `_SoloJob` контроллера, не кончено, не `_ending`, не отменено, без
-    придержанной отмены, отменяемо и не в секции. Звено с хозяином: запись вида
-    `cancel` или `order` и само звено не в секции — ответ
-    `(claim, root: звено)`; вида `below` — звено проверяется как обычное
-    и подъём идёт дальше к родителю, ответом становится корень той же записи,
-    когда подъём до него дошёл; иное — `null`. Цикл, не рекурсия.
+  - `static int _live` на `_SoloClaim`: растёт в конструкторе, падает в начале
+    первого `release`, до цикла по записям; `0` — подъёма нет. Счётчик общий
+    на изолят — экономия, а не правило: подъём без хозяина ответа не даёт.
+  - `({_SoloClaim<S> claim, _SoloJob<S, S, Object?> root})? _reach(_SoloJob<S,
+    S, Object?> job)` — статический помощник в `claim.dart`. Подъём начинается
+    с `job`. Звено проходит, если оно `_SoloJob` контроллера, не кончено,
+    не `_ending`, не отменено, без придержанной отмены, отменяемо
+    и не в секции. Первое звено с хозяином вида `cancel` или `order`, само
+    не в секции, — ответ `(его притязание, root: звено)`. Звено с хозяином вида
+    `below` — любого притязания — проверяется как обычное, и подъём идёт
+    дальше: после `_letGoOfRoot` потомки остаются `below` у `restart`, а корень
+    `_hand` отдаёт `close`, и каскад `close` до них дойдёт. Иное — `null`.
+    Цикл, не рекурсия.
   - В `_SoloJob.cancelWith` после `if (_ending || isFinished) return;`
-    и до ветки `_owner`: если `_owner == null`, `_SoloClaim._live > 0`
-    и не `_isCascade(cancelled)` — `_reach(_parentJob)`; ответ есть —
-    `claim.take(this, _ClaimKind.below, root: root)`, дальше обычная ветка
-    `_owner`.
+    и до ветки `_owner`: если `_owner == null`, задача работает (`isRunning`),
+    `_SoloClaim._live > 0` и не `_isCascade(cancelled)` — `_reach(_parentJob)`;
+    ответ есть — `claim.take(this, _ClaimKind.below, root: root)`, дальше
+    обычная ветка `_owner`. Не начатую задачу B2 не берёт: отказ ядра ребёнку
+    обречённой задачи (D, `_cancelChild`) и отмена из правила `canStart` в окне
+    адопции идут к ней сразу, как сейчас.
   - Комментарий у `_drainWaiting`: почему B2 там не срабатывает (дизайн, B, «B2
     при разборе очереди задачи»).
 
@@ -283,9 +301,15 @@ expect(newBodyRan, isTrue);
   `cancelAll` (корень не в секции), — то же; сценарий находки 3 (корень передан
   `_hand` от `restart`) — `child=Cancelled(parent)`; внук под ребёнком,
   которого взял `takeTree`, — то же; внук под ребёнком, чей промежуточный
-  родитель вошёл в секцию после взятия, — своей причиной сразу. Глубина:
-  цепочка 3000 `_SoloJob` под корнем `cancelAll`, из обработчика
-  `leaf.cancel()` — не бросает, лист кончается каскадом.
+  родитель вошёл в секцию после взятия, — своей причиной сразу. Внук под
+  потомком `below` у `restart`, чей корень `_hand` отдал `close`, —
+  `Cancelled(parent)` с причиной `close`. Глубина: корень `order` в секции
+  во время `cancelAll`, цепочка около 1500 `_SoloJob` запущена под ним после
+  взятия (`takeTree` её не застал, глубина ниже потолка каскада, решение 11);
+  обработчик закрывает секцию корня и зовёт `leaf.cancel()` — не бросает, лист
+  кончается каскадом. Цикл вместо рекурсии тест не отличит: его держит ревью
+  кода. Сторож: правило `canStart` ребёнка зовёт `child.cancel()` в окне
+  адопции под корнем, которого держит вызов, — ребёнок отказан, как сейчас.
 
 ```dart
 expect(child.outcome, isA<Cancelled>());
@@ -293,7 +317,8 @@ expect((child.outcome! as Cancelled).reason, isA<ParentCancelReason>());
 ```
 
 - [ ] **Step 2: Run to verify it fails** — дети кончаются `manual`. Тест
-  промежуточной секции и тест находки 8 (корень в секции) — сторожа.
+  промежуточной секции, тест находки 8 (корень в секции) и тест `canStart` —
+  сторожа.
 
 - [ ] **Step 3: Implement**; **Step 4: Run** весь набор, `trace push`.
 
@@ -310,8 +335,11 @@ expect((child.outcome! as Cancelled).reason, isA<ParentCancelReason>());
 **Interfaces:**
 - Consumes: `holdsOwnTimeout` (задача 1).
 - Produces:
+  - `bool get _holdsOwnTimeout => holdsOwnTimeout;` в `job.dart`, рядом
+    с `_heldCancellation`: `claim.dart` — чужая библиотека, и прямое чтение
+    `@protected` члена даёт `invalid_use_of_protected_member`.
   - `_kindOf`: при `job._heldCancellation != null` ответ `kind ==
-    _ClaimKind.cancel && job.holdsOwnTimeout ? _ClaimKind.order : null`.
+    _ClaimKind.cancel && job._holdsOwnTimeout ? _ClaimKind.order : null`.
   - `Cancelled? held` на `_ClaimEntry` — `job._heldCancellation` при взятии
     и при `_hand`.
   - `_SoloJob.cancelWith`: задача с хозяином пропускает к `super` отмену,
@@ -323,9 +351,9 @@ expect((child.outcome! as Cancelled).reason, isA<ParentCancelReason>());
   и после `close()`. Таймаут сработал в секции, обработчик `close` закрывает
   секцию: `root=Cancelled(timeout)`. Передача `_hand` корня с придержанным
   таймаутом: вид `order` (наблюдаемо — `lastJobWhere` находит его в секции).
-  Ручная `TimeoutCancelReason` в секции: корень не берётся (`order`
-  не ставится) — сторож C2 против C1. Неотвергаемая отмена правил
-  из обработчика по `isCancelled` ложится сразу.
+  Сторож C2 против C1: под ручной `TimeoutCancelReason` в секции неотвергаемая
+  отмена правил из обработчика ложится сразу (`isCancelled == true`) — корень
+  вызов не взял.
 
 - [ ] **Step 2: Run to verify it fails** — `root` кончается причиной
   обработчика; S6 — сторож до правки (`timeout`), красный при правке без
@@ -358,13 +386,19 @@ expect((child.outcome! as Cancelled).reason, isA<ParentCancelReason>());
     stackTrace: stackTrace)`; потомок — цепочка `ParentCancelReason` по звеньям
     от корня, трасса корня, `started: true`, сохранённая в `Map.identity()`
     притязания. Без причины — `null`.
-  - `_SoloContext.childRefusal => super.childRefusal ?? _SoloClaim._live > 0 ?
-    <_reach(_job) → claim._refusalOf(_job)> : null`.
+  - `_SoloContext.childRefusal => super.childRefusal ?? (_SoloClaim._live > 0 ?
+    <_reach(_job) → claim._refusalOf(_job)> : null)` — скобки обязательны: без
+    них `??` и `?:` разбираются иначе.
   - `createEachJob`: проверка состояния при `childRefusal == null`.
-  - `_stopWork`: `claim._jobs[current]?.cancelled ?? Cancelled.by(…)`;
-    `cancelAll`: `end(current, () => current._cancelAndWait(c))`, где
-    `_cancelAndWait` на `_SoloJob` зовёт `cancelWith(c)` и отдаёт
-    `untilFinished` — то, что сейчас отдаёт `cancel(reason:)`.
+  - `_stopWork`: `claim._jobs[current]?.cancelled ?? Cancelled.by(…)`.
+  - `cancelAll`:
+    `c = claim._jobs[current]?.cancelled ?? Cancelled.by(reason: reason,
+    stackTrace: <трасса начала вызова>)`
+    и `end(current, () => current._cancelAndWait(c))`, где `_cancelAndWait`
+    на `_SoloJob` зовёт `cancelWith(c)` и отдаёт `untilFinished` — то, что
+    сейчас отдаёт `cancel(reason:)`. Верхний кадр трассы отмен `cancelAll`
+    меняется: был `JobBase.cancel`, станет начало `cancelAll`; это строка
+    CHANGELOG.
 
 - [ ] **Step 1: Write the failing tests** (дизайн, «Тесты», D): из обработчика
   снятой `close` задачи `run` неотменяемого ребёнка под корнем:
@@ -384,11 +418,12 @@ expect(closed, isTrue);
   То же без `await` (в зоне пусто), для `start`, `each`, `runAll` (обе ветки
   `Cancelled(parent)`); с `cancelAll`; под корнем `order`, вышедшим из секции;
   два ребёнка под одним потомком — `same` причина; внук — цепочка по звеньям;
-  `canStart` ребёнка не зовётся; передача `_hand` от `restart` к `close` —
-  после неё причина `same` отмене `close`. Отрицательные: под корнем `restart`,
-  под корнем в секции, под потомком в секции или неотменяемым — ребёнок
-  стартует; после вызова — прежний отказ ядра; строки `Solo.debug` отказа — те,
-  что после вызова.
+  `canStart` ребёнка не зовётся; отменяемый ребёнок через `run`, `each` и ветки
+  `runAll` — `Cancelled(parent)` синхронно, `_owner == null` (находка 1 ревью
+  плана); передача `_hand` от `restart` к `close` — после неё причина `same`
+  отмене `close`. Отрицательные: под корнем `restart`, под корнем в секции, под
+  потомком в секции или неотменяемым — ребёнок стартует; после вызова — прежний
+  отказ ядра; строки `Solo.debug` отказа — те, что после вызова.
 
 - [ ] **Step 2: Run to verify it fails** — ребёнок стартует и идёт до конца.
   Отрицательные — сторожа.
@@ -416,15 +451,18 @@ expect(closed, isTrue);
 - [ ] **Step 2: `docs/settled.md`** — границы раздела «Что ещё меняется»:
   потомок корня `cancel`, вошедшего в секцию, если `takeTree` его не застал;
   экземпляр причины у потомка; передача от `restart` к `close`; `cancelAll`,
-  упавший на сломанном ключе. Номера — со 181.
+  упавший на сломанном ключе; `join`, `abandonable`, `pause`, `uncancellable`,
+  `check` и чтение `state` под обречённой задачей во время вызова идут дальше,
+  `childRefusal` касается только детей. Номера — со 181.
 
 - [ ] **Step 3: Мутации** — скриптом из файла, откат копией (`cp`), в копии
   дерева на HEAD, с таймаутом: каждая мутация дизайна («Тесты», мутации, и D:
   «D не требует причины», «D не проверяет правила звена-родителя», «причина
   потомка прямо от корня», «`end` собирает отмену корня заново») и ядра
-  («`startChild` читает `pendingCancel`», «группа сравнивает
-  с `pendingCancel`», «`holdsOwnTimeout` — любая придержанная»). Каждая обязана
-  покраснеть; выжившая — тест в той задаче и запись в отчёт.
+  (по мутации на каждое из четырёх мест чтения `childRefusal`: `startChild`,
+  предпроверка `runAll`, `identical` группы, `_turnAwayTheRest`;
+  «`holdsOwnTimeout` — любая придержанная»), и «B2 берёт не начатую задачу».
+  Каждая обязана покраснеть; выжившая — тест в той задаче и запись в отчёт.
 
 - [ ] **Step 4: Проверки** — во всех пакетах по `AGENTS.md`, «Проверки»; пять
   стендов (`tool/doc_snippets.py` и прочие), `python3 tool/reflow.py --check`,
@@ -435,4 +473,133 @@ expect(closed, isTrue);
 
 - [ ] **Step 5: Commit** —
   `docs: record the reach of the claim of a solo call`; итоги в вердиктах,
-  шапки, handoff.
+  шапки, handoff. В handoff — порядок выпусков: ожидающий `solo` 2.1.2 теперь
+  выходит только после `async_job` 1.1.0.
+
+## Ревью плана на Opus
+
+Независимое ревью плана и раздела дизайна «Выбор владельца: C2 и D через ядро»
+на Opus, копия дерева на `f7ba0e2e`; два зонда, оба откачены. Вердикт ревьюера:
+исполнять после правок 1–3, желательно и 4–5; правка 1 обязательна до задачи 4.
+
+### 1. Important — подъём B2 перехватывает отказ D у отменяемого ребёнка
+
+Отказ D ядро делает через `_refuseChild` → `_cancelChild(child, c)`, то есть
+`child.cancelWith(Cancelled(ParentCancelReason(cause: c)))` попадает
+в `_SoloJob.cancelWith`. `_isCascade` сравнивает причину
+с `parent.pendingCancel`, а у обречённого родителя её ещё нет: подъём B2 найдёт
+корень, `take(child, below)` возьмёт отменяемого ребёнка, отказ встанет
+в `_waiting`, и ребёнок останется `created` до `release`. Неотменяемого ребёнка
+главного теста D `_kindOf` не берёт, и дефекта тест не видит. Тот же перехват
+ломает правило `canStart`, которое зовёт `child.cancel()` в окне адопции под
+родителем вызова: сейчас ребёнок отказан, с B2 его отмена ждёт вызова. Абзац B
+о том, что пропуск каскада — экономия, при D неверен. Правка: B2 только
+у работающей задачи, тест D с отменяемым ребёнком через `run`, `each` и ветки
+`runAll`, мутация «B2 берёт не начатую задачу», абзац дизайна.
+
+Вердикт: принято, подтверждено чтением `_cancelChild` (`job_base.dart`)
+и `_isCascade` (`job.dart`). Задача 4: условие `isRunning` и сторож `canStart`;
+задача 6: тест с отменяемым ребёнком; задача 7: мутация; Review Focus 4;
+дизайн, B: правило работающей задачи с причиной, абзац об экономии переписан.
+
+### 2. Important — тесты задачи 1 в `cancel_test.dart` не соберутся
+
+Файл импортирует только `package:async_job/async_job.dart`, а `heldCancel`
+и `holdsOwnTimeout` — `@protected` члены `JobBase`. Правка: тесты
+в `timeout_test.dart`, где `Engine` уже отдаёт `held`, рядом — обёртка геттера;
+случай `wrap: true`.
+
+Вердикт: принято, подтверждено: импорт `cancel_test.dart`
+и `Cancelled? get held => heldCancel;` в `timeout_test.dart`. Задача 1
+переписана, случай `wrap: true` добавлен.
+
+### 3. Important — тест глубины не проверяет подъём, а исход в нём неверный
+
+`takeTree` берёт цепочку под корнем `cancelAll` целиком, и B2 к листу
+не приходит. На глубине 3000 сам каскад `cancelAll` переполняет стек: тест
+около строки 3230 ждёт `StackOverflowError`. Цикл от рекурсии тест не отличит.
+Правка: цепочка, которой `takeTree` не застал, глубина около 1500, «цикл» —
+в ревью кода.
+
+Вердикт: принято, подтверждено тестом `an overflow on the first running job
+still cancels the second after a cancelAll in a pool`. Задача 4: корень `order`
+в секции, цепочка около 1500 запущена после взятия, обработчик закрывает секцию
+и зовёт `leaf.cancel()`; требование цикла держит ревью кода. Review Focus 4
+заменён находкой 1.
+
+### 4. Minor — `_kindOf` читает `@protected` член из чужой библиотеки
+
+`invalid_use_of_protected_member` фатален при `--fatal-infos`; в `solo` для
+этого есть обёртки в `job.dart`. Правка: `_holdsOwnTimeout` рядом
+с `_heldCancellation`.
+
+Вердикт: принято, подтверждено чтением обёрток `job.dart`. Задача 5 и раздел
+выбора в дизайне.
+
+### 5. Minor — двусмысленное правило звена `below` в `_reach`
+
+После `_letGoOfRoot` потомки остаются `below` у `restart`, корень `_hand`
+отдаёт `close`. «Корень той же записи» при строгом чтении даёт `null`, хотя
+каскад `close` до внуков дойдёт. Правка: после звена `below` любое звено
+с хозяином вида `cancel`/`order` вне секции отвечает своим притязанием.
+
+Вердикт: принято. Задача 4: звено `below` любого притязания проверяется как
+обычное, ответ — первое звено вида `cancel`/`order`; тест внука после передачи.
+Дизайн, B, поправлен.
+
+### 6. Minor — статический `_live` расходится с дизайном
+
+Дизайн называет счётчик `_claims` на контроллере; статический общий на изолят.
+На корректность не влияет. `release` гарантирован: все пять мест создания
+притязания сразу зовут `claim.run`. Правка: записать расхождение или вернуть
+поле, назвать место уменьшения.
+
+Вердикт: принято первое — счётчик статический, дизайн и задача 4 называют это
+и место уменьшения: начало первого `release`, до цикла.
+
+### 7. Minor — мутации ядра покрывают не все четыре места чтения
+
+Мутацию `_turnAwayTheRest` отличает только тест с `ArgumentError`
+из `adoptedBy` у второй ветки; мутацию предпроверки `runAll` — только
+синхронный бросок от самого `runAll`. Правка: по мутации и тесту на каждое
+место.
+
+Вердикт: принято. Задача 2: оба теста; задача 7: четыре мутации.
+
+### 8. Minor — тест метки каскада в задаче 2 пустой
+
+Отказанный ребёнок до `onUnanswered` не доходит никогда. Правка: убрать.
+
+Вердикт: принято, тест убран.
+
+### 9. Minor — неточности в Interfaces задачи 6
+
+`super.childRefusal ?? _live > 0 ? … : null` разбирается иначе; не сказано, что
+такое `c` у корня, которого `cancelAll` не взял; верхний кадр трассы отмен
+`cancelAll` меняется.
+
+Вердикт: принято, все три в задаче 6; кадр трассы — строка CHANGELOG.
+
+### 10. Minor — у сторожа C2 против C1 нет наблюдаемого
+
+Правка: под ручной `TimeoutCancelReason` в секции неотвергаемая отмена правил
+из обработчика ложится сразу.
+
+Вердикт: принято, задача 5.
+
+### 11. Minor — неназванные границы D
+
+`join`, `abandonable`, `pause`, `uncancellable`, `check` и чтение `state` под
+обречённой задачей во время вызова идут дальше.
+
+Вердикт: принято: раздел выбора в дизайне и задача 7, шаг 2.
+
+### 12. Minor — проверки и документы
+
+`dart doc --dry-run` в гейте; генератор и `trace push` уже в задачах 1 и 2;
+`beforeChildStart` нет ни на одной странице `doc/`; в handoff — что `solo`
+2.1.2 теперь выходит только после `async_job` 1.1.0.
+
+Вердикт: принято. Global Constraints: `dart doc --dry-run` и генератор
+со сверкой в задачах ядра; задача 2: страница не пишется, контракт в dartdoc
+(новая страница потянула бы стенд); задача 7: порядок выпусков в handoff.
