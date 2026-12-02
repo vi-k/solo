@@ -15,6 +15,7 @@ import 'solo_cancel_reason.dart';
 import 'transition.dart';
 
 part 'accumulator.dart';
+part 'claim.dart';
 part 'accumulation_timing.dart';
 part 'job.dart';
 part 'job_context.dart';
@@ -352,12 +353,12 @@ abstract class SoloController<S extends Object> {
   /// on the diagnostics page.
   SoloPending? get pending => _pending;
 
-  /// The jobs of [jobs] no call has claimed: the queued work a snapshot
-  /// names. A claimed job is queued still, but the call that is saying a
-  /// line has its end in hand: see [_SoloJob._claimed].
+  /// The jobs of [jobs] no call hides: the queued work a snapshot names.
+  /// A job a call has is queued still, but the call that is saying a line
+  /// has its end in hand: see [_SoloClaim].
   static Iterable<_SoloJob<S, S, Object?>> _unclaimed<S extends Object>(
     Iterable<_SoloJob<S, S, Object?>> jobs,
-  ) => jobs.where((job) => !job._claimed);
+  ) => jobs.where((job) => !job._hidden);
 
   /// What is holding [core] right now: its running job, or what a drain
   /// has still to run in it.
@@ -380,7 +381,7 @@ abstract class SoloController<S extends Object> {
       // [_SoloJob._ending]).
       final jobs = List<Job<Object?>>.unmodifiable([
         if (core.inTransition case final job?
-            when !job.isFinished && !job._ending && !job._claimed)
+            when !job.isFinished && !job._ending && !job._hidden)
           job,
         ..._unclaimed(core.queue._jobs),
       ]);
@@ -425,7 +426,7 @@ abstract class SoloController<S extends Object> {
       // The job whose rules are being asked goes first, as in a lane.
       final jobs = List<Job<Object?>>.unmodifiable([
         if (core.inTransition case final job?
-            when !job.isFinished && !job._ending && !job._claimed)
+            when !job.isFinished && !job._ending && !job._hidden)
           job,
         for (final job in _unclaimed(queue._jobs))
           if (!behind.contains(job)) job,
@@ -500,9 +501,11 @@ abstract class SoloController<S extends Object> {
         // Cleared before the line: a `close` its callback makes finds the
         // drain already given way and does not give it way again.
         _draining = false;
-        final foreign = _claimForClose();
-        _debug(() => 'close: the drain gives way');
-        _stopWork(closing, _closeStackTrace!, foreign);
+        final (claim, foreign) = _claimForClose();
+        claim.run(() {
+          _debug(() => 'close: the drain gives way');
+          _stopWork(closing, _closeStackTrace!, claim, foreign);
+        });
       }
       return closing.future;
     }
@@ -513,9 +516,11 @@ abstract class SoloController<S extends Object> {
     final stackTrace = _closeStackTrace = StackTrace.current;
     switch (mode) {
       case SoloCloseMode.cancel:
-        final foreign = _claimForClose();
-        _debug(() => 'close');
-        _stopWork(completer, stackTrace, foreign);
+        final (claim, foreign) = _claimForClose();
+        claim.run(() {
+          _debug(() => 'close');
+          _stopWork(completer, stackTrace, claim, foreign);
+        });
       case SoloCloseMode.drain:
         // Set before the line: a cancelling `close` its callback makes finds
         // a drain to give way.
@@ -529,53 +534,55 @@ abstract class SoloController<S extends Object> {
     return completer.future;
   }
 
-  /// Claims every job [_stopWork] is about to end, before the line that
-  /// says the close: see [_SoloJob._claimed]. Returns the jobs another call
-  /// had claimed already: the close leaves their ends to that call and
+  /// Takes every job [_stopWork] is about to end, before the line that
+  /// says the close: see [_SoloClaim]. Returns the claim, and the jobs
+  /// another call had already: the close leaves their ends to that call and
   /// waits for them.
   ///
   /// The queued jobs and the one in the window of its rules are dropped
   /// without asking; a running job is asked, and one that is not
   /// cancellable or is in an uncancellable section turns the close down or
-  /// holds it back, and goes on. The descendants of a running job it claims
-  /// are claimed with it: see [_SoloJob._claimTree].
-  Set<_SoloJob<S, S, Object?>> _claimForClose() {
+  /// holds it back, and goes on. The descendants of a running job it takes
+  /// are taken with it: see [_SoloClaim.takeTree].
+  (_SoloClaim<S>, Set<_SoloJob<S, S, Object?>>) _claimForClose() {
+    final claim = _SoloClaim<S>();
     final foreign = Set<_SoloJob<S, S, Object?>>.identity();
     for (final core in _cores) {
       final transition = core.inTransition;
       if (transition != null && !transition.isFinished && !transition._ending) {
-        if (transition._claimed) {
+        if (transition._owner != null) {
           foreign.add(transition);
         } else {
-          transition._claim(force: true);
+          claim.take(transition, _ClaimKind.drop, force: true);
         }
       }
       for (final job in core.queue._jobs) {
-        if (job._claimed) {
+        if (job._owner != null) {
           foreign.add(job);
         } else {
-          job._claim(force: true);
+          claim.take(job, _ClaimKind.drop, force: true);
         }
       }
       for (final job in core.runningJobs) {
-        if (job._claimed) {
+        if (job._owner != null) {
           foreign.add(job);
         } else {
-          job._claimTree();
+          claim.takeTree(job);
         }
       }
     }
-    return foreign;
+    return (claim, foreign);
   }
 
   /// Drops the queues, cancels the current jobs and finishes [completer]
   /// once they are over: what [SoloCloseMode.cancel] means.
   ///
-  /// [foreign] are the jobs another call claimed before the close: see
-  /// [_claimForClose].
+  /// [claim] has the jobs the close took, and [foreign] are the jobs
+  /// another call had before the close: see [_claimForClose].
   void _stopWork(
     Completer<void> completer,
     StackTrace stackTrace,
+    _SoloClaim<S> claim,
     Set<_SoloJob<S, S, Object?>> foreign,
   ) {
     _cancelTimers();
@@ -607,7 +614,7 @@ abstract class SoloController<S extends Object> {
         // Held by the pump, which is about to launch it: closing takes this
         // one the way it takes the queue, without asking, and ahead of it,
         // as the queue's own removals do.
-        transition._drop(dropped());
+        claim.end(transition, () => transition._drop(dropped()));
       }
     }
     // Every queue is emptied before the first of its jobs is dropped: a
@@ -621,7 +628,7 @@ abstract class SoloController<S extends Object> {
           .._cancelWith(dropped(), rejectable: false);
         claimed.add(job);
       } else {
-        job._drop(dropped());
+        claim.end(job, () => job._drop(dropped()));
       }
     }
     final running = [for (final core in _cores) ...core.runningJobs];
@@ -645,17 +652,12 @@ abstract class SoloController<S extends Object> {
         current._cancelWith(cancelled);
         continue;
       }
-      // The close claimed it before its line, and makes its end now: the
-      // descendants it claimed with it hear of it from their parents, and
-      // what was asked of them meanwhile is made once it is asked, for the
-      // ones the cascade does not reach. See [_SoloJob._releaseTree].
+      // The close took it before its line, and makes its end now: the
+      // descendants it took with it hear of it from their parents, and what
+      // was asked of the ones the cascade does not reach is made when the
+      // close lets go of them. See [_SoloClaim.release].
       // Rejectable on purpose: `close` waits for a job that refuses.
-      current._claimed = false;
-      try {
-        current._cancelWith(cancelled);
-      } finally {
-        current._releaseTree();
-      }
+      claim.end(current, () => current._cancelWith(cancelled));
     }
     // The last of them to finish finishes the close, straight from its own
     // end and with no microtask of its own; `_finishClose` guards only its
@@ -728,45 +730,33 @@ abstract class SoloController<S extends Object> {
     final queued = [
       for (final core in _cores) (core.queue, core.queue._snapshot),
     ];
-    // Every job it is going to remove is claimed before the first removal,
-    // whose line and finish handlers are the caller's code: see
-    // [_SoloJob._claimed].
-    final claimed = Set<_SoloJob<S, S, Object?>>.identity();
-    // The running jobs it is going to cancel with them, and their
-    // descendants: see [_SoloJob._claimTree]. One that is not cancellable
-    // or is in an uncancellable section is not claimed, and turns the
-    // cancellation down or holds it back as it does after this call.
-    final roots = Set<_SoloJob<S, S, Object?>>.identity();
-    try {
-      for (final (queue, jobs) in queued) {
-        claimed.addAll(queue._claimAll(jobs, force: force));
+    // Every job it is going to remove is taken before the first removal,
+    // whose line and finish handlers are the caller's code, and so are the
+    // running jobs it is going to cancel with them, and their descendants:
+    // see [_SoloClaim]. One that is not cancellable or is in an
+    // uncancellable section is not taken, and turns the cancellation down
+    // or holds it back as it does after this call.
+    final claim = _SoloClaim<S>();
+    return claim.run(() {
+      for (final (_, jobs) in queued) {
+        for (final job in jobs) {
+          claim.take(job, _ClaimKind.drop, force: force);
+        }
       }
       for (final core in _cores) {
-        for (final job in core.runningJobs) {
-          if (job._claimTree()) roots.add(job);
-        }
+        core.runningJobs.forEach(claim.takeTree);
       }
-      try {
-        for (final (queue, jobs) in queued) {
-          queue._clear(jobs, force: force, reason: reason, claimed: claimed);
-        }
-      } finally {
-        _releaseClaims(claimed);
+      for (final (queue, jobs) in queued) {
+        queue._clear(jobs, force: force, reason: reason, claim: claim);
       }
       // The running jobs are read once the queues are cleared, and before
-      // any of them is cancelled.
+      // any of them is cancelled. Each is let go of just before its
+      // cancellation, as a replacement lets go of the jobs it removes; a
+      // removal that threw leaves them running, and the claim lets go of
+      // them with what was asked of them meanwhile.
       final running = [for (final core in _cores) ...core.runningJobs];
-      Future<void> cancel(_SoloJob<S, S, Object?> current) {
-        // Let go of just before its cancellation, as a replacement lets go
-        // of the jobs it removes.
-        final ours = roots.remove(current);
-        if (ours) current._claimed = false;
-        try {
-          return current.cancel(reason: reason);
-        } finally {
-          if (ours) current._releaseTree();
-        }
-      }
+      Future<void> cancel(_SoloJob<S, S, Object?> current) =>
+          claim.end(current, () => current.cancel(reason: reason));
 
       return switch (running) {
         [] => Future<void>.value(),
@@ -776,13 +766,7 @@ abstract class SoloController<S extends Object> {
           for (final current in running) cancel(current),
         ]),
       };
-    } finally {
-      // A removal that threw leaves these running: what was asked of them
-      // meanwhile is made now.
-      for (final root in roots) {
-        root._releaseTree();
-      }
-    }
+    });
   }
 
   /// A job body is about to run.
@@ -1342,79 +1326,49 @@ abstract class SoloController<S extends Object> {
     final held = queue._held;
     final replaced = policy == Policy.keepLatest || policy == Policy.restart
         ? [
-            if (held != null && held.key == impl.key && !held._claimed) held,
-            // A job another call claimed is that call's to end: a
-            // replacement made from its line leaves it, as one made after
-            // it finds it gone.
+            if (held != null && held.key == impl.key && !held._hidden) held,
+            // A job another call has is that call's to end: a replacement
+            // made from its line leaves it, as one made after it finds it
+            // gone.
             for (final other in queue._keyed(impl.key!))
-              if (!identical(other, impl) && !other._claimed) other,
+              if (!identical(other, impl) && !other._hidden) other,
           ]
         : null;
     // The running job of the key a restart is going to cancel, looked up
-    // before anything is claimed: the lookup asks the key, which may throw.
+    // before anything is taken: the lookup asks the key, which may throw.
     final root = policy == Policy.restart ? _runningOfKey(core, impl) : null;
-    // Claimed before the line: see [_SoloJob._claimed]. One that is not
-    // cancellable turns the removal down and stays.
-    final claimed = [
-      if (replaced != null)
-        for (final other in replaced)
-          if (other._claim()) other,
-    ];
-    // The running job is claimed with them, its descendants with it: a
-    // cancellation of it from the line, or from the finish handlers of the
-    // jobs it replaces, waits for the restart's own -- unless the new job
-    // ends first, which lets go of it: see [_SoloJob._restartRoot].
-    if (root != null && root._claimTree()) impl._restartRoot = root;
-    _debug(() {
-      final line = 'enqueue $impl${first ? ' first' : ''}';
-      if (core is _SoloPoolCore<S>) {
-        return core.said(_waitsInPool(core, impl, line));
-      }
-      final current = core.current;
-      // A method of the controller called from a running job -- its body,
-      // a child of it, its cleanup -- queues a root job, and a job that
-      // awaits it waits for good. Who called is not known here, so the line
-      // says what holds for any caller.
-      if (current == null) {
-        return core.said(line);
-      }
-      final name = '$current';
-      return core.said(
-        '$line while $name is running: it starts after $name ends',
-      );
-    });
-    // Whether the running job is still claimed for the new one, and lets go
-    // of it if so: just before its cancellation, or when the restart does
-    // not cancel it.
-    bool letGoOfRoot(_SoloJob<S, S, Object?> current) {
-      if (!identical(current, root) || !identical(impl._restartRoot, root)) {
-        return false;
-      }
-      impl._restartRoot = null;
-      current._claimed = false;
-      return true;
-    }
-
+    // Taken before the line: see [_SoloClaim]. One that is not cancellable
+    // turns the removal down and stays.
     if (replaced != null) {
-      // What the cancelled jobs' code does to this one is the queue's usual
-      // business from here: a cancellation removes it, a `close` drops it
-      // with the rest.
-      try {
-        try {
-          for (final other in replaced) {
-            // Let go just before its own removal: the ones still waiting
-            // stay claimed while the removed ones say their lines and run
-            // their finish handlers. One this call did not claim is claimed
-            // by none.
-            other._claimed = false;
-            queue.remove(other, reason: const ReplacedCancelReason());
-          }
-        } finally {
-          // A removal that threw -- the key's `==` or `hashCode`, asked by
-          // the index of a pool -- leaves the rest queued, and they are no
-          // longer this call's to end: what was asked of them meanwhile is
-          // made now.
-          _releaseClaims(claimed);
+      final claim = _SoloClaim<S>();
+      claim.run(() {
+        for (final other in replaced) {
+          claim.take(other, _ClaimKind.drop);
+        }
+        // The running job is taken with them, its descendants with it:
+        // a cancellation of it from the line, or from the finish handlers
+        // of the jobs it replaces, waits for the restart's own -- unless
+        // the new job ends first, which lets go of it: see
+        // [_SoloJob._heldFor].
+        if (root != null && claim.takeTree(root)) {
+          claim._root = root;
+          impl._heldFor = claim;
+        }
+        _debug(() => _enqueueLine(core, impl, first: first));
+        // What the cancelled jobs' code does to this one is the queue's
+        // usual business from here: a cancellation removes it, a `close`
+        // drops it with the rest.
+        for (final other in replaced) {
+          // Let go just before its own removal: the ones still waiting stay
+          // taken while the removed ones say their lines and run their
+          // finish handlers. A removal that throws -- the key's `==` or
+          // `hashCode`, asked by the index of a pool -- leaves the rest
+          // queued, and the claim lets go of them with what was asked of
+          // them meanwhile.
+          claim.end(
+            other,
+            () => queue.remove(other, reason: const ReplacedCancelReason()),
+          );
         }
         // Unless that code took [job] out again: the running job is
         // cancelled for a job that is going to run, not for one that
@@ -1424,12 +1378,11 @@ abstract class SoloController<S extends Object> {
             !impl.isFinished &&
             current != null &&
             current.key == impl.key) {
-          final ours = letGoOfRoot(current);
-          try {
-            unawaited(current.cancel(reason: const ReplacedCancelReason()));
-          } finally {
-            if (ours) current._releaseTree();
-          }
+          claim.end(
+            current,
+            () =>
+                unawaited(current.cancel(reason: const ReplacedCancelReason())),
+          );
           // The line above it says the new job waits for the running one,
           // and from it alone a refused restart reads as `sequential`.
           _debug(() => core.said('restart: ${current._restartAnswer}'));
@@ -1442,23 +1395,48 @@ abstract class SoloController<S extends Object> {
             !impl.isFinished) {
           final holder = core.poolQueue._holderOf(impl.key!);
           if (holder != null && core.running.contains(holder)) {
-            final ours = letGoOfRoot(holder);
-            try {
-              unawaited(holder.cancel(reason: const ReplacedCancelReason()));
-            } finally {
-              if (ours) holder._releaseTree();
-            }
+            claim.end(
+              holder,
+              () => unawaited(
+                holder.cancel(reason: const ReplacedCancelReason()),
+              ),
+            );
             _debug(() => core.said('restart: ${holder._restartAnswer}'));
           }
         }
-      } finally {
         // Not cancelled, the running job goes on, and what was asked of it
-        // meanwhile is made now.
-        if (root != null && letGoOfRoot(root)) root._releaseTree();
-      }
+        // meanwhile is made when the claim lets go of it.
+      });
+    } else {
+      _debug(() => _enqueueLine(core, impl, first: first));
     }
     _schedulePump();
     return impl;
+  }
+
+  /// The enqueue line of [job] in [core], queued [first] or not: what the
+  /// job waits for.
+  String _enqueueLine(
+    _SoloLaneCore<S> core,
+    _SoloJob<S, S, Object?> job, {
+    required bool first,
+  }) {
+    final line = 'enqueue $job${first ? ' first' : ''}';
+    if (core is _SoloPoolCore<S>) {
+      return core.said(_waitsInPool(core, job, line));
+    }
+    final current = core.current;
+    // A method of the controller called from a running job -- its body,
+    // a child of it, its cleanup -- queues a root job, and a job that
+    // awaits it waits for good. Who called is not known here, so the line
+    // says what holds for any caller.
+    if (current == null) {
+      return core.said(line);
+    }
+    final name = '$current';
+    return core.said(
+      '$line while $name is running: it starts after $name ends',
+    );
   }
 
   /// The running job of [core] that a [Policy.restart] of [job] cancels:
@@ -1583,12 +1561,12 @@ abstract class SoloController<S extends Object> {
   /// Whether [job] is still going to do its work: neither cancelled nor
   /// finished.
   ///
-  /// A job whose end is decided or claimed is not: see [_SoloJob._ending]
-  /// and [_SoloJob._claimed].
+  /// A job whose end is decided or that a call has is not: see
+  /// [_SoloJob._ending] and [_SoloClaim].
   static bool _goingOn(Job<Object?> job) =>
       !job.isCancelled &&
       !job.isFinished &&
-      !(job is _SoloJob && (job._ending || job._claimed));
+      !(job is _SoloJob && (job._ending || job._hidden));
 
   void _onJobFinished(_SoloJob<S, S, Object?> job) {
     var wasCurrent = false;

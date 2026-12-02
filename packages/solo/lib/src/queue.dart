@@ -284,26 +284,19 @@ final class _SoloQueue<S extends Object> implements SoloQueue {
     CancelReason reason = const ManualCancelReason(),
   }) {
     final snapshot = _snapshot;
-    // Claimed before the first removal, whose line and finish handlers are
-    // the caller's code: see [_SoloJob._claimed].
-    final claimed = _claimAll(snapshot, force: force);
-    try {
-      return _clear(snapshot, force: force, reason: reason, claimed: claimed);
-    } finally {
-      _releaseClaims(claimed);
-    }
+    // Taken before the first removal, whose line and finish handlers are
+    // the caller's code: see [_SoloClaim].
+    final claim = _SoloClaim<S>();
+    return claim.run(() {
+      for (final job in snapshot) {
+        claim.take(job, _ClaimKind.drop, force: force);
+      }
+      return _clear(snapshot, force: force, reason: reason, claim: claim);
+    });
   }
 
-  /// Claims the jobs of [snapshot] a removal with [force] ends at once;
-  /// returns the ones claimed.
-  Set<_SoloJob<S, S, Object?>> _claimAll(
-    List<_SoloJob<S, S, Object?>> snapshot, {
-    required bool force,
-  }) =>
-      Set.identity()..addAll(snapshot.where((job) => job._claim(force: force)));
-
   /// Removes every job of [snapshot] that is still here; returns the number
-  /// removed. The jobs of [claimed] are the caller's, let go of just before
+  /// removed. The jobs [claim] has are the caller's, let go of just before
   /// their removal.
   ///
   /// The snapshot may be older than this call: `cancelAll` takes one of
@@ -313,12 +306,11 @@ final class _SoloQueue<S extends Object> implements SoloQueue {
     List<_SoloJob<S, S, Object?>> snapshot, {
     required bool force,
     required CancelReason reason,
-    required Set<_SoloJob<S, S, Object?>> claimed,
+    required _SoloClaim<S> claim,
   }) {
     var count = 0;
     for (final job in snapshot) {
-      if (claimed.contains(job)) job._claimed = false;
-      if (remove(job, force: force, reason: reason)) {
+      if (claim.end(job, () => remove(job, force: force, reason: reason))) {
         count++;
       }
     }

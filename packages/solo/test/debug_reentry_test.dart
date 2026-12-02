@@ -2682,4 +2682,115 @@ void main() {
       });
     });
   });
+
+  group('the claim of a call', () {
+    for (final kind in _kinds) {
+      test('a nested cancelAll from the cancellation of a child leaves no '
+          'descendant of the tree a close claimed hidden in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final resume = Completer<void>.sync();
+          late SoloJob<void> leaf;
+          raw.enqueue((ctx) async {
+            final branch = ctx.child<void>((ctx) async {
+              leaf = ctx.child((ctx) => gate.future);
+              final ran = ctx.run(leaf);
+              await resume.future;
+              await ctx.uncancellable(() => gate.future);
+              await ran;
+            });
+            final ranBranch = ctx.run(branch);
+            // Started after [branch], so the cascade reaches it first.
+            final first = ctx.child<void>((ctx) async {
+              ctx.onCancel(() {
+                raw.controller.cancelAll().ignore();
+                resume.complete();
+              });
+              await gate.future;
+            });
+            await Future.wait([ranBranch, ctx.run(first)]);
+          }, key: 'k');
+          async.flushMicrotasks();
+          raw.controller.close().ignore();
+          async.flushMicrotasks();
+          leaf.cancel().ignore();
+          expect(leaf.isCancelled, isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+        });
+      });
+
+      test('a fake ParentCancelReason from a sibling waits behind the '
+          'cascade in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloJob<void> c2;
+          raw.enqueue((ctx) async {
+            c2 = ctx.child((ctx) => gate.future);
+            final ran = ctx.run(c2);
+            // Started after [c2], so the cascade reaches it first.
+            final c1 = ctx.child<void>((ctx) async {
+              ctx.onCancel(
+                () => c2.cancel(reason: const ParentCancelReason()).ignore(),
+              );
+              await gate.future;
+            });
+            await Future.wait([ran, ctx.run(c1)]);
+          }, key: 'k');
+          async.flushMicrotasks();
+          raw.controller.cancelAll().ignore();
+          gate.complete();
+          async.flushMicrotasks();
+          expect(c2.outcome, _parent);
+          expect(
+            (c2.outcome! as Cancelled).reason,
+            isA<ParentCancelReason>().having(
+              (reason) => reason.cause,
+              'cause',
+              isNotNull,
+            ),
+          );
+        });
+      });
+
+      test('a descendant that cancels itself under a close cascades to its '
+          'own children at once in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final resume = Completer<void>();
+          late SoloJob<void> c1;
+          late SoloJob<void> g;
+          raw.enqueue((ctx) async {
+            c1 = ctx.child<void>((ctx) async {
+              g = ctx.child((ctx) => gate.future);
+              ctx.run(g).ignore();
+              await resume.future;
+              throw Cancelled.by(
+                reason: const ManualCancelReason(),
+                stackTrace: StackTrace.current,
+              );
+            });
+            await ctx.run(c1);
+          }, key: 'k');
+          async.flushMicrotasks();
+          bool? seen;
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            resume.complete();
+            // Runs the self-cancellation of [c1] from inside the close.
+            async.flushMicrotasks();
+            seen = g.isCancelled;
+          });
+          raw.controller.close().ignore();
+          expect(seen, isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(c1.outcome, _manual);
+          expect(g.outcome, _parent);
+        });
+      });
+    }
+  });
 }
