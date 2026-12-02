@@ -3508,6 +3508,161 @@ void main() {
       });
     });
 
+    test('the rules cancel of a running job in a section a cancelAll has is '
+        'made before the next running job hears of the call in a pool', () {
+      fakeAsync((async) {
+        final raw = _raw('pool');
+        final gate = Completer<void>();
+        final first = raw.enqueue(
+          (ctx) => ctx.uncancellable(() => gate.future),
+          key: 'a',
+          keepWhile: (state) => state == 0,
+        );
+        bool? firstCancelled;
+        raw.enqueue((ctx) async {
+          ctx.onCancel(() => firstCancelled = first.isCancelled);
+          await gate.future;
+        }, key: 'b');
+        async.flushMicrotasks();
+        // The keep rule of the first job fails while the cancelAll has it:
+        // the cancel of the rule waits for the cancelAll to let go of it,
+        // just before the cancelAll asks the second job.
+        raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+          raw.setState(1);
+        });
+        raw.controller.cancelAll().ignore();
+        expect(firstCancelled, isTrue);
+        gate.complete();
+        async.flushMicrotasks();
+        expect(first.outcome, _rejected);
+      });
+    });
+
+    for (final kind in _kinds) {
+      test('a child of a running job in an uncancellable section is not the '
+          "cancelAll's: a cancel of it from the finish handler of a job the "
+          'cancelAll removes ends it at once in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloJob<void> child;
+          final root = raw.enqueue((ctx) async {
+            child = ctx.child<void>((ctx) {
+              final done = Completer<void>();
+              ctx.onCancel(done.complete);
+              return done.future;
+            });
+            ctx.run(child).ignore();
+            await ctx.uncancellable(() => gate.future);
+          }, key: 'k');
+          async.flushMicrotasks();
+          bool? cancelledAtOnce;
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            child.cancel().ignore();
+            cancelledAtOnce = child.isCancelled;
+          });
+          raw.controller.cancelAll(reason: const _AllReason()).ignore();
+          expect(cancelledAtOnce, isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(child.outcome, _manual);
+          expect(root.outcome, _all);
+        });
+      });
+    }
+
+    for (final leaving in [true, false]) {
+      final moved = leaving ? 'left' : 'entered';
+      final found = leaving ? 'is not found' : 'is found';
+      test('a running job handed over to a cancelAll once it $moved an '
+          'uncancellable section $found by a lookup while the cancelAll has '
+          'it', () {
+        fakeAsync((async) {
+          final solo = _Solo();
+          final resume = Completer<void>.sync();
+          final gate = Completer<void>.sync();
+          final hold = Completer<void>();
+          final root = solo.enqueue<int, void>((ctx) async {
+            if (!leaving) await resume.future;
+            await ctx.uncancellable(() => gate.future);
+            await hold.future;
+          }, key: 'k');
+          async.flushMicrotasks();
+          // Removed by the cancelAll, ahead of the new job of the restart:
+          // the running job moves between the cancelAll asking for it and
+          // the restart letting go of it.
+          solo.enqueue<int, void>((ctx) async {}, key: 'x').whenFinished((_) {
+            leaving ? gate.complete() : resume.complete();
+          });
+          // Removed by the restart: the cancelAll waits for the running job
+          // the restart has.
+          solo
+              .enqueue<int, void>((ctx) async {}, key: 'k')
+              .whenFinished(
+                (_) => solo.cancelAll(reason: const _AllReason()).ignore(),
+              );
+          bool? lookedUp;
+          final replacement = solo.job<int, void>((ctx) async {}, key: 'k')
+            ..whenFinished((_) {
+              lookedUp =
+                  solo.lastJobWhere((job) => identical(job, root)) != null;
+            });
+          solo.enqueueJob(replacement, policy: Policy.restart);
+          expect(replacement.outcome, _all);
+          expect(lookedUp, !leaving);
+          if (!gate.isCompleted) gate.complete();
+          hold.complete();
+          async.flushMicrotasks();
+          expect(root.outcome, _all);
+        });
+      });
+    }
+
+    for (final kind in _kinds) {
+      test('a cancel that names the parent as its reason with another cause, '
+          'made of a child from the onCancel of a sibling the cascade of a '
+          'close reaches first, waits for the cascade in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          const cause = Cancelled.by(reason: ManualCancelReason());
+          late SoloJob<void> child;
+          final root = raw.enqueue((ctx) async {
+            child = ctx.child((ctx) => gate.future);
+            final ran = ctx.run(child);
+            // Started after [child], so the cascade reaches it first: the
+            // parent is cancelled already, with another cancellation.
+            final sibling = ctx.child<void>((ctx) async {
+              ctx.onCancel(
+                () => child
+                    .cancel(reason: const ParentCancelReason(cause: cause))
+                    .ignore(),
+              );
+              await gate.future;
+            });
+            await Future.wait([ran, ctx.run(sibling)]);
+          }, key: 'k');
+          async.flushMicrotasks();
+          raw.controller.close().ignore();
+          gate.complete();
+          async.flushMicrotasks();
+          expect(
+            child.outcome,
+            isA<Cancelled>().having(
+              (cancelled) => cancelled.reason,
+              'reason',
+              isA<ParentCancelReason>().having(
+                (reason) => reason.cause,
+                'cause',
+                _closed,
+              ),
+            ),
+          );
+          expect(root.outcome, _closed);
+        });
+      });
+    }
+
     for (final kind in _kinds) {
       test('a group created while the only queued group is removed waits '
           'its interval from the add in a $kind', () {
