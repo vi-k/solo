@@ -157,11 +157,18 @@ turns down the cancellations it may turn down, so nothing is pending on it
 however often it was asked to stop.
 
 A job is not the only thing a close waits for, and `pending` names the other
-two:
+three:
 
 - A drain waits for the queue as well. A group of `collect` or `accumulate`
   stays queued until its timing lets it go. With no job running, `pending` is a
   `SoloPendingQueue`, and its `jobs` are what the drain still has to run.
+- A cancelling close can take a queued job while another call is ending it: a
+  `close()` from the finish handler of a job `cancelAll` removes finds the rest
+  of the queue `cancelAll`'s. That call ends them, and the close waits for it.
+  With no job running, `pending` is a `SoloPendingQueue` that prints as
+  `SoloPending(closing, 1 queued, ended by another call: ...)`. With a job
+  running in a `Solo` or a lane, they are in its `queued`; a pool gives them an
+  entry of their own.
 - With `SoloStream`, the stream closes after the engine and waits for every
   subscription to take its done event. One left paused holds `close()` with
   `isFinished` already true, and `pending` is a `SoloPendingStream`.

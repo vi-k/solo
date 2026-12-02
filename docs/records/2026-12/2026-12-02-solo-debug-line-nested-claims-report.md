@@ -293,7 +293,16 @@ interval of its own» для трёх политик.
 Вердикт: (a) принято. (b) вопрос владельцу: показывать ли такое ожидание
 в `pending` или описать окно `null` в контракте. Итог (a): исправлено
 в `07e8f8f`; тест «the pending of a drain begun on the enqueue line of a
-replacement made from the start rules of a job leaves that job out».
+replacement made from the start rules of a job leaves that job out». Итог (b):
+владелец решил «показывать в pending»; сделано коммитом «fix: name in pending
+the jobs a cancelling close waits for another call to end». Отменяющее `close`
+запоминает чужие задачи, которых ждёт, и `pending` называет их, пока они
+не кончились: без работающей задачи — `SoloPendingQueue`, который печатается
+как `SoloPending(closing, 1 queued, ended by another call: ...)`,
+с работающей — в `queued` у `Solo` и линии и отдельной записью у пула. Тесты
+«the pending of a cancelling close names a queued job another call has…» в двух
+вариантах и трёх видах очереди; мутации «не запоминать», «не добавлять
+в `queued`» и «без записи пула» ловятся.
 
 ### 11. Minor — вложенный `restart` печатает ложную причину отказа
 

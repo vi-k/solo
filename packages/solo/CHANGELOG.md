@@ -39,24 +39,27 @@
   is made when the call lets go of a job without ending it: a restart whose new
   job that code took out again, a running job that turned the call down or
   holds it back, a removal the key of a pool throws in. A close made there
-  waits for these jobs before it finishes. A replacement made there leaves them
-  to the first call, and a `Policy.droppable` call or `lastJobWhere` made there
-  no longer finds them; as before, neither looks at children, and a controller
-  a cancelling `close()` closed answers `Policy.droppable` without looking. An
-  event an accumulator of an open controller gets there starts a new group
-  instead of joining one the call is about to end, and joins one the call
-  leaves alone as before. If that new group is the first of a
-  `throttle(startAtOnce: false)`, its interval starts once the call has removed
-  the groups it was about to end, not at the `add`; if the call lets one of
-  them go instead, that group keeps its place and the interval it has served,
-  and the new group starts none. An interval already running goes on. `pending`
-  read there no longer lists them, among the queued jobs or as the job in the
-  window of its start rules. A not cancellable job turns the call down, as
-  before. A running job in an uncancellable section holds the call back, as
-  before, and now keeps it ahead of what that code asks: the job ends with the
-  reason of the call, not with the one a handler asked meanwhile, and
-  `lastJobWhere` and `Policy.droppable` still find it running, as they find a
-  running job that enters such a section during the call.
+  waits for these jobs before it finishes, and until they are over `pending`
+  names the queued ones among them, printed as
+  `SoloPending(closing, 1 queued, ended by another call: ...)`, instead of
+  being `null`. A replacement made there leaves them to the first call, and a
+  `Policy.droppable` call or `lastJobWhere` made there no longer finds them; as
+  before, neither looks at children, and a controller a cancelling `close()`
+  closed answers `Policy.droppable` without looking. An event an accumulator of
+  an open controller gets there starts a new group instead of joining one the
+  call is about to end, and joins one the call leaves alone as before. If that
+  new group is the first of a `throttle(startAtOnce: false)`, its interval
+  starts once the call has removed the groups it was about to end, not at the
+  `add`; if the call lets one of them go instead, that group keeps its place
+  and the interval it has served, and the new group starts none. An interval
+  already running goes on. `pending` read there before such a close no longer
+  lists them, among the queued jobs or as the job in the window of its start
+  rules. A not cancellable job turns the call down, as before. A running job in
+  an uncancellable section holds the call back, as before, and now keeps it
+  ahead of what that code asks: the job ends with the reason of the call, not
+  with the one a handler asked meanwhile, and `lastJobWhere` and
+  `Policy.droppable` still find it running, as they find a running job that
+  enters such a section during the call.
 - When the cancellation of one running job throws — a cascade down a chain of
   children deep enough to overflow the stack — `close()` and `cancelAll` still
   cancel every other running job. The first error comes out of the call once

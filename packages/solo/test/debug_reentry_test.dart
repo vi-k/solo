@@ -3693,5 +3693,62 @@ void main() {
         });
       });
     }
+    for (final kind in _kinds) {
+      test('the pending of a cancelling close names a queued job another '
+          'call has and the close waits for, until that call ends it, in a '
+          '$kind', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          final first = owner.enqueueJob(
+            owner.make('first', canStart: (state) => false),
+          );
+          final second = owner.enqueueJob(
+            owner.make('second', canStart: (state) => false),
+          );
+          SoloPending? seen;
+          var closed = false;
+          first.whenFinished((_) {
+            owner.controller.close().then((_) => closed = true).ignore();
+            seen = owner.pending();
+          });
+          owner.controller.cancelAll().ignore();
+          expect(seen, isNotNull);
+          expect(_jobsOf(seen), [second]);
+          expect('$seen', contains('closing, 1 queued, ended by another call'));
+          expect(second.isFinished, isTrue);
+          expect(owner.pending(), isNull);
+          async.flushMicrotasks();
+          expect(closed, isTrue);
+        });
+      });
+    }
+    for (final kind in _kinds) {
+      test('the pending of a cancelling close names a queued job another '
+          'call has and the close waits for beside the running job it '
+          'cancels, in a $kind', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          final gate = Completer<void>();
+          final running = owner.enqueueJob(
+            owner.make('running', body: () => gate.future),
+          );
+          async.flushMicrotasks();
+          final first = owner.enqueueJob(owner.make('first'));
+          final second = owner.enqueueJob(owner.make('second'));
+          SoloPending? seen;
+          first.whenFinished((_) {
+            owner.controller.close().ignore();
+            seen = owner.pending();
+          });
+          owner.controller.cancelAll().ignore();
+          expect(_jobsOf(seen), [second]);
+          expect(_jobsOf(owner.pending()), isEmpty);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(running.isFinished, isTrue);
+          expect(owner.pending(), isNull);
+        });
+      });
+    }
   });
 }

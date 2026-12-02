@@ -178,11 +178,12 @@ final class SoloPendingJob extends SoloPending {
   }
 }
 
-/// Queued jobs that hold the controller: what a drain has still to run, or
-/// the jobs of a pool that wait for a place.
+/// Queued jobs that hold the controller: what a drain has still to run, the
+/// jobs of a pool that wait for a place, or those a cancelling close waits
+/// for while another call ends them.
 ///
-/// Only a drain makes one in a `Solo` and in a lane, once no job runs: the
-/// queue it has still to run holds the `close`. Without `close` a queued
+/// A drain makes one in a `Solo` and in a lane, once no job runs: the queue
+/// it has still to run holds the `close`. Without `close` a queued
 /// group waiting for its window holds nothing — the controller is idle, and
 /// `Solo.pending` is `null` — and a plain `close` drops the queue at once.
 ///
@@ -191,6 +192,12 @@ final class SoloPendingJob extends SoloPending {
 /// `SoloPending(waiting for a place, ...)`. In a drain a pool makes one
 /// beside its running jobs, for the queued jobs whose key none of them
 /// holds.
+///
+/// A cancelling close makes one too, once no job runs, of the queued jobs it
+/// took while another call was ending them: a `close` from the finish handler
+/// of a job `cancelAll` removes finds the rest of the queue `cancelAll`'s.
+/// That call ends them, the close waits for it, and this prints as
+/// `SoloPending(closing, 1 queued, ended by another call: ...)`.
 ///
 /// Once a microtask has passed with no job running, every job in [jobs] is
 /// a group of `collect` or `accumulate` its timing still holds back: the
@@ -202,8 +209,8 @@ final class SoloPendingJob extends SoloPending {
 /// comes back to the queue. In a pool whose every place is taken, the jobs
 /// here wait for a place as well, ready or not.
 final class SoloPendingQueue extends SoloPending {
-  /// The jobs a drain has still to run, or those of a pool that wait for a
-  /// place, in queue order.
+  /// The jobs a drain has still to run, those of a pool that wait for a
+  /// place, or those a cancelling close waits for, in queue order.
   ///
   /// Taken when the snapshot is: the queue moving on does not change it.
   ///
@@ -239,6 +246,23 @@ final class _SoloPendingPlaces extends SoloPendingQueue {
 @internal
 SoloPendingQueue soloPendingPlaces(List<Job<Object?>> jobs) =>
     _SoloPendingPlaces(jobs);
+
+/// The queued jobs a cancelling close took while another call had them, and
+/// waits for: a [SoloPendingQueue] that does not say "draining".
+final class _SoloPendingHeld extends SoloPendingQueue {
+  const _SoloPendingHeld(super.jobs);
+
+  @override
+  String toString() =>
+      'SoloPending(closing, ${jobs.length} queued, ended by another call: '
+      '${jobs.map(_name).join(', ')})';
+}
+
+/// The queued jobs a cancelling close waits for while another call ends
+/// them; the engine makes these, and the library does not export it.
+@internal
+SoloPendingQueue soloPendingHeld(List<Job<Object?>> jobs) =>
+    _SoloPendingHeld(jobs);
 
 /// What is holding a `SoloLanes`: the snapshot of each lane and pool that
 /// holds it.

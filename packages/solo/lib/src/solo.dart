@@ -110,6 +110,11 @@ abstract class SoloController<S extends Object> {
   Completer<void>? _closing;
   StackTrace? _closeStackTrace;
   var _draining = false;
+
+  /// The queued jobs a cancelling close took while another call had them:
+  /// that call ends them, the close waits for them, and [pending] names
+  /// them until they are over. See [_stopWork].
+  List<_SoloJob<S, S, Object?>> _heldFromClose = const [];
   final _timers = <Timer>{};
 
   /// The observer every job of this controller is given.
@@ -326,13 +331,13 @@ abstract class SoloController<S extends Object> {
   ///
   /// Not `null` while a job runs. In a [Solo] a running job is a
   /// [SoloPendingJob]: the job, what it is doing and whether it has been asked
-  /// to stop; a drain with no job running is a [SoloPendingQueue] of what it
-  /// has still to run, where a group of `collect` or `accumulate` stays until
-  /// its timing lets it go. A [SoloLanes] gives a [SoloPendingLanes], those two
-  /// for each busy lane and pool, where a full pool adds the jobs that wait for
-  /// a place. With `SoloStream`, once the engine has closed, a subscription
-  /// left paused holds the stream: a [SoloPendingStream]. Read it for a `close`
-  /// that has not come back, or a `cancel` that is taking its time.
+  /// to stop; with no job running, a [SoloPendingQueue] holds the queued jobs a
+  /// close waits for, a group of `collect` or `accumulate` its timing holds
+  /// back included. A [SoloLanes] gives a [SoloPendingLanes], those two for
+  /// each busy lane and pool, where a full pool adds the jobs that wait for a
+  /// place. With `SoloStream`, once the engine has closed, a subscription left
+  /// paused holds the stream: a [SoloPendingStream]. Read it for a `close` that
+  /// has not come back, or a `cancel` that is taking its time.
   ///
   /// ```dart
   /// unawaited(controller.close().timeout(
@@ -360,6 +365,14 @@ abstract class SoloController<S extends Object> {
     Iterable<_SoloJob<S, S, Object?>> jobs,
   ) => jobs.where((job) => !job._hidden);
 
+  /// The jobs of [core] a cancelling close waits for while another call
+  /// ends them: hidden from a lookup as that call's, and holding the close
+  /// all the same. See [_heldFromClose].
+  Iterable<_SoloJob<S, S, Object?>> _heldOf(_SoloLaneCore<S> core) =>
+      _heldFromClose.where(
+        (job) => identical(job._destination, core) && !job.isFinished,
+      );
+
   /// What is holding [core] right now: its running job, or what a drain
   /// has still to run in it.
   SoloPending? _pendingOf(_SoloLaneCore<S> core) {
@@ -369,7 +382,10 @@ abstract class SoloController<S extends Object> {
         closing: isClosed,
         draining: _draining,
         // A copy, not a view, as below.
-        queued: List<Job<Object?>>.unmodifiable(_unclaimed(core.queue._jobs)),
+        queued: List<Job<Object?>>.unmodifiable([
+          ..._unclaimed(core.queue._jobs),
+          ..._heldOf(core),
+        ]),
       );
     }
     if (_draining) {
@@ -389,7 +405,8 @@ abstract class SoloController<S extends Object> {
         return SoloPendingQueue(jobs);
       }
     }
-    return null;
+    final held = List<Job<Object?>>.unmodifiable(_heldOf(core));
+    return held.isEmpty ? null : soloPendingHeld(held);
   }
 
   /// What is holding the pool of [core] right now, one entry each: every
@@ -439,6 +456,12 @@ abstract class SoloController<S extends Object> {
           ),
         );
       }
+    }
+    // Out of the queue already: the close emptied it before the call that
+    // has them ends them.
+    final held = List<Job<Object?>>.unmodifiable(_heldOf(core));
+    if (held.isNotEmpty) {
+      entries.add(SoloPendingLane(id, soloPendingHeld(held)));
     }
     return entries;
   }
@@ -618,6 +641,7 @@ abstract class SoloController<S extends Object> {
         claim.end(job, () => job._drop(dropped()));
       }
     }
+    _heldFromClose = claimed;
     final running = [for (final core in _cores) ...core.runningJobs];
     if (running.isEmpty && ending.isEmpty && claimed.isEmpty) {
       // Nothing to wait for, but still finish on a microtask: `onClose`
