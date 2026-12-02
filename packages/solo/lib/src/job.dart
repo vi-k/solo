@@ -299,7 +299,10 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
         claim.take(this, _ClaimKind.below, root: root);
       }
     }
-    if (_owner case final owner?) {
+    // The deadline the section held back as the call took the job goes to
+    // the core as it lands: see [_ClaimEntry.held].
+    if (_owner case final owner?
+        when !identical(cancelled, owner._jobs[this]?.held)) {
       if (owner._isBelow(this) && _isCascade(cancelled)) {
         // The cascade of the cancellation the call asked of an ancestor, or
         // of one the parent made of itself: that is an end the call took it
@@ -734,6 +737,8 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   bool get _inSection => inUncancellableSection;
 
   Cancelled? get _heldCancellation => heldCancel;
+
+  bool get _holdsOwnTimeout => holdsOwnTimeout;
 
   List<JobBase<Object?>> get _children => children;
 

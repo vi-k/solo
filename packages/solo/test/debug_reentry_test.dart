@@ -232,6 +232,9 @@ CancelReason? _topReason(SoloJob<Object?> job) {
   return reason;
 }
 
+/// A future that completes [ms] milliseconds from now.
+Future<void> _wait(int ms) => Future<void>.delayed(Duration(milliseconds: ms));
+
 /// The kinds [_target] makes.
 const _kinds = ['Solo', 'lane', 'pool'];
 
@@ -301,6 +304,7 @@ typedef _Raw = ({
     Policy policy,
     bool cancellable,
     String Function()? describe,
+    Duration? timeout,
   })
   enqueue,
   SoloQueue queue,
@@ -339,6 +343,7 @@ _Raw _raw(String kind) {
               policy = Policy.sequential,
               cancellable = true,
               describe,
+              timeout,
             }) => solo.enqueue<int, void>(
               body,
               key: key,
@@ -346,6 +351,7 @@ _Raw _raw(String kind) {
               policy: policy,
               cancellable: cancellable,
               describe: describe,
+              timeout: timeout,
             ),
         queue: solo.queue,
         lastJobWhere: solo.lastJobWhere,
@@ -376,6 +382,7 @@ _Raw _raw(String kind) {
               policy = Policy.sequential,
               cancellable = true,
               describe,
+              timeout,
             }) => lanes.q.enqueue<int, void>(
               body,
               key: key,
@@ -383,6 +390,7 @@ _Raw _raw(String kind) {
               policy: policy,
               cancellable: cancellable,
               describe: describe,
+              timeout: timeout,
             ),
         queue: lanes.q.queue,
         lastJobWhere: lanes.q.lastJobWhere,
@@ -3536,6 +3544,137 @@ void main() {
           async.flushMicrotasks();
           expect(root.outcome, _all);
           expect(leaf.outcome, _parent);
+        });
+      });
+
+      for (final fromHandler in [true, false]) {
+        final where = fromHandler ? 'from a handler of the close' : 'after it';
+        test('a running job behind its own deadline in a section ends with a '
+            'cancelling close, cancelled $where, in a $kind', () {
+          fakeAsync((async) {
+            final raw = _raw(kind);
+            final gate = Completer<void>();
+            final root = raw.enqueue(
+              (ctx) async {
+                ctx.onDispose(() => _wait(100));
+                ctx.uncancellable(() => _wait(50)).ignore();
+                await _wait(20);
+              },
+              key: 'k',
+              timeout: const Duration(milliseconds: 10),
+            );
+            if (kind == 'pool') raw.enqueue((ctx) => gate.future, key: 'y');
+            async
+              ..flushMicrotasks()
+              ..elapse(const Duration(milliseconds: 15));
+            raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+              if (fromHandler) root.cancel().ignore();
+            });
+            raw.controller.close().ignore();
+            if (!fromHandler) root.cancel().ignore();
+            gate.complete();
+            async.elapse(const Duration(seconds: 1));
+            expect(root.outcome, _closed);
+          });
+        });
+      }
+
+      test('the own deadline of a running job a close has lands as its '
+          'section closes from a handler of the close in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final release = Completer<void>.sync();
+          final gate = Completer<void>();
+          final root = raw.enqueue(
+            (ctx) => ctx.uncancellable(() => release.future),
+            key: 'k',
+            timeout: const Duration(milliseconds: 10),
+          );
+          if (kind == 'pool') raw.enqueue((ctx) => gate.future, key: 'y');
+          async
+            ..flushMicrotasks()
+            ..elapse(const Duration(milliseconds: 15));
+          raw
+              .enqueue((ctx) async {}, key: 'q')
+              .whenFinished((_) => release.complete());
+          raw.controller.close().ignore();
+          gate.complete();
+          async.elapse(const Duration(seconds: 1));
+          expect(
+            root.outcome,
+            isA<Cancelled>().having(
+              (cancelled) => cancelled.reason,
+              'reason',
+              isA<TimeoutCancelReason>(),
+            ),
+          );
+        });
+      });
+
+      test('a running job behind its own deadline a restart hands over to a '
+          'nested cancelAll is found, and ends with the cancelAll, in a '
+          '$kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final root = raw.enqueue(
+            (ctx) async {
+              ctx.onDispose(() => _wait(100));
+              ctx.uncancellable(() => _wait(50)).ignore();
+              await _wait(20);
+            },
+            key: 'k',
+            timeout: const Duration(milliseconds: 10),
+          );
+          if (kind == 'pool') raw.enqueue((ctx) => gate.future, key: 'y');
+          async
+            ..flushMicrotasks()
+            ..elapse(const Duration(milliseconds: 15));
+          SoloJob<Object?>? found;
+          raw.enqueue((ctx) async {}, key: 'k').whenFinished((_) {
+            // Queued behind the new job of the restart: the cancelAll drops
+            // that one first, and the restart hands the root over to it.
+            raw.enqueue((ctx) async {}, key: 'x').whenFinished((_) {
+              found = raw.lastJobWhere((job) => identical(job, root));
+              root.cancel().ignore();
+            });
+            raw.controller.cancelAll(reason: const _AllReason()).ignore();
+          });
+          raw.enqueue((ctx) async {}, key: 'k', policy: Policy.restart);
+          gate.complete();
+          async.elapse(const Duration(seconds: 1));
+          expect(found, same(root));
+          expect(root.outcome, _all);
+        });
+      });
+
+      test('a rules cancel of a running job that holds back a timeout given '
+          'by hand ends it at once under a cancelAll in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final root = raw.enqueue(
+            (ctx) => ctx.uncancellable(() => gate.future),
+            key: 'k',
+            keepWhile: (state) => state == 0,
+          );
+          if (kind == 'pool') raw.enqueue((ctx) => gate.future, key: 'y');
+          async.flushMicrotasks();
+          root
+              .cancel(
+                reason: const TimeoutCancelReason(Duration(milliseconds: 10)),
+              )
+              .ignore();
+          bool? cancelledAtOnce;
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            raw.setState(1);
+            cancelledAtOnce = root.isCancelled;
+          });
+          raw.controller.cancelAll(reason: const _AllReason()).ignore();
+          expect(cancelledAtOnce, isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(root.outcome, _rejected);
         });
       });
     }

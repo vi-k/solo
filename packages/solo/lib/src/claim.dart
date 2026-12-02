@@ -50,6 +50,12 @@ final class _ClaimEntry<S extends Object> {
   /// it has asked, in [_SoloClaim.end].
   bool active = true;
 
+  /// The job's own deadline, held back by its section as the call took the
+  /// job: when the section closes, the core makes it, and it ends the job
+  /// ahead of the call, as it would have without one. See
+  /// [_SoloJob.cancelWith].
+  Cancelled? held;
+
   /// The accumulation group of the job as it was taken: a job that ends
   /// lets go of its group, and the call tells the accumulator after that.
   /// See [_SoloClaim._shown].
@@ -131,7 +137,7 @@ final class _SoloClaim<S extends Object> {
       force: force,
       recorded: job._owner != null,
       group: job._accumulation,
-    );
+    )..held = job._heldCancellation;
     if (entry.recorded) {
       (job._waiting ??= []).add(_ClaimRequest(this));
       return false;
@@ -145,17 +151,22 @@ final class _SoloClaim<S extends Object> {
   ///
   /// A running root the call is going to cancel that is in an uncancellable
   /// section is taken as [_ClaimKind.order]: the cancellation it holds back
-  /// keeps its place ahead of the ones asked of it meanwhile.
+  /// keeps its place ahead of the ones asked of it meanwhile. So is one
+  /// whose section holds back its own deadline: the core keeps the first
+  /// cancellation that comes after a deadline, and puts it in its place if
+  /// the deadline is lifted. Behind any other cancellation held back, the
+  /// order of the ones that come next decides nothing: the core drops them,
+  /// or lays one that cannot be turned down over it at once.
   static _ClaimKind? _kindOf<S extends Object>(
     _SoloJob<S, S, Object?> job,
     _ClaimKind kind, {
     required bool force,
   }) {
-    if (job.isFinished ||
-        job._ending ||
-        job.isCancelled ||
-        job._heldCancellation != null) {
-      return null;
+    if (job.isFinished || job._ending || job.isCancelled) return null;
+    if (job._heldCancellation != null) {
+      return kind == _ClaimKind.cancel && job._holdsOwnTimeout
+          ? _ClaimKind.order
+          : null;
     }
     if (force) return kind;
     if (!job._isCancellable) return null;
@@ -183,7 +194,8 @@ final class _SoloClaim<S extends Object> {
     if (kind == null) return false;
     entry
       ..kind = kind
-      ..recorded = false;
+      ..recorded = false
+      ..held = job._heldCancellation;
     job._owner = this;
     return true;
   }
