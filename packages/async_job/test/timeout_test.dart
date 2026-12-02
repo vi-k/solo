@@ -76,6 +76,8 @@ final class Engine<T> extends JobBase<T> implements ChildJob<T> {
 
   Cancelled? get held => heldCancel;
 
+  bool get holdsOwn => holdsOwnTimeout;
+
   @override
   void started() => onStarted?.call(this);
 
@@ -919,4 +921,76 @@ void main() {
       });
     },
   );
+
+  group('holdsOwnTimeout', () {
+    test('answers for the request of the deadline a section holds', () {
+      fakeAsync((async) {
+        final section = Completer<void>();
+        final job = Engine<int>(timeout: ms(10), (ctx) async {
+          await ctx.uncancellable(() => section.future);
+          return 1;
+        })..launch();
+        expect(job.holdsOwn, isFalse, reason: 'nothing is held yet');
+        async.elapse(ms(10));
+        expect(job.held?.reason, isA<TimeoutCancelReason>());
+        expect(job.holdsOwn, isTrue);
+        section.complete();
+        async.flushMicrotasks();
+        expect('${job.outcome}', 'Cancelled(timeout)');
+      });
+    });
+
+    test('answers for a deadline an engine wraps', () {
+      fakeAsync((async) {
+        final section = Completer<void>();
+        final job = Engine<int>(timeout: ms(10), wrap: true, (ctx) async {
+          await ctx.uncancellable(() => section.future);
+          return 1;
+        })..launch();
+        async.elapse(ms(10));
+        expect(job.holdsOwn, isTrue);
+        section.complete();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('is false for a TimeoutCancelReason given by hand', () {
+      fakeAsync((async) {
+        final section = Completer<void>();
+        final job = Engine<int>((ctx) async {
+          await ctx.uncancellable(() => section.future);
+          return 1;
+        })..launch();
+        async.flushMicrotasks();
+        job.cancel(reason: TimeoutCancelReason(ms(10))).ignore();
+        expect(job.held?.reason, isA<TimeoutCancelReason>());
+        expect(job.holdsOwn, isFalse);
+        section.complete();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('is false once a request behind the deadline takes its place', () {
+      fakeAsync((async) {
+        final section = Completer<void>();
+        final job = Engine<int>(timeout: ms(10), (ctx) async {
+          ctx.onDispose(() => delay(100));
+          unawaited(ctx.uncancellable(() => section.future));
+          await ctx.join(() => delay(20));
+          return 1;
+        })..launch();
+        async.elapse(ms(10));
+        expect(job.holdsOwn, isTrue);
+        job.cancel().ignore();
+        expect(job.holdsOwn, isTrue, reason: 'the deadline stays ahead');
+        async.elapse(ms(15));
+        expect(job.isRunning, isTrue, reason: 'in its cleanup');
+        expect(job.held?.reason, isA<ManualCancelReason>());
+        expect(job.holdsOwn, isFalse);
+        section.complete();
+        async.elapse(hour);
+        expect('${job.outcome}', 'Cancelled(manual)');
+      });
+    });
+  });
 }

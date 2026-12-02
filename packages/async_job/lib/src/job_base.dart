@@ -1153,6 +1153,19 @@ abstract class JobBase<T> implements Job<T> {
   @protected
   Cancelled? get heldCancel => _heldCancel;
 
+  /// Whether the cancellation [heldCancel] holds is the request of this
+  /// job's own deadline, and not one with a [TimeoutCancelReason] given by
+  /// hand.
+  ///
+  /// A domain asks it to tell its own clock from a request that only looks
+  /// the same. It turns false once the deadline is lifted and a request that
+  /// arrived behind it takes its place.
+  @protected
+  bool get holdsOwnTimeout {
+    final held = _heldCancel;
+    return held != null && _isOwnTimeout(held);
+  }
+
   /// Opens an uncancellable section: a rejectable cancellation arriving
   /// now is held, and the job accepts it only when the section closes.
   ///

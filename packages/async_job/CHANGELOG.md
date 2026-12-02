@@ -1,3 +1,13 @@
+## Unreleased
+
+### Added
+
+- `JobBase.holdsOwnTimeout`, for an engine: whether the cancellation a section
+  holds is the request of the job's own deadline. A domain asks it to tell its
+  deadline from a request with a `TimeoutCancelReason` given by hand, which the
+  type of the reason cannot. It turns false once the deadline is lifted and a
+  request that arrived behind it takes its place.
+
 ## 1.0.6
 
 ### Fixed
