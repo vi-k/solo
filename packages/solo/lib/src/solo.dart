@@ -761,7 +761,11 @@ abstract class SoloController<S extends Object> {
   @protected
   void onClose() {}
 
-  void _setState(S next, {required _SoloJob<S, S, Object?>? emitter}) {
+  void _setState(
+    S next, {
+    required _SoloJob<S, S, Object?>? emitter,
+    bool correction = false,
+  }) {
     // A change asks every running job's `keepWhile` again, and a rule that
     // writes the state while it answers asks itself again: one that writes
     // every time it is asked never comes back. Refused at the first write,
@@ -782,6 +786,9 @@ abstract class SoloController<S extends Object> {
     // whole before this one, so the listeners hear the changes in the order
     // the controller took them.
     _debug(() => 'state: $next');
+    // A write its callback makes can take the right of a correction away,
+    // as a write from the handler itself can: the correction is dropped.
+    if (correction && !emitter!._mayCorrectState) return;
     final previous = _state;
     _state = next;
     final revision = ++_stateRevision;

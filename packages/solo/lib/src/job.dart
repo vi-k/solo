@@ -350,7 +350,7 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
     // nothing is published, and a write made from inside the handler, if
     // the rules took it, stays.
     if (identical(next, state)) return;
-    _solo._setState(next, emitter: this);
+    _solo._setState(next, emitter: this, correction: true);
   }
 
   /// Verdicts of [_judge] that [_answersFor] has not taken yet, for the errors

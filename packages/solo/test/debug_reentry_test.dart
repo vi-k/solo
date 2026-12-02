@@ -296,5 +296,49 @@ void main() {
       expect(heard, ['0->2', '2->1']);
       expect(controller.currentState, 1);
     });
+    for (final kind in ['ifFailed', 'ifCancelled']) {
+      test('an $kind correction whose right the state line took does not '
+          'write', () {
+        final controller = _Solo();
+        final heard = <String>[];
+        final errors = <Object>[];
+        late SoloJob<void> job;
+        _lines((async, lines) {
+          // A failure no correction answered is reported, as the rules
+          // say; collected here and asserted outside the zone.
+          runZonedGuarded(() {
+            controller.addChangeListener((p, c) => heard.add('$p->$c'));
+            var nested = false;
+            Solo.debug = (line) {
+              lines.add(line);
+              if (nested || line != 'state: 1') return;
+              nested = true;
+              controller.externalSetState(2);
+            };
+            final gate = Completer<void>();
+            job = controller.enqueue<int, void>(
+              (ctx) async {
+                await gate.future;
+                if (kind == 'ifFailed') throw StateError('failed');
+              },
+              keepWhile: (state) => state != 2,
+              ifFailed: (state, error, stackTrace) => 1,
+              ifCancelled: (state, cancelled) => 1,
+            );
+            async.flushMicrotasks();
+            if (kind == 'ifCancelled') job.cancel();
+            gate.complete();
+            async.flushMicrotasks();
+          }, (error, stackTrace) => errors.add(error));
+        });
+        expect(heard, ['0->2']);
+        expect(controller.currentState, 2);
+        expect(
+          job.outcome,
+          kind == 'ifFailed' ? isA<Failed>() : isA<Cancelled>(),
+        );
+        expect(errors, hasLength(kind == 'ifFailed' ? 1 : 0));
+      });
+    }
   });
 }
