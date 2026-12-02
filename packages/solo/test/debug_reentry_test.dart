@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:meta/meta.dart';
 import 'package:solo/solo.dart';
 import 'package:test/test.dart';
 
@@ -85,6 +86,9 @@ typedef _Owner = ({
   make,
   SoloJob<void> Function(SoloJob<void> job, {Policy policy}) enqueueJob,
   SoloQueue queue,
+  SoloPending? Function() pending,
+  SoloJob<Object?>? Function(bool Function(SoloJob<Object?> job) test)
+  lastJobWhere,
 });
 
 /// The [_Owner] of a controller of [kind].
@@ -108,6 +112,8 @@ _Owner _owner(String kind) {
             ),
         enqueueJob: solo.enqueueJob,
         queue: solo.queue,
+        pending: () => solo.pending,
+        lastJobWhere: solo.lastJobWhere,
       );
     case 'lane' || 'pool':
       final lanes = _Lanes(pool: kind == 'pool');
@@ -124,6 +130,8 @@ _Owner _owner(String kind) {
         enqueueJob: (job, {policy = Policy.sequential}) =>
             lanes.q.enqueueJob(job, policy: policy),
         queue: lanes.q.queue,
+        pending: () => lanes.q.pending,
+        lastJobWhere: lanes.q.lastJobWhere,
       );
   }
   throw ArgumentError.value(kind, 'kind');
@@ -172,6 +180,56 @@ final _rejected = isA<Cancelled>().having(
 
 /// The kinds [_target] makes.
 const _kinds = ['Solo', 'lane', 'pool'];
+
+/// The jobs a drain or a full pool has still to run, as [pending] lists
+/// them.
+List<Job<Object?>> _waiting(SoloPending? pending) => switch (pending) {
+  SoloPendingQueue(:final jobs) => jobs,
+  SoloPendingLanes(:final lanes) => [
+    for (final lane in lanes) ..._waiting(lane.pending),
+  ],
+  _ => const [],
+};
+
+/// A key equal to any other of the same [name], which calls the last of
+/// its [hooks] and lets go of it each time its hash is asked.
+@immutable
+final class _HookKey {
+  _HookKey(this.name);
+
+  final String name;
+
+  final hooks = <void Function()>[];
+
+  @override
+  int get hashCode {
+    if (hooks.isNotEmpty) hooks.removeLast()();
+    return name.hashCode;
+  }
+
+  @override
+  bool operator ==(Object other) => other is _HookKey && other.name == name;
+}
+
+/// A [_Solo] whose `enqueueJob` lets [elapsed] pass before it returns.
+final class _SlowSolo extends _Solo {
+  _SlowSolo(this.async, this.elapsed);
+
+  final FakeAsync async;
+
+  final Duration elapsed;
+
+  @override
+  SoloJob<T> enqueueJob<T>(
+    Job<T> job, {
+    bool first = false,
+    Policy policy = Policy.sequential,
+  }) {
+    final taken = super.enqueueJob(job, first: first, policy: policy);
+    async.elapse(elapsed);
+    return taken;
+  }
+}
 
 void main() {
   tearDown(() => Solo.debug = null);
@@ -577,6 +635,30 @@ void main() {
           expect(errors, hasLength(rule == 'threw' ? 1 : 0));
         });
       }
+
+      test('a cancelling close from the drop line of a job completes after '
+          'the job ends, with the microtasks run there, in a $kind', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          final mine = owner.enqueueJob(
+            owner.make('mine', canStart: (state) => false),
+          );
+          bool? endedFirst;
+          var nested = false;
+          Solo.debug = (line) {
+            if (nested || !line.contains('drop Job(k: mine)')) return;
+            nested = true;
+            owner.controller.close().then((_) => endedFirst = mine.isFinished);
+            async.flushMicrotasks();
+          };
+          async.flushMicrotasks();
+          Solo.debug = null;
+          async.flushMicrotasks();
+          expect(nested, isTrue);
+          expect(mine.outcome, _rejected);
+          expect(endedFirst, isTrue);
+        });
+      });
     }
   });
 
@@ -625,6 +707,73 @@ void main() {
           expect(errors, hasLength(rule == 'threw' ? 1 : 0));
         });
       }
+
+      test('lastJobWhere from the drop line of a job does not ask about the '
+          'job in a $kind', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          final mine = owner.enqueueJob(
+            owner.make('mine', canStart: (state) => false),
+          );
+          var nested = false;
+          var asked = 0;
+          SoloJob<Object?>? found;
+          Solo.debug = (line) {
+            if (nested || !line.contains('drop Job(k: mine)')) return;
+            nested = true;
+            found = owner.lastJobWhere((job) {
+              asked++;
+              return true;
+            });
+          };
+          async.flushMicrotasks();
+          Solo.debug = null;
+          expect(nested, isTrue);
+          expect(found, isNull);
+          expect(asked, 0);
+          expect(mine.outcome, _rejected);
+        });
+      });
+
+      test('a forced removal from the drop line of a job neither counts nor '
+          'replaces the rules reason in a $kind', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          final mine = owner.enqueueJob(
+            owner.make('mine', canStart: (state) => false),
+          );
+          bool? removed;
+          Solo.debug = (line) {
+            if (removed != null || !line.contains('drop Job(k: mine)')) return;
+            removed = owner.queue.remove(mine, force: true);
+          };
+          async.flushMicrotasks();
+          Solo.debug = null;
+          expect(removed, isFalse);
+          expect(mine.outcome, _rejected);
+        });
+      });
+
+      test('the snapshot of a drain taken from the drop line of a job leaves '
+          'the job out in a $kind', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          final mine = owner.enqueueJob(
+            owner.make('mine', canStart: (state) => false),
+          );
+          owner.controller.close(mode: SoloCloseMode.drain).ignore();
+          List<Job<Object?>>? seen;
+          Solo.debug = (line) {
+            if (seen != null || !line.contains('drop Job(k: mine)')) return;
+            seen = _waiting(owner.pending());
+          };
+          async.flushMicrotasks();
+          Solo.debug = null;
+          expect(seen, isNotNull);
+          expect(seen, isNot(contains(mine)));
+          expect(mine.outcome, _rejected);
+        });
+      });
     }
   });
 
@@ -652,6 +801,34 @@ void main() {
           expect(stubborn.outcome, isA<Cancelled>());
           gate.complete();
           async.flushMicrotasks();
+        });
+      });
+
+      test('a clear the rule of a job asks does not count the removal a '
+          'clear from its refusal line made in a $kind', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          int? inner;
+          int? outer;
+          final stubborn = owner.enqueueJob(
+            owner.make(
+              'stubborn',
+              cancellable: false,
+              canStart: (state) {
+                outer ??= owner.queue.clear();
+                return true;
+              },
+            ),
+          );
+          Solo.debug = (line) {
+            if (inner != null || !line.contains('not cancellable')) return;
+            inner = owner.queue.clear(force: true);
+          };
+          async.flushMicrotasks();
+          Solo.debug = null;
+          expect(inner, 1);
+          expect(outer, 0);
+          expect(stubborn.outcome, isA<Cancelled>());
         });
       });
     }
@@ -693,6 +870,166 @@ void main() {
         gate.complete();
         async.elapse(const Duration(seconds: 1));
         expect(starts, ['[2]@100']);
+      });
+    });
+
+    for (final where in ['on its enqueue line', 'after the add']) {
+      test(
+        'a group cancelled $where leaves its interval to the next group',
+        () {
+          fakeAsync((async) {
+            final solo = _Solo();
+            final starts = <String>[];
+            final accumulator = solo.collect<int, int, void>(
+              (ctx, events) async {
+                starts.add('$events@${async.elapsed.inMilliseconds}');
+              },
+              key: 'acc',
+              policy: AccumulationPolicy.adjacent,
+              timing: AccumulationTiming.throttle(
+                const Duration(milliseconds: 100),
+                startAtOnce: false,
+              ),
+            );
+            var nested = false;
+            Solo.debug = (line) {
+              if (nested || !line.startsWith('enqueue')) return;
+              nested = true;
+              solo.queue.jobs.last.cancel().ignore();
+            };
+            if (where == 'after the add') Solo.debug = null;
+            final first = accumulator.add(1);
+            Solo.debug = null;
+            if (where == 'after the add') first.cancel().ignore();
+            expect(first.outcome, isA<Cancelled>());
+            async.elapse(const Duration(milliseconds: 60));
+            accumulator.add(2);
+            async.elapse(const Duration(seconds: 1));
+            expect(starts, ['[2]@100']);
+          });
+        },
+      );
+    }
+
+    for (final timing in ['throttle', 'debounce']) {
+      test('a group of a $timing waits out its window when its enqueue line '
+          'runs the pump', () {
+        fakeAsync((async) {
+          final solo = _Solo();
+          final starts = <String>[];
+          final accumulator = solo.collect<int, int, void>(
+            (ctx, events) async {
+              starts.add('$events@${async.elapsed.inMilliseconds}');
+            },
+            key: 'acc',
+            policy: AccumulationPolicy.adjacent,
+            timing: timing == 'throttle'
+                ? AccumulationTiming.throttle(
+                    const Duration(milliseconds: 100),
+                    startAtOnce: false,
+                  )
+                : AccumulationTiming.debounce(
+                    const Duration(milliseconds: 100),
+                  ),
+          );
+          var nested = false;
+          Solo.debug = (line) {
+            if (nested || !line.startsWith('enqueue')) return;
+            nested = true;
+            solo.enqueue<int, void>((ctx) async {}, key: 'other');
+            async.flushMicrotasks();
+          };
+          accumulator.add(1);
+          Solo.debug = null;
+          expect(nested, isTrue);
+          async.elapse(const Duration(seconds: 1));
+          expect(starts, ['[1]@100']);
+        });
+      });
+    }
+
+    test('a group of a throttle waits out its interval when enqueueJob lets '
+        'time pass before it returns', () {
+      fakeAsync((async) {
+        final solo = _SlowSolo(async, const Duration(milliseconds: 150));
+        final starts = <String>[];
+        solo
+            .collect<int, int, void>(
+              (ctx, events) async {
+                starts.add('$events@${async.elapsed.inMilliseconds}');
+              },
+              key: 'acc',
+              policy: AccumulationPolicy.adjacent,
+              timing: AccumulationTiming.throttle(
+                const Duration(milliseconds: 100),
+                startAtOnce: false,
+              ),
+            )
+            .add(1);
+        async.elapse(const Duration(seconds: 1));
+        expect(starts, ['[1]@100']);
+      });
+    });
+
+    test('a replaced group keeps its new debounce window when the move line '
+        'lets time pass', () {
+      fakeAsync((async) {
+        final solo = _Solo();
+        final starts = <String>[];
+        final accumulator = solo.collect<int, int, void>(
+          (ctx, events) async {
+            starts.add('$events@${async.elapsed.inMilliseconds}');
+          },
+          key: 'acc',
+          policy: AccumulationPolicy.replace,
+          timing: AccumulationTiming.debounce(
+            const Duration(milliseconds: 100),
+          ),
+        )..add(1);
+        async.elapse(const Duration(milliseconds: 90));
+        var nested = false;
+        Solo.debug = (line) {
+          if (nested || !line.startsWith('move')) return;
+          nested = true;
+          async.elapse(const Duration(milliseconds: 20));
+        };
+        accumulator.add(2);
+        Solo.debug = null;
+        expect(nested, isTrue);
+        async.elapse(const Duration(seconds: 1));
+        expect(starts, ['[1, 2]@190']);
+      });
+    });
+  });
+
+  group('a job taken while its enqueue looks up the key', () {
+    test('a job its parent starts while a droppable enqueue hashes its key '
+        'is refused and stays cancellable', () {
+      fakeAsync((async) {
+        final solo = _Solo();
+        late SoloContext<int, int> parent;
+        final parentGate = Completer<void>();
+        solo.enqueue<int, void>((ctx) {
+          parent = ctx;
+          return parentGate.future;
+        }, key: 'parent');
+        async.flushMicrotasks();
+        final key = _HookKey('mine');
+        final gate = Completer<void>();
+        final mine = solo.job<int, void>((ctx) => gate.future, key: key);
+        key.hooks.add(() => parent.start(mine));
+        expect(
+          () => solo.enqueueJob(mine, policy: Policy.droppable),
+          throwsStateError,
+        );
+        expect(key.hooks, isEmpty);
+        expect(solo.queue.jobs, isEmpty);
+        mine.cancel().ignore();
+        gate.complete();
+        async.flushMicrotasks();
+        expect(mine.outcome, isA<Cancelled>());
+        parentGate.complete();
+        async.flushMicrotasks();
       });
     });
   });

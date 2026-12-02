@@ -368,9 +368,13 @@ abstract class SoloController<S extends Object> {
       // A copy, not a view: the snapshot says what held the close when it
       // was taken. The job whose rules are being asked is queued work
       // until it is launched, and it goes first — unless a rule has
-      // already ended it, which leaves it here until the pump lets go.
+      // already ended it, which leaves it here until the pump lets go, or
+      // the pump has decided its end and is saying so (see
+      // [_SoloJob._ending]).
       final jobs = List<Job<Object?>>.unmodifiable([
-        if (core.inTransition case final job? when !job.isFinished) job,
+        if (core.inTransition case final job?
+            when !job.isFinished && !job._ending)
+          job,
         ...core.queue._jobs,
       ]);
       if (jobs.isNotEmpty) {
@@ -413,7 +417,9 @@ abstract class SoloController<S extends Object> {
     if (_draining || core.isFull) {
       // The job whose rules are being asked goes first, as in a lane.
       final jobs = List<Job<Object?>>.unmodifiable([
-        if (core.inTransition case final job? when !job.isFinished) job,
+        if (core.inTransition case final job?
+            when !job.isFinished && !job._ending)
+          job,
         for (final job in queue._jobs)
           if (!behind.contains(job)) job,
       ]);
@@ -518,14 +524,19 @@ abstract class SoloController<S extends Object> {
   /// once they are over: what [SoloCloseMode.cancel] means.
   void _stopWork(Completer<void> completer, StackTrace stackTrace) {
     _cancelTimers();
+    // Jobs the pump has decided the end of and is saying so: closing leaves
+    // the end to the pump, but it waits for it like for a running job. See
+    // [_SoloJob._ending].
+    final ending = <_SoloJob<S, S, Object?>>[];
     // Every core lets go of its queued work before any running job hears of
     // the close: a job cancelled first could write while the queue of
     // another core still waits.
     for (final core in _cores) {
       final transition = core.inTransition;
-      // Unless the pump has decided its end already and is saying so: see
-      // [_SoloJob._ending].
-      if (transition != null && !transition.isFinished && !transition._ending) {
+      if (transition == null || transition.isFinished) continue;
+      if (transition._ending) {
+        ending.add(transition);
+      } else {
         // Held by the pump, which is about to launch it: closing takes this
         // one the way it takes the queue, without asking, and ahead of it,
         // as the queue's own removals do.
@@ -552,7 +563,7 @@ abstract class SoloController<S extends Object> {
       );
     }
     final running = [for (final core in _cores) ...core.runningJobs];
-    if (running.isEmpty) {
+    if (running.isEmpty && ending.isEmpty) {
       // Nothing to wait for, but still finish on a microtask: `onClose`
       // never arrives from inside `close`, whether the engine was busy or
       // idle.
@@ -573,8 +584,9 @@ abstract class SoloController<S extends Object> {
     // The last of them to finish finishes the close, straight from its own
     // end and with no microtask of its own; `_finishClose` guards only its
     // completer, and the first to end would close under the others.
-    var unfinished = running.length;
-    for (final current in running) {
+    final waited = [...running, ...ending];
+    var unfinished = waited.length;
+    for (final current in waited) {
       // `untilFinished`, not `done`: closing waits for the job, it does not
       // observe its outcome, so a failure here is still answered for.
       current._untilFinished.then((_) {
@@ -1112,6 +1124,14 @@ abstract class SoloController<S extends Object> {
             '${duplicate._resultType}, not ${impl._resultType}',
       );
     }
+    // Asked again: the search above runs the key's `==` and `hashCode`,
+    // the caller's code, and that code may have taken the job meanwhile —
+    // started it as a child, or queued it.
+    if (impl._taken ||
+        impl._jobStatus != JobStatus.created ||
+        queue._has(impl)) {
+      throw StateError('$impl has already been enqueued or run');
+    }
     // Set before anything can go wrong below: a job dropped by a closed
     // controller has been enqueued too, and one handle is one enqueue.
     impl._taken = true;
@@ -1193,6 +1213,10 @@ abstract class SoloController<S extends Object> {
     // afterwards, it would land behind that call and replace it instead,
     // and the job queued last would not be the one to run last.
     queue._insert(impl, first: first);
+    // The window of an accumulation group runs from here, ahead of the line
+    // below: the line is foreign code, and it may run the pump or let time
+    // pass.
+    impl._accumulation?._queued();
     // Only the jobs of the key are asked, not the whole queue: a queue walk
     // per call made a long queue of keys pay for its length on every call.
     // The held job first, as `removeWhere` takes it. Collected before the

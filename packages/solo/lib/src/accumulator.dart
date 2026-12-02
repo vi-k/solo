@@ -187,16 +187,13 @@ final class _SoloAccumulator<S extends Object, W extends S, E, V, T>
       // joins the queue. The interval belongs to the accumulator, not to a
       // group, so a group appearing next to one that is already queued or
       // running must not start a second interval under it.
-      final idle = _isIdle;
-      final group = _AccumulationGroup(this, _seed(event), _snapshot);
-      final job = _enqueue(_job(group));
-      if (job.isQueued && group._open) group._accepted();
-      // Asked of the accumulator, not of this group: the line its enqueue
-      // says is foreign code, and it may cancel the group and add an event
-      // that opens another one, which waits for the interval as this one
-      // would have.
-      if (idle && !_isIdle) _armCooldown();
-      return job;
+      // The group's window starts when the controller queues its job,
+      // before the line that says so: see [_AccumulationGroup._queued].
+      // A job the controller drops, or an `enqueueJob` of a subclass does
+      // not queue, has no window.
+      final group = _AccumulationGroup(this, _seed(event), _snapshot)
+        .._first = _isIdle;
+      return _enqueue(_job(group));
     }
     final group = previous._accumulation! as _AccumulationGroup<V>;
     final V next;
@@ -209,7 +206,12 @@ final class _SoloAccumulator<S extends Object, W extends S, E, V, T>
     if (_solo.isClosed || !identical(_candidate(), previous)) {
       throw StateError('The accumulation group changed during merge');
     }
-    group._value = next;
+    // The window starts over before the line below, which is foreign code:
+    // it may let time pass, and the old window must not end under it. A
+    // cancel it makes releases the group and takes this window down with it.
+    group
+      .._value = next
+      .._accepted();
     if (_policy == AccumulationPolicy.replace) {
       // The rule is about position and nothing else: the group keeps its
       // job, its handle and its buffer, and the job moves behind whatever
@@ -218,9 +220,6 @@ final class _SoloAccumulator<S extends Object, W extends S, E, V, T>
       _core.queue._moveToTail(previous);
       SoloController._debug(() => _core.said('move $previous to the tail'));
     }
-    // The debug line is foreign code, and it may cancel the group's job: a
-    // group released that way is not armed again, as for a new one above.
-    if (previous.isQueued && group._open) group._accepted();
     return previous;
   }
 
@@ -251,6 +250,7 @@ final class _SoloAccumulator<S extends Object, W extends S, E, V, T>
   /// same holds for a group appearing beside one that is queued or running:
   /// the caller is told the interval is counted once, and a running one is
   /// never restarted from under a group that is already waiting on it.
+  @override
   void _armCooldown() {
     final timing = _timing;
     if (timing == null ||
@@ -301,6 +301,8 @@ final class _SoloAccumulator<S extends Object, W extends S, E, V, T>
 abstract interface class _AccumulationOwner {
   AccumulationTiming? get _timing;
 
+  void _armCooldown();
+
   bool get _throttleReady;
 
   Timer _startTimer(Duration duration, void Function(Timer) callback);
@@ -319,7 +321,19 @@ final class _AccumulationGroup<V> {
   var _open = true;
   Timer? _debounceTimer;
 
+  /// Whether the group appeared on an idle accumulator: such a group
+  /// starts the interval of a throttle that does not start at once.
+  var _first = false;
+
   _AccumulationGroup(this._owner, this._value, this._snapshot);
+
+  /// Called by the controller once the job of this group is in the queue,
+  /// before the line that says so: the line is foreign code, and it may run
+  /// the pump or let time pass, which must find the window running.
+  void _queued() {
+    _accepted();
+    if (_first) _owner._armCooldown();
+  }
 
   bool get _ready {
     final timing = _owner._timing;

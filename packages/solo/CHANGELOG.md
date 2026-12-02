@@ -18,16 +18,24 @@
   closed controller, as a duplicate of `Policy.droppable`, replaced by
   `Policy.keepLatest` or `Policy.restart`, turned down by its start rules, or
   failed by a rule that threw. A `cancel()` or a cancelling `close()` the
-  callback makes on that line no longer replaces that end, and a
-  `Policy.droppable` call of its key made there no longer gets that job back
-  but queues its own.
+  callback makes on that line no longer replaces that end, and such a `close()`
+  completes only once the job has ended. A `Policy.droppable` call of its key
+  made there no longer gets that job back: it is answered as if the job had
+  ended already. The `pending` of a drain read there no longer lists it.
 - `SoloQueue.remove` and `SoloQueue.clear` count only the jobs that call took
   out: a not cancellable job that refused them and that a `Solo.debug` callback
   then removed with `force: true` on the line of the refusal is counted by the
   forced call alone.
-- A `throttle(startAtOnce: false)` accumulator whose group a `Solo.debug`
-  callback cancels on its `enqueue` line, and adds the next event to a new
-  group there, counts the interval before that group as before the first one.
+- The `debounce` window of an accumulation group and the first interval of a
+  `throttle(startAtOnce: false)` start when the controller queues the group's
+  job, before its `enqueue` line, and a new `debounce` window of an
+  `AccumulationPolicy.replace` group before its `move` line. Code that runs
+  there — a `Solo.debug` callback, an overriding `enqueueJob` — and cancels the
+  group, runs the pump or lets time pass finds the window running, as code
+  after `add` does.
+- `enqueueJob` with `Policy.droppable` throws `StateError` for a job that the
+  `==` or `hashCode` of its key took while the call looked the key up — started
+  as a child or queued — instead of queueing a job already running or queued.
 
 ## 2.1.1
 
