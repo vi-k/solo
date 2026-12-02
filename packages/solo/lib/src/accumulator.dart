@@ -145,6 +145,9 @@ final class _SoloAccumulator<S extends Object, W extends S, E, V, T>
         ? <_SoloJob<S, S, Object?>>[if (queue.isNotEmpty) queue._jobs.last]
         : queue._ownedReversed(this);
     for (final job in candidates) {
+      // A group a call claimed is that call's to end: an event goes to a
+      // new one, as it does after that call. See [_SoloJob._claimed].
+      if (job._claimed) continue;
       final group = job._accumulation;
       if (group != null && group._open && identical(group._owner, this)) {
         return job as _SoloJob<S, W, T>;

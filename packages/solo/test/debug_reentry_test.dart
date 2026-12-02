@@ -182,6 +182,20 @@ final _rejected = isA<Cancelled>().having(
   isA<RulesCancelReason>(),
 );
 
+/// The outcome of a job a plain `cancel()` or a removal ended.
+final _manual = isA<Cancelled>().having(
+  (c) => c.reason,
+  'reason',
+  isA<ManualCancelReason>(),
+);
+
+/// The outcome of a child its parent's cancellation took down.
+final _parent = isA<Cancelled>().having(
+  (c) => c.reason,
+  'reason',
+  isA<ParentCancelReason>(),
+);
+
 /// The kinds [_target] makes.
 const _kinds = ['Solo', 'lane', 'pool'];
 
@@ -1636,6 +1650,360 @@ void main() {
           expect(asked, isNot(contains(b)));
           gate.complete();
           async.flushMicrotasks();
+        });
+      });
+    }
+  });
+
+  group('the claims a nested call leaves alone', () {
+    for (final kind in _kinds) {
+      for (final where in ['line', 'handler']) {
+        test('a close from the $where of the removal of a job a replacement '
+            'removes leaves the rest to the replacement in a $kind', () {
+          fakeAsync((async) {
+            final owner = _owner(kind);
+            final gate = Completer<void>();
+            owner.enqueueJob(owner.make('running', body: () => gate.future));
+            async.flushMicrotasks();
+            final a = owner.enqueueJob(owner.make('a'));
+            final b = owner.enqueueJob(owner.make('b'));
+            var closed = false;
+            var asked = false;
+            void closeNow() {
+              if (asked) return;
+              asked = true;
+              owner.controller.close().then((_) => closed = true).ignore();
+            }
+
+            if (where == 'line') {
+              Solo.debug = (said) {
+                if (said.contains('remove Job(k: a)')) closeNow();
+              };
+            } else {
+              a.whenFinished((_) => closeNow());
+            }
+            final fresh = owner.enqueueJob(
+              owner.make('fresh'),
+              policy: Policy.keepLatest,
+            );
+            Solo.debug = null;
+            expect(asked, isTrue);
+            expect(a.outcome, _replaced);
+            expect(b.outcome, _replaced);
+            expect(fresh.outcome, _closed);
+            gate.complete();
+            async.flushMicrotasks();
+            expect(closed, isTrue);
+          });
+        });
+
+        test('a cancel from the $where of the removal of the first job a '
+            'clear removes leaves the next to the clear in a $kind', () {
+          fakeAsync((async) {
+            final owner = _owner(kind);
+            final gate = Completer<void>();
+            owner.enqueueJob(owner.make('running', body: () => gate.future));
+            async.flushMicrotasks();
+            final a = owner.enqueueJob(owner.make('a'));
+            final b = owner.enqueueJob(owner.make('b'));
+            var asked = false;
+            void cancelNext() {
+              if (asked) return;
+              asked = true;
+              b.cancel().ignore();
+            }
+
+            if (where == 'line') {
+              Solo.debug = (said) {
+                if (said.contains('remove Job(k: a)')) cancelNext();
+              };
+            } else {
+              a.whenFinished((_) => cancelNext());
+            }
+            final cleared = owner.queue.clear(
+              reason: const ReplacedCancelReason(),
+            );
+            Solo.debug = null;
+            expect(asked, isTrue);
+            expect(cleared, 2);
+            expect(b.outcome, _replaced);
+            gate.complete();
+            async.flushMicrotasks();
+          });
+        });
+
+        test('a close from the $where of the removal of the first job a '
+            'cancelAll removes leaves the next to it in a $kind', () {
+          fakeAsync((async) {
+            final owner = _owner(kind);
+            final gate = Completer<void>();
+            owner.enqueueJob(owner.make('running', body: () => gate.future));
+            async.flushMicrotasks();
+            final a = owner.enqueueJob(owner.make('a'));
+            final b = owner.enqueueJob(owner.make('b'));
+            var asked = false;
+            void closeNow() {
+              if (asked) return;
+              asked = true;
+              owner.controller.close().ignore();
+            }
+
+            if (where == 'line') {
+              Solo.debug = (said) {
+                if (said.contains('remove Job(k: a)')) closeNow();
+              };
+            } else {
+              a.whenFinished((_) => closeNow());
+            }
+            owner.controller
+                .cancelAll(reason: const ReplacedCancelReason())
+                .ignore();
+            Solo.debug = null;
+            expect(asked, isTrue);
+            expect(b.outcome, _replaced);
+            gate.complete();
+            async.flushMicrotasks();
+          });
+        });
+      }
+
+      test('a restart lets a cancel from the finish handler of a job it '
+          'removes leave the running job to it in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final root = raw.enqueue((ctx) => gate.future, key: 'k');
+          async.flushMicrotasks();
+          final a = raw.enqueue((ctx) async {}, key: 'k')
+            ..whenFinished((_) => root.cancel().ignore());
+          raw.enqueue((ctx) async {}, key: 'k', policy: Policy.restart);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(a.outcome, _replaced);
+          expect(root.outcome, _replaced);
+        });
+      });
+
+      test('lastJobWhere from the enqueue line of a restart passes the '
+          'running job it cancels in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final root = raw.enqueue((ctx) => gate.future, key: 'k');
+          async.flushMicrotasks();
+          var asked = false;
+          SoloJob<Object?>? found;
+          Solo.debug = (said) {
+            if (asked || !said.contains('enqueue')) return;
+            asked = true;
+            found = raw.lastJobWhere((job) => identical(job, root));
+          };
+          raw.enqueue((ctx) async {}, key: 'k', policy: Policy.restart);
+          Solo.debug = null;
+          expect(asked, isTrue);
+          expect(found, isNull);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(root.outcome, _replaced);
+        });
+      });
+
+      test('a cancel the enqueue line of a restart makes of the running job, '
+          'with the new job taken out there too, ends it in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final root = raw.enqueue((ctx) => gate.future, key: 'k');
+          async.flushMicrotasks();
+          var asked = false;
+          Solo.debug = (said) {
+            if (asked || !said.contains('enqueue')) return;
+            asked = true;
+            // The new job is the one job queued.
+            raw.queue.clear();
+            root.cancel().ignore();
+          };
+          final fresh = raw.enqueue(
+            (ctx) async {},
+            key: 'k',
+            policy: Policy.restart,
+          );
+          Solo.debug = null;
+          expect(asked, isTrue);
+          expect(fresh.outcome, _manual);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(root.outcome, _manual);
+        });
+      });
+
+      test('a cancel from the close line of a child of a running job leaves '
+          'the child to the cascade in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloJob<void> child;
+          final root = raw.enqueue((ctx) async {
+            child = ctx.child((ctx) => gate.future);
+            await ctx.run(child);
+          }, key: 'k');
+          async.flushMicrotasks();
+          var asked = false;
+          Solo.debug = (said) {
+            if (asked || said != 'close') return;
+            asked = true;
+            child.cancel().ignore();
+          };
+          raw.controller.close().ignore();
+          Solo.debug = null;
+          expect(asked, isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(child.outcome, _parent);
+          expect(root.outcome, _closed);
+        });
+      });
+      test('a close from the line of the removal of a job a replacement '
+          'removes, with nothing running, waits for the rest in a $kind', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          final a = owner.enqueueJob(owner.make('a'));
+          final b = owner.enqueueJob(owner.make('b'));
+          var closed = false;
+          bool? closedOnTheLine;
+          Solo.debug = (said) {
+            if (closedOnTheLine != null || !said.contains('remove Job(k: a)')) {
+              return;
+            }
+            owner.controller.close().then((_) => closed = true).ignore();
+            // Whatever the microtasks bring, the close is not over while
+            // the replacement still holds a job.
+            async.flushMicrotasks();
+            closedOnTheLine = closed;
+          };
+          final fresh = owner.enqueueJob(
+            owner.make('fresh'),
+            policy: Policy.keepLatest,
+          );
+          Solo.debug = null;
+          expect(closedOnTheLine, isFalse);
+          expect(a.outcome, _replaced);
+          expect(b.outcome, _replaced);
+          expect(fresh.outcome, _closed);
+          async.flushMicrotasks();
+          expect(closed, isTrue);
+        });
+      });
+
+      test('a close from the enqueue line of a restart, which takes the new '
+          'job out too, ends the running job it claimed in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final root = raw.enqueue((ctx) => gate.future, key: 'k');
+          async.flushMicrotasks();
+          var closed = false;
+          var asked = false;
+          Solo.debug = (said) {
+            if (asked || !said.contains('enqueue')) return;
+            asked = true;
+            raw.controller.close().then((_) => closed = true).ignore();
+          };
+          final fresh = raw.enqueue(
+            (ctx) async {},
+            key: 'k',
+            policy: Policy.restart,
+          );
+          Solo.debug = null;
+          expect(asked, isTrue);
+          expect(fresh.outcome, _closed);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(root.outcome, _closed);
+          expect(closed, isTrue);
+        });
+      });
+    }
+
+    for (final call in ['keepLatest', 'clear', 'cancelAll']) {
+      test('a cancel from the finish handler of the first job a $call '
+          'removes is made when the removal of the next throws in a pool', () {
+        fakeAsync((async) {
+          final raw = _raw('pool');
+          final key = _HookKey('k');
+          final gate = Completer<void>();
+          // Both places taken by other keys: the jobs of the key wait for a
+          // place, and the queue asks the key as it takes one of them out.
+          raw
+            ..enqueue((ctx) => gate.future, key: 'x')
+            ..enqueue((ctx) => gate.future, key: 'y');
+          async.flushMicrotasks();
+          final c = raw.enqueue((ctx) async {}, key: key);
+          raw.enqueue((ctx) async {}, key: key);
+          final d = raw.enqueue((ctx) async {}, key: key);
+          c.whenFinished((_) {
+            d.cancel().ignore();
+            key.hooks.add(() => throw StateError('key'));
+          });
+          Object? thrown;
+          try {
+            switch (call) {
+              case 'keepLatest':
+                raw.enqueue(
+                  (ctx) async {},
+                  key: key,
+                  policy: Policy.keepLatest,
+                );
+              case 'clear':
+                raw.queue.clear(reason: const ReplacedCancelReason());
+              case _:
+                raw.controller
+                    .cancelAll(reason: const ReplacedCancelReason())
+                    .ignore();
+            }
+          } on Object catch (error) {
+            thrown = error;
+          }
+          expect(thrown, isStateError);
+          expect(d.outcome, _manual);
+          gate.complete();
+          async.flushMicrotasks();
+        });
+      });
+    }
+
+    for (final policy in AccumulationPolicy.values) {
+      test('an event added from the finish handler of a job a replacement '
+          'removes does not join a group it replaces, ${policy.name}', () {
+        fakeAsync((async) {
+          final solo = _Solo();
+          final handled = <List<int>>[];
+          final accumulator = solo.collect<int, int, void>(
+            (ctx, events) async => handled.add(events),
+            key: 'k',
+            policy: policy,
+            timing: AccumulationTiming.debounce(
+              const Duration(milliseconds: 10),
+            ),
+          );
+          final gate = Completer<void>();
+          solo.enqueue<int, void>((ctx) => gate.future, key: 'running');
+          async.flushMicrotasks();
+          final x = solo.enqueue<int, void>((ctx) async {}, key: 'k');
+          accumulator.add(1);
+          SoloJob<void>? second;
+          x.whenFinished((_) => second = accumulator.add(2));
+          solo.enqueueJob(
+            solo.job<int, void>((ctx) async {}, key: 'k'),
+            policy: Policy.keepLatest,
+            first: true,
+          );
+          gate.complete();
+          async.elapse(const Duration(seconds: 1));
+          expect(second!.outcome, isA<Done<void>>());
+          expect(handled, [
+            [2],
+          ]);
         });
       });
     }

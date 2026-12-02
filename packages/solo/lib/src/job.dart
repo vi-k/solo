@@ -124,24 +124,80 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   /// cancels.
   ///
   /// Set before the line. From then on the job is that call's: a
-  /// cancellation made of it does nothing, and a [Policy.droppable] call
-  /// that would take it for its key looks past it — what a call made right
-  /// after the outer one would find. The call lets go of it only just before
-  /// asking it to cancel, so that its own cancellation is heard; a job it
-  /// drops without asking keeps the claim to its end. A job that would turn
-  /// that cancellation down or hold it back is not claimed: it stays, and
-  /// goes on, as it does after that call.
+  /// cancellation made of it waits in [_deferred], and a [Policy.droppable]
+  /// call or a lookup of the controller looks past it — what a call made
+  /// right after the outer one would find. The call lets go of it only just
+  /// before asking it to cancel, so that its own cancellation is heard; a
+  /// job it drops without asking keeps the claim to its end. A job that
+  /// would turn that cancellation down or hold it back is not claimed: it
+  /// stays, and goes on, as it does after that call.
   ///
   /// A call that claims a job leaves alone one another call claimed: that
-  /// one is not its to end.
+  /// one is not its to end. A cancelling close made meanwhile leaves it to
+  /// that call too, and waits for its end: see [_closedUnderClaim].
   var _claimed = false;
 
-  /// Claims this job unless the cancellation the claiming call is going to
-  /// ask of it does not end it at once: one that is not cancellable turns
-  /// it down, one in an uncancellable section holds it back. See
-  /// [_claimed].
-  void _claimIfCancelledAtOnce() {
-    if (cancellable && !inUncancellableSection) _claimed = true;
+  /// The cancellations asked of this job while a call claimed it, in the
+  /// order they were asked: made when the call lets go of it without
+  /// ending it, as if asked right after that call. See [_release].
+  List<(Cancelled, bool)>? _deferred;
+
+  /// Whether a cancelling close took this job out of its queue while
+  /// another call claimed it: the job is that call's to remove still, and
+  /// [SoloQueue.remove] takes it as if it were queued. The close asked it
+  /// to cancel too, and that waits in [_deferred] for the call to let go.
+  var _closedUnderClaim = false;
+
+  /// Claims this job for a call that is going to end it, before the line
+  /// of [Solo.debug] that says so; whether it did. See [_claimed].
+  ///
+  /// Not a job another call claimed, nor one whose end is decided already.
+  /// Unless [force]d, not one that the cancellation the call is going to
+  /// ask of it does not end at once: one that is not cancellable turns it
+  /// down, one in an uncancellable section holds it back.
+  bool _claim({bool force = false}) {
+    if (_claimed || _ending || isFinished) return false;
+    if (!force && (!cancellable || inUncancellableSection)) return false;
+    return _claimed = true;
+  }
+
+  /// The children of this job a cancelling close claimed with it, and
+  /// theirs, taken now: see [SoloController._claimForClose].
+  List<_SoloJob<S, S, Object?>> get _claimedDescendants => [
+    for (final child in children)
+      if (child case final _SoloJob<S, S, Object?> job when job._claimed) ...[
+        job,
+        ...job._claimedDescendants,
+      ],
+  ];
+
+  /// Claims the children of this job, and theirs, that its cancellation
+  /// ends at once, for the close that claimed this job.
+  void _claimChildren() {
+    for (final child in children) {
+      if (child case final _SoloJob<S, S, Object?> job when job._claim()) {
+        job._claimChildren();
+      }
+    }
+  }
+
+  /// Lets go of the claim of this job and makes the cancellations asked of
+  /// it meanwhile, unless it has ended or been cancelled since.
+  void _release() {
+    _claimed = false;
+    _cancelDeferred();
+  }
+
+  /// Makes the cancellations [_deferred] holds, in order, until one ends or
+  /// cancels this job.
+  void _cancelDeferred() {
+    final deferred = _deferred;
+    if (deferred == null) return;
+    _deferred = null;
+    for (final (cancelled, rejectable) in deferred) {
+      if (isFinished || isCancelled) return;
+      cancelWith(cancelled, rejectable: rejectable);
+    }
   }
 
   _SoloJob(
@@ -222,9 +278,14 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
 
   @override
   void cancelWith(Cancelled cancelled, {bool rejectable = true}) {
-    // Its end is decided and about to be made: see [_ending] and
-    // [_claimed].
-    if (_ending || _claimed) return;
+    // Its end is decided and about to be made: see [_ending].
+    if (_ending) return;
+    // A call is about to end it: the cancellation waits for that call to
+    // let go of it. See [_claimed].
+    if (_claimed) {
+      (_deferred ??= []).add((cancelled, rejectable));
+      return;
+    }
     final queue = _destination.queue;
     final queued = queue._has(this);
     // A job the pump holds between the queue and the start is queued work
@@ -599,4 +660,16 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   bool get _bodyEnded => bodyEnded;
 
   Future<void> get _untilFinished => untilFinished;
+}
+
+/// Lets go of the claims of [jobs]: every claim first, then the
+/// cancellations asked meanwhile, so that one of them that throws leaves no
+/// job claimed for good.
+void _releaseClaims<S extends Object>(Iterable<_SoloJob<S, S, Object?>> jobs) {
+  for (final job in jobs) {
+    job._claimed = false;
+  }
+  for (final job in jobs) {
+    job._cancelDeferred();
+  }
 }

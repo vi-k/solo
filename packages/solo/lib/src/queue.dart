@@ -236,7 +236,11 @@ final class _SoloQueue<S extends Object> implements SoloQueue {
     CancelReason reason = const ManualCancelReason(),
   }) {
     if (job is! _SoloJob<S, S, Object?> ||
-        !(_has(job) || identical(job, _held))) {
+        !(_has(job) ||
+            identical(job, _held) ||
+            // See [_SoloJob._closedUnderClaim].
+            (job._closedUnderClaim &&
+                identical(job._destination.queue, this)))) {
       return false;
     }
     final cancelled = Cancelled.by(
@@ -278,10 +282,29 @@ final class _SoloQueue<S extends Object> implements SoloQueue {
   int clear({
     bool force = false,
     CancelReason reason = const ManualCancelReason(),
-  }) => _clear(_snapshot, force: force, reason: reason);
+  }) {
+    final snapshot = _snapshot;
+    // Claimed before the first removal, whose line and finish handlers are
+    // the caller's code: see [_SoloJob._claimed].
+    final claimed = _claimAll(snapshot, force: force);
+    try {
+      return _clear(snapshot, force: force, reason: reason, claimed: claimed);
+    } finally {
+      _releaseClaims(claimed);
+    }
+  }
+
+  /// Claims the jobs of [snapshot] a removal with [force] ends at once;
+  /// returns the ones claimed.
+  Set<_SoloJob<S, S, Object?>> _claimAll(
+    List<_SoloJob<S, S, Object?>> snapshot, {
+    required bool force,
+  }) =>
+      Set.identity()..addAll(snapshot.where((job) => job._claim(force: force)));
 
   /// Removes every job of [snapshot] that is still here; returns the number
-  /// removed.
+  /// removed. The jobs of [claimed] are the caller's, let go of just before
+  /// their removal.
   ///
   /// The snapshot may be older than this call: `cancelAll` takes one of
   /// every core before it clears the first, and a job a finish handler puts
@@ -290,9 +313,11 @@ final class _SoloQueue<S extends Object> implements SoloQueue {
     List<_SoloJob<S, S, Object?>> snapshot, {
     required bool force,
     required CancelReason reason,
+    required Set<_SoloJob<S, S, Object?>> claimed,
   }) {
     var count = 0;
     for (final job in snapshot) {
+      if (claimed.contains(job)) job._claimed = false;
       if (remove(job, force: force, reason: reason)) {
         count++;
       }
