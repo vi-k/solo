@@ -581,11 +581,48 @@ abstract class JobContextBase implements JobContext {
   /// `ParentCancelReason(cause: refusal)`; `run` and `start` throw the
   /// refusal itself. An override answers `super.childRefusal` or a
   /// cancellation of its own. While the answer stays the same it is the same
-  /// instance: a group tells a refusal by identity. An answer of its own
-  /// means the job is about to accept that very instance, or one this one is
-  /// the cause of the cascade of.
+  /// instance. An answer of its own means the job is about to accept that
+  /// very instance, or to be cancelled by a cascade that starts above it;
+  /// for the second, the answer is not the cancellation the job ends with,
+  /// nor the cause of it: the core makes that one when the cascade comes.
+  /// A body that throws the answer out ends the job with it.
+  ///
+  /// The core asks it once a child is adopted and again once the rule of
+  /// the domain has let it in, and a group asks it once for all its
+  /// branches. An override that throws ends the child it was asked for:
+  /// the error comes out of the call.
+  ///
+  /// The default is the cancellation the job has accepted, read off the job
+  /// and not off [pendingCancel]: a domain written before this member that
+  /// overrides [pendingCancel] starts its children as it did.
   @visibleForOverriding
-  Cancelled? get childRefusal => pendingCancel;
+  Cancelled? get childRefusal => _owner.pendingCancel;
+
+  /// The child a group is turning away, and the refusal the group decided
+  /// on: [startChild] turns that child away with it, and does not ask
+  /// [childRefusal] again. The code a child turned away runs may change the
+  /// answer, and a group that said its branches are refused must not start
+  /// one of them.
+  Job<Object?>? _turningAway;
+  Cancelled? _turningAwayWith;
+
+  /// The refusal [startChild] threw last: a group tells by it that the error
+  /// out of a start is a refusal, the answer having changed since.
+  Cancelled? _lastRefusal;
+
+  /// Starts [child] as [startChild] does, and turns it away with [refusal]
+  /// in place of asking [childRefusal].
+  void _turnAway(Job<Object?> child, Cancelled refusal) {
+    final (turning, turningWith) = (_turningAway, _turningAwayWith);
+    _turningAway = child;
+    _turningAwayWith = refusal;
+    try {
+      startChild(child);
+    } finally {
+      _turningAway = turning;
+      _turningAwayWith = turningWith;
+    }
+  }
 
   /// Throws the cancellation the job has accepted, or the one it ended with: a
   /// job an engine finished by hand has no [pendingCancel], and its
@@ -1246,7 +1283,7 @@ abstract class JobContextBase implements JobContext {
       (Object, StackTrace)? refusal;
       for (final child in branches) {
         try {
-          startChild(child);
+          _turnAway(child, pending);
         } on Object catch (error, stackTrace) {
           if (!identical(error, pending)) {
             refusal ??= (error, stackTrace);
@@ -1320,7 +1357,22 @@ abstract class JobContextBase implements JobContext {
       .._observer ??= _owner._observer
       .._parent = _owner
       .._level = _owner.level + 1;
-    if (childRefusal case final pending?) {
+    final Cancelled? pending;
+    if (identical(child, _turningAway)) {
+      pending = _turningAwayWith;
+    } else {
+      try {
+        pending = childRefusal;
+      } on Object catch (error, stackTrace) {
+        // Code of a domain, and the child is adopted already: ended, not
+        // left half-adopted, as a rule that throws ends it.
+        child
+          ..ignoreFailure()
+          ..finish(Failed(error, stackTrace));
+        rethrow;
+      }
+    }
+    if (pending != null) {
       throw _refuseChild(child, pending);
     }
     _startAdopted(child);
@@ -1329,6 +1381,7 @@ abstract class JobContextBase implements JobContext {
   /// Turns [child] away because this job is already giving up, and returns
   /// the cancellation to throw into the body.
   Cancelled _refuseChild(JobBase<Object?> child, Cancelled pending) {
+    _lastRefusal = pending;
     _owner._cancelChild(child, pending);
     return pending;
   }
@@ -1429,9 +1482,11 @@ abstract class JobContextBase implements JobContext {
       // and still say yes. A child joining the list after that would be
       // waited for by a parent whose cascade has already walked the list
       // without it, and nothing would ever reach it — a second `cancel`
-      // turns around on the mark. Read here and refused below, outside the
+      // turns around on the mark. Or the rule closed a section, and the
+      // domain now knows of a cancellation the job is about to accept: the
+      // refusal is asked again. Read here and refused below, outside the
       // `catch`: the child ends `Cancelled`, not `Failed(Cancelled)`.
-      markedWhileAsking = _owner.pendingCancel;
+      markedWhileAsking = childRefusal;
       if (markedWhileAsking == null) {
         // Up before the child joins the list and down once its start has
         // returned, by a store both times.

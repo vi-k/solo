@@ -279,11 +279,11 @@ final class HardToEndTimedJob extends JobBase<void> implements ChildJob<void> {
 /// A job whose context has no stack for the question a group asks.
 ///
 /// Stands in for the bottom of a stack under a group that is still
-/// forming: a child of the group refused to start, and the first thing the
-/// group does about it is ask the context whether the job is cancelled. The
-/// child that refused arms [NoStackForGroupContext.outOfStack] as it does,
-/// through [NoStackForContextJob.onNoStack]: the group asks the same question
-/// before every start as well.
+/// forming: a child of the group refused to start, and the group asks the
+/// context whether the error is the refusal it turns children away with.
+/// The child that refused arms [NoStackForGroupContext.outOfStack] as it
+/// does, through [NoStackForContextJob.onNoStack]: the group asks the same
+/// question before every start as well.
 final class NoStackForGroupJob<T> extends JobBase<T> implements ChildJob<T> {
   final Future<T> Function(NoStackForGroupContext ctx) _body;
 
@@ -301,18 +301,18 @@ final class NoStackForGroupJob<T> extends JobBase<T> implements ChildJob<T> {
 
 /// The context of [NoStackForGroupJob].
 final class NoStackForGroupContext extends JobContextBase {
-  /// Whether the next read of [pendingCancel] finds no stack.
+  /// Whether the next read of [childRefusal] finds no stack.
   bool outOfStack = false;
 
   NoStackForGroupContext(super.owner);
 
   @override
-  Cancelled? get pendingCancel {
+  Cancelled? get childRefusal {
     if (outOfStack) {
       outOfStack = false;
       throw const StackOverflowError();
     }
-    return super.pendingCancel;
+    return super.childRefusal;
   }
 }
 

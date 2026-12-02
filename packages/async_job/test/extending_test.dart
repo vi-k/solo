@@ -289,11 +289,54 @@ final class DoomingContext extends JobContextBase {
   /// The cancellation the job is about to accept.
   Cancelled? doom;
 
+  /// Thrown by the next read of [childRefusal], once.
+  Exception? breakNextRead;
+
+  /// Run by the rule of the domain before it lets a child in.
+  void Function()? onRule;
+
   @override
-  Cancelled? get childRefusal => super.childRefusal ?? doom;
+  Cancelled? get childRefusal {
+    if (breakNextRead case final error?) {
+      breakNextRead = null;
+      throw error;
+    }
+    return super.childRefusal ?? doom;
+  }
+
+  @override
+  Cancelled? beforeChildStart(JobBase<Object?> child) {
+    onRule?.call();
+    return super.beforeChildStart(child);
+  }
 
   /// Accepts [doom], as the domain promised.
   void fall() => cancelOwnJob(doom!);
+}
+
+/// An engine of a domain written before [JobContextBase.childRefusal]: its
+/// context answers [JobContextBase.pendingCancel] with a cancellation of its
+/// own, which the core never asked when a child started.
+final class OldDomainJob<T> extends JobBase<T> {
+  OldDomainJob(this._body);
+
+  final Future<T> Function(OldDomainContext ctx) _body;
+
+  void launch() => start();
+
+  @override
+  JobContextBase createContext() => OldDomainContext(this);
+
+  @override
+  Future<T> execute(covariant OldDomainContext ctx) => _body(ctx);
+}
+
+final class OldDomainContext extends JobContextBase {
+  OldDomainContext(super.owner);
+
+  @override
+  Cancelled? get pendingCancel =>
+      super.pendingCancel ?? const Cancelled('of the domain');
 }
 
 Cancelled freshDoom() => Cancelled.by(
@@ -1091,6 +1134,148 @@ void main() {
         async.elapse(const Duration(milliseconds: 50));
         expect(error, isA<ArgumentError>(), reason: 'the answer run gives');
         expectTurnedAway(branches[1], doom);
+      });
+    });
+
+    test('a group turned away at once starts no branch when a turned-away '
+        'branch takes the refusal back', () {
+      fakeAsync((async) {
+        final doom = freshDoom();
+        late List<ChildJob<int>> branches;
+        var lastRan = false;
+        Object? thrown;
+        DoomedJob<void>((ctx) async {
+          branches = [
+            ctx.child((_) async => 1),
+            ctx.child((_) async {
+              lastRan = true;
+              return 2;
+            }),
+          ];
+          // Foreign code run by the turning away: the domain no longer
+          // knows of the cancellation by the time the second branch comes.
+          branches[0].whenFinished((_) => ctx.doom = null);
+          ctx.doom = doom;
+          try {
+            ctx.runAll(branches).ignore();
+          } on Object catch (error) {
+            thrown = error;
+          }
+          ctx
+            ..doom = doom
+            ..fall();
+        }).launch();
+        async.flushMicrotasks();
+        expect(thrown, same(doom));
+        expect(lastRan, isFalse);
+        for (final branch in branches) {
+          expectTurnedAway(branch, doom);
+        }
+      });
+    });
+
+    test('a group refused midway turns the rest away when a refused branch '
+        'takes the refusal back', () {
+      fakeAsync((async) {
+        final doom = freshDoom();
+        late List<ChildJob<int>> branches;
+        Object? error;
+        DoomedJob<void>((ctx) async {
+          branches = [
+            ctx.child((_) async {
+              ctx.doom = doom;
+              await delay(10);
+              return 1;
+            }),
+            ctx.child((_) async => 2),
+            ctx.child((_) async => 3),
+          ];
+          branches[1].whenFinished((_) => ctx.doom = null);
+          try {
+            await ctx.runAll(branches);
+          } on Object catch (e) {
+            error = e;
+          }
+        }).launch();
+        async.elapse(const Duration(milliseconds: 50));
+        expect(error, same(doom));
+        expectTurnedAway(branches[1], doom);
+        expectTurnedAway(branches[2], doom);
+      });
+    });
+
+    test('is asked again once the rule of the domain has said yes', () {
+      fakeAsync((async) {
+        final doom = freshDoom();
+        var bodyRan = false;
+        late ChildJob<int> child;
+        Object? thrown;
+        DoomedJob<void>((ctx) async {
+          child = ctx.child((_) async {
+            bodyRan = true;
+            return 1;
+          });
+          // The rule dooms the job and still lets the child in.
+          ctx.onRule = () => ctx.doom = doom;
+          try {
+            ctx.start(child);
+          } on Object catch (error) {
+            thrown = error;
+          }
+          ctx.fall();
+        }).launch();
+        async.flushMicrotasks();
+        expect(thrown, same(doom));
+        expectTurnedAway(child, doom);
+        expect(bodyRan, isFalse);
+      });
+    });
+
+    test('a body that lets the refusal out ends with that very refusal', () {
+      fakeAsync((async) {
+        final doom = freshDoom();
+        final job = DoomedJob<void>((ctx) async {
+          ctx.doom = doom;
+          ctx.start(ctx.child((_) async => 1));
+        })..launch();
+        async.flushMicrotasks();
+        expect(job.outcome, same(doom));
+      });
+    });
+
+    test('a refusal that throws ends the child it was asked for', () {
+      fakeAsync((async) {
+        late ChildJob<int> child;
+        Object? thrown;
+        DoomedJob<void>((ctx) async {
+          child = ctx.child((_) async => 1);
+          ctx.breakNextRead = const RuleBroken();
+          try {
+            ctx.start(child);
+          } on Object catch (error) {
+            thrown = error;
+          }
+        }).launch();
+        async.flushMicrotasks();
+        expect(thrown, isA<RuleBroken>());
+        expect(child.isFinished, isTrue);
+        expect(child.outcome, isA<Failed>());
+      });
+    });
+
+    test('a domain that overrides pendingCancel and not it starts children '
+        'as before', () {
+      fakeAsync((async) {
+        var bodyRan = false;
+        var groupReturned = false;
+        OldDomainJob<void>((ctx) async {
+          ctx.start(ctx.child((_) async => bodyRan = true));
+          await ctx.runAll(<ChildJob<int>>[]);
+          groupReturned = true;
+        }).launch();
+        async.flushMicrotasks();
+        expect(bodyRan, isTrue);
+        expect(groupReturned, isTrue);
       });
     });
 

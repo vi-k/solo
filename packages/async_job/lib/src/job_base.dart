@@ -2036,6 +2036,12 @@ abstract class JobBase<T> implements Job<T> {
         if (_pendingCancel case final pending?) {
           return pending;
         }
+        // The refusal of a child, out of the body: the domain promised the
+        // job that very cancellation, and the job takes it as it is, with
+        // the stack trace of the call that asks for it.
+        if (_isRefusal(ctx, cancelled)) {
+          return selfCancelled = cancelled;
+        }
         final own = _bodyCancel(cancelled, stackTrace);
         // Read again: putting the cancellation into words runs the caller's
         // code -- the child's `toString`, with its key and `describe` or an
@@ -2588,6 +2594,18 @@ abstract class JobBase<T> implements Job<T> {
       await run();
     } on Object catch (error, stackTrace) {
       notifyError(error, stackTrace);
+    }
+  }
+
+  /// Whether [thrown] is the refusal [ctx] turns children away with. Asked
+  /// of the domain, and an answer that throws is told and taken for a no.
+  bool _isRefusal(JobContextBase? ctx, Cancelled thrown) {
+    if (ctx == null) return false;
+    try {
+      return identical(thrown, ctx.childRefusal);
+    } on Object catch (error, stackTrace) {
+      notifyError(error, stackTrace);
+      return false;
     }
   }
 

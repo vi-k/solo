@@ -153,8 +153,11 @@ final class _RunAllGroup<T> {
         // out of the group. The child does not join the branches, or the
         // group would report it a second time as a failure nobody chose.
         _refusal = (error, stackTrace);
-        if (identical(error, _ctx.childRefusal)) {
-          _turnAwayTheRest(index + 1);
+        // By the refusal thrown as well as by the answer now: the child
+        // turned away has run code, and it may have changed the answer.
+        if (identical(error, _ctx._lastRefusal) ||
+            identical(error, _ctx.childRefusal)) {
+          _turnAwayTheRest(index + 1, error as Cancelled);
         }
         break;
       }
@@ -294,11 +297,10 @@ final class _RunAllGroup<T> {
   /// be left `created` for good, the way [JobContext.runAll] would have
   /// left them under a parent cancelled before the call. An engine refusing
   /// one of them is the answer `run` would give, and it comes out instead.
-  void _turnAwayTheRest(int from) {
-    final pending = _ctx.childRefusal;
+  void _turnAwayTheRest(int from, Cancelled pending) {
     for (final child in _children.skip(from)) {
       try {
-        _ctx.startChild(child);
+        _ctx._turnAway(child, pending);
       } on Object catch (error, stackTrace) {
         if (!identical(error, pending) && identical(_refusal?.$1, pending)) {
           _refusal = (error, stackTrace);

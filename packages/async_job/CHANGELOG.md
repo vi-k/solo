@@ -12,7 +12,15 @@
   accepted, and an override may answer one its domain knows the job is about to
   accept: `run`, `start`, `runAll` and every branch of a group turn the child
   away with it at once, as they do once the job has accepted it. While the
-  answer stays the same it is the same instance.
+  answer stays the same it is the same instance. It is asked again once the
+  rule of the domain lets the child in, and a group turns all its branches away
+  with the refusal it got first, whatever the code of a branch turned away does
+  to the answer. A body that throws the refusal out ends the job with that very
+  instance. An override that answers for a cascade coming from above answers a
+  cancellation that is not the one the job ends with, nor its cause. An
+  override that throws ends the child it was asked for. A domain that overrides
+  `pendingCancel` and not this member starts its children as before: the
+  default reads the cancellation off the job.
 
 ## 1.0.6
 
