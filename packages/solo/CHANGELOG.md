@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Changed
+
+- The cancellation `cancelAll` asks of a running job carries the stack trace of
+  the `cancelAll` call, as the ones of a cancelling `close()` carry the trace
+  of `close()`; its top frame was `Job.cancel`.
+
 ### Fixed
 
 - `Solo.debug` no longer gets the line `queue has no ready jobs` from a step
@@ -58,8 +64,17 @@
   an uncancellable section holds the call back, as before, and now keeps it
   ahead of what that code asks: the job ends with the reason of the call, not
   with the one a handler asked meanwhile, and `lastJobWhere` and
-  `Policy.droppable` still find it running, as they find a running job that
-  enters such a section during the call.
+  `Policy.droppable` find it running while it is in the section, as they find a
+  running job that enters such a section during the call. Once it leaves the
+  section during the call, they no longer find it. A running job whose section
+  holds back its own `timeout` keeps the reason of the call right behind the
+  deadline, instead of the one a handler asked. A descendant of a running job
+  the call cancels ends with the cascade when a handler cancels it also if it
+  started during the call, or if the call took the running job over from
+  another call. A child that code starts under a running job a cancelling
+  `close()` or `cancelAll` is about to cancel does not start: `run`, `start`,
+  `each` and `runAll` turn it away with `Cancelled(parent)` and throw the
+  cancellation the running job is about to end with, as they do after the call.
 - When the cancellation of one running job throws — a cascade down a chain of
   children deep enough to overflow the stack — `close()` and `cancelAll` still
   cancel every other running job. The first error comes out of the call once
