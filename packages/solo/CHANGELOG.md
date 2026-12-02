@@ -22,6 +22,15 @@
   completes only once the job has ended. A `Policy.droppable` call of its key
   made there no longer gets that job back: it is answered as if the job had
   ended already. The `pending` of a drain read there no longer lists it.
+- The jobs a `Policy.keepLatest` or `Policy.restart` call replaces, and the
+  jobs a cancelling `close()` ends, are that call's from its `Solo.debug` line
+  on: the `enqueue` line of the replacing call and the `remove` lines of the
+  jobs it replaces, and the lines `close` and `close: the drain gives way`. A
+  `cancel()`, `SoloQueue.remove` or `SoloQueue.clear` the callback makes there
+  no longer ends them with its own reason, so they end `Cancelled(replaced)` or
+  `Cancelled(closed)`, and a `Policy.droppable` call or `lastJobWhere` made
+  there no longer finds them. A not cancellable job, which turns the call down,
+  stays as before.
 - `SoloQueue.remove` and `SoloQueue.clear` count only the jobs that call took
   out: a not cancellable job that refused them and that a `Solo.debug` callback
   then removed with `force: true` on the line of the refusal is counted by the

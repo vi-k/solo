@@ -493,6 +493,7 @@ abstract class SoloController<S extends Object> {
         // Cleared before the line: a `close` its callback makes finds the
         // drain already given way and does not give it way again.
         _draining = false;
+        _claimForClose();
         _debug(() => 'close: the drain gives way');
         _stopWork(closing, _closeStackTrace!);
       }
@@ -505,6 +506,7 @@ abstract class SoloController<S extends Object> {
     final stackTrace = _closeStackTrace = StackTrace.current;
     switch (mode) {
       case SoloCloseMode.cancel:
+        _claimForClose();
         _debug(() => 'close');
         _stopWork(completer, stackTrace);
       case SoloCloseMode.drain:
@@ -518,6 +520,27 @@ abstract class SoloController<S extends Object> {
         _schedulePump();
     }
     return completer.future;
+  }
+
+  /// Claims every job [_stopWork] is about to end, before the line that
+  /// says the close: see [_SoloJob._claimed].
+  ///
+  /// The queued jobs and the one in the window of its rules are dropped
+  /// without asking; a running job is asked, and one that is not
+  /// cancellable turns the close down and stays.
+  void _claimForClose() {
+    for (final core in _cores) {
+      final transition = core.inTransition;
+      if (transition != null && !transition.isFinished && !transition._ending) {
+        transition._claimed = true;
+      }
+      for (final job in core.queue._jobs) {
+        job._claimed = true;
+      }
+      for (final job in core.runningJobs) {
+        job._claimIfCancellable();
+      }
+    }
   }
 
   /// Drops the queues, cancels the current jobs and finishes [completer]
@@ -573,13 +596,16 @@ abstract class SoloController<S extends Object> {
     // Every running job hears of the close before the wait for any of them
     // begins.
     for (final current in running) {
+      // The close claimed it before its line, and makes its end now.
       // Rejectable on purpose: `close` waits for a job that refuses.
-      current._cancelWith(
-        Cancelled.by(
-          reason: const ClosedCancelReason(),
-          stackTrace: stackTrace,
-        ),
-      );
+      current
+        .._claimed = false
+        .._cancelWith(
+          Cancelled.by(
+            reason: const ClosedCancelReason(),
+            stackTrace: stackTrace,
+          ),
+        );
     }
     // The last of them to finish finishes the close, straight from its own
     // end and with no microtask of its own; `_finishClose` guards only its
@@ -1230,6 +1256,13 @@ abstract class SoloController<S extends Object> {
               if (!identical(other, impl)) other,
           ]
         : null;
+    // Claimed before the line: see [_SoloJob._claimed]. One that is not
+    // cancellable turns the removal down and stays.
+    if (replaced != null) {
+      for (final other in replaced) {
+        other._claimIfCancellable();
+      }
+    }
     _debug(() {
       final line = 'enqueue $impl${first ? ' first' : ''}';
       if (core is _SoloPoolCore<S>) {
@@ -1252,11 +1285,13 @@ abstract class SoloController<S extends Object> {
       // What the cancelled jobs' code does to this one is the queue's usual
       // business from here: a cancellation removes it, a `close` drops it
       // with the rest.
-      queue._clear(
-        replaced,
-        force: false,
-        reason: const ReplacedCancelReason(),
-      );
+      for (final other in replaced) {
+        // Let go just before its own removal: the ones still waiting stay
+        // claimed while the removed ones say their lines and run their
+        // finish handlers.
+        other._claimed = false;
+        queue.remove(other, reason: const ReplacedCancelReason());
+      }
       // Unless that code took [job] out again: the running job is cancelled
       // for a job that is going to run, not for one that already ended.
       final current = core.current;
@@ -1391,9 +1426,12 @@ abstract class SoloController<S extends Object> {
   /// Whether [job] is still going to do its work: neither cancelled nor
   /// finished.
   ///
-  /// A job whose end is decided is not: see [_SoloJob._ending].
+  /// A job whose end is decided or claimed is not: see [_SoloJob._ending]
+  /// and [_SoloJob._claimed].
   static bool _goingOn(Job<Object?> job) =>
-      !job.isCancelled && !job.isFinished && !(job is _SoloJob && job._ending);
+      !job.isCancelled &&
+      !job.isFinished &&
+      !(job is _SoloJob && (job._ending || job._claimed));
 
   void _onJobFinished(_SoloJob<S, S, Object?> job) {
     var wasCurrent = false;

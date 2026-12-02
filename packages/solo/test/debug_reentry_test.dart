@@ -84,7 +84,8 @@ typedef _Owner = ({
     Future<void> Function()? body,
   })
   make,
-  SoloJob<void> Function(SoloJob<void> job, {Policy policy}) enqueueJob,
+  SoloJob<void> Function(SoloJob<void> job, {Policy policy, bool first})
+  enqueueJob,
   SoloQueue queue,
   SoloPending? Function() pending,
   SoloJob<Object?>? Function(bool Function(SoloJob<Object?> job) test)
@@ -127,8 +128,8 @@ _Owner _owner(String kind) {
               canStart: canStart,
               cancellable: cancellable,
             ),
-        enqueueJob: (job, {policy = Policy.sequential}) =>
-            lanes.q.enqueueJob(job, policy: policy),
+        enqueueJob: (job, {policy = Policy.sequential, first = false}) =>
+            lanes.q.enqueueJob(job, policy: policy, first: first),
         queue: lanes.q.queue,
         pending: () => lanes.q.pending,
         lastJobWhere: lanes.q.lastJobWhere,
@@ -1000,6 +1001,213 @@ void main() {
         expect(starts, ['[1, 2]@190']);
       });
     });
+  });
+
+  group('calls from the lines of a replacing enqueue', () {
+    for (final kind in _kinds) {
+      for (final policy in [Policy.keepLatest, Policy.restart]) {
+        for (final line in [
+          'enqueue Job(k: fresh) first',
+          'remove Job(k: a)',
+        ]) {
+          test('a droppable call from the line "$line" of ${policy.name} in a '
+              '$kind does not get a job the call replaces', () {
+            fakeAsync((async) {
+              final owner = _owner(kind);
+              final gate = Completer<void>();
+              owner.enqueueJob(owner.make('running', body: () => gate.future));
+              async.flushMicrotasks();
+              final a = owner.enqueueJob(owner.make('a'));
+              final b = owner.enqueueJob(owner.make('b'));
+              SoloJob<void>? retry;
+              Solo.debug = (said) {
+                if (retry != null || !said.contains(line)) return;
+                retry = owner.enqueueJob(
+                  owner.make('retry'),
+                  policy: Policy.droppable,
+                );
+              };
+              final fresh = owner.enqueueJob(
+                owner.make('fresh'),
+                policy: policy,
+                first: true,
+              );
+              Solo.debug = null;
+              expect(retry, same(fresh));
+              expect(a.outcome, _replaced);
+              expect(b.outcome, _replaced);
+              gate.complete();
+              async.flushMicrotasks();
+              expect(fresh.outcome, isA<Done<void>>());
+            });
+          });
+
+          test('a droppable call from the line "$line" of ${policy.name} '
+              'in a $kind gets a job that turns the replacement down', () {
+            fakeAsync((async) {
+              final owner = _owner(kind);
+              final gate = Completer<void>();
+              owner.enqueueJob(owner.make('running', body: () => gate.future));
+              async.flushMicrotasks();
+              owner.enqueueJob(owner.make('a'));
+              final b = owner.enqueueJob(owner.make('b', cancellable: false));
+              SoloJob<void>? retry;
+              Solo.debug = (said) {
+                if (retry != null || !said.contains(line)) return;
+                retry = owner.enqueueJob(
+                  owner.make('retry'),
+                  policy: Policy.droppable,
+                );
+              };
+              owner.enqueueJob(
+                owner.make('fresh'),
+                policy: policy,
+                first: true,
+              );
+              Solo.debug = null;
+              expect(retry, same(b));
+              gate.complete();
+              async.flushMicrotasks();
+              expect(b.outcome, isA<Done<void>>());
+            });
+          });
+
+          test('a cancel and a removal from the line "$line" of '
+              '${policy.name} in a $kind leave a job the call replaces to '
+              'it', () {
+            fakeAsync((async) {
+              final owner = _owner(kind);
+              final gate = Completer<void>();
+              owner.enqueueJob(owner.make('running', body: () => gate.future));
+              async.flushMicrotasks();
+              owner.enqueueJob(owner.make('a'));
+              final b = owner.enqueueJob(owner.make('b'));
+              bool? removed;
+              int? cleared;
+              Solo.debug = (said) {
+                if (removed != null || !said.contains(line)) return;
+                b.cancel().ignore();
+                removed = owner.queue.remove(b);
+                cleared = owner.queue.clear();
+              };
+              final fresh = owner.enqueueJob(
+                owner.make('fresh'),
+                policy: policy,
+                first: true,
+              );
+              Solo.debug = null;
+              expect(removed, isFalse);
+              expect(b.outcome, _replaced);
+              // The fresh job is the caller's to remove: it is not claimed.
+              expect(cleared, 1);
+              expect(fresh.outcome, isA<Cancelled>());
+              gate.complete();
+              async.flushMicrotasks();
+            });
+          });
+        }
+      }
+    }
+  });
+
+  group('calls from the lines of a cancelling close', () {
+    for (final kind in _kinds) {
+      for (final line in ['close', 'close: the drain gives way']) {
+        test('a clear and a cancel from the line "$line" in a $kind leave '
+            'the jobs to the close', () {
+          fakeAsync((async) {
+            final owner = _owner(kind);
+            final gate = Completer<void>();
+            final running = owner.enqueueJob(
+              owner.make('running', body: () => gate.future),
+            );
+            async.flushMicrotasks();
+            final queued = owner.enqueueJob(owner.make('queued'));
+            if (line != 'close') {
+              owner.controller.close(mode: SoloCloseMode.drain).ignore();
+            }
+            int? cleared;
+            Solo.debug = (said) {
+              if (cleared != null || said != line) return;
+              cleared = owner.queue.clear();
+              queued.cancel().ignore();
+              running.cancel().ignore();
+            };
+            owner.controller.close().ignore();
+            Solo.debug = null;
+            expect(cleared, 0);
+            expect(queued.outcome, _closed);
+            gate.complete();
+            async.flushMicrotasks();
+            expect(running.outcome, _closed);
+          });
+        });
+      }
+    }
+  });
+
+  group('the jobs a cancelling close claims', () {
+    for (final kind in _kinds) {
+      test('a cancel and a removal from the close line of the job whose '
+          'rules make the close in a $kind leave it to the close', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          late SoloJob<void> mine;
+          bool? removed;
+          Solo.debug = (said) {
+            if (removed != null || said != 'close') return;
+            mine.cancel().ignore();
+            removed = owner.queue.remove(mine);
+          };
+          mine = owner.enqueueJob(
+            owner.make(
+              'mine',
+              canStart: (state) {
+                owner.controller.close().ignore();
+                return true;
+              },
+            ),
+          );
+          async.flushMicrotasks();
+          Solo.debug = null;
+          expect(removed, isFalse);
+          expect(mine.outcome, _closed);
+        });
+      });
+
+      for (final cancellable in [true, false]) {
+        test('lastJobWhere from the close line in a $kind '
+            '${cancellable ? 'passes' : 'finds'} a running job that is '
+            '${cancellable ? '' : 'not '}cancellable', () {
+          fakeAsync((async) {
+            final owner = _owner(kind);
+            final gate = Completer<void>();
+            final running = owner.enqueueJob(
+              owner.make(
+                'running',
+                cancellable: cancellable,
+                body: () => gate.future,
+              ),
+            );
+            async.flushMicrotasks();
+            owner.enqueueJob(owner.make('queued'));
+            var asked = false;
+            SoloJob<Object?>? found;
+            Solo.debug = (said) {
+              if (asked || said != 'close') return;
+              asked = true;
+              found = owner.lastJobWhere((job) => true);
+            };
+            owner.controller.close().ignore();
+            Solo.debug = null;
+            expect(asked, isTrue);
+            expect(found, cancellable ? isNull : same(running));
+            gate.complete();
+            async.flushMicrotasks();
+          });
+        });
+      }
+    }
   });
 
   group('a job taken while its enqueue looks up the key', () {

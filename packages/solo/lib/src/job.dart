@@ -118,6 +118,26 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   /// otherwise undo the decision the line has just announced.
   var _ending = false;
 
+  /// Whether a call of the controller that is saying a line of [Solo.debug]
+  /// is going to end this job right after it: a replacing enqueue the jobs
+  /// of its key it replaces, a cancelling close the jobs it drops and
+  /// cancels.
+  ///
+  /// Set before the line. From then on the job is that call's: a
+  /// cancellation made of it does nothing, and a [Policy.droppable] call
+  /// that would take it for its key looks past it — what a call made right
+  /// after the outer one would find. The call lets go of it only just before
+  /// asking it to cancel, so that its own cancellation is heard; a job it
+  /// drops without asking keeps the claim to its end. A job that would turn
+  /// that cancellation down is not claimed: it stays.
+  var _claimed = false;
+
+  /// Claims this job unless it turns down the cancellation the claiming
+  /// call is going to ask of it: see [_claimed].
+  void _claimIfCancellable() {
+    if (cancellable) _claimed = true;
+  }
+
   _SoloJob(
     this._destination,
     Future<T> Function(SoloContext<S, W> ctx) body, {
@@ -196,8 +216,9 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
 
   @override
   void cancelWith(Cancelled cancelled, {bool rejectable = true}) {
-    // Its end is decided and about to be made: see [_ending].
-    if (_ending) return;
+    // Its end is decided and about to be made: see [_ending] and
+    // [_claimed].
+    if (_ending || _claimed) return;
     final queue = _destination.queue;
     final queued = queue._has(this);
     // A job the pump holds between the queue and the start is queued work
