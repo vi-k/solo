@@ -256,4 +256,45 @@ void main() {
       });
     }
   });
+
+  group('state from the state line', () {
+    test('a state set from the state line of another change is heard '
+        'first', () {
+      final controller = _Solo();
+      final heard = <String>[];
+      _lines((async, lines) {
+        controller.addChangeListener((p, c) => heard.add('$p->$c'));
+        var nested = false;
+        Solo.debug = (line) {
+          lines.add(line);
+          if (nested || line != 'state: 1') return;
+          nested = true;
+          controller.externalSetState(2);
+        };
+        controller.externalSetState(1);
+      });
+      expect(heard, ['0->2', '2->1']);
+      expect(controller.currentState, 1);
+    });
+
+    test('a state set from the line of a state a job emitted is heard '
+        'first', () {
+      final controller = _Solo();
+      final heard = <String>[];
+      _lines((async, lines) {
+        controller.addChangeListener((p, c) => heard.add('$p->$c'));
+        var nested = false;
+        Solo.debug = (line) {
+          lines.add(line);
+          if (nested || line != 'state: 1') return;
+          nested = true;
+          controller.externalSetState(2);
+        };
+        controller.enqueue<int, void>((ctx) async => ctx.emit(1));
+        async.flushMicrotasks();
+      });
+      expect(heard, ['0->2', '2->1']);
+      expect(controller.currentState, 1);
+    });
+  });
 }

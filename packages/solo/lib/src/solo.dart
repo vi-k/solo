@@ -778,6 +778,10 @@ abstract class SoloController<S extends Object> {
     // than checked, so a path that ever lets a write through shows up as
     // the defect it is instead of moving a state that is final.
     assert(!_finished, 'the state of a closed controller is final');
+    // Said before the state moves: a write its callback makes goes through
+    // whole before this one, so the listeners hear the changes in the order
+    // the controller took them.
+    _debug(() => 'state: $next');
     final previous = _state;
     _state = next;
     final revision = ++_stateRevision;
@@ -788,7 +792,6 @@ abstract class SoloController<S extends Object> {
       if (emitter._seenRevision != null) emitter._seenRevision = revision;
       emitter._execution?.wrote(revision, emitter._writer);
     }
-    _debug(() => 'state: $next');
     _unpublished.add((previous, next));
     // Record lost correction rights before observers can synchronously
     // replace this external state with a compatible one again.
