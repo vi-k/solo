@@ -1173,6 +1173,19 @@ abstract class SoloController<S extends Object> {
     // afterwards, it would land behind that call and replace it instead,
     // and the job queued last would not be the one to run last.
     queue._insert(impl, first: first);
+    // Only the jobs of the key are asked, not the whole queue: a queue walk
+    // per call made a long queue of keys pay for its length on every call.
+    // The held job first, as `removeWhere` takes it. Collected before the
+    // line below, so a job its callback queues under the key stays the last
+    // one of the key.
+    final held = queue._held;
+    final replaced = policy == Policy.keepLatest || policy == Policy.restart
+        ? [
+            if (held != null && held.key == impl.key) held,
+            for (final other in queue._keyed(impl.key!))
+              if (!identical(other, impl)) other,
+          ]
+        : null;
     _debug(() {
       final line = 'enqueue $impl${first ? ' first' : ''}';
       if (core is _SoloPoolCore<S>) {
@@ -1191,20 +1204,12 @@ abstract class SoloController<S extends Object> {
         '$line while $name is running: it starts after $name ends',
       );
     });
-    if (policy == Policy.keepLatest || policy == Policy.restart) {
+    if (replaced != null) {
       // What the cancelled jobs' code does to this one is the queue's usual
       // business from here: a cancellation removes it, a `close` drops it
       // with the rest.
-      // Only the jobs of the key are asked, not the whole queue: a queue
-      // walk per call made a long queue of keys pay for its length on every
-      // call. The held job first, as `removeWhere` takes it.
-      final held = queue._held;
       queue._clear(
-        [
-          if (held != null && held.key == impl.key) held,
-          for (final other in queue._keyed(impl.key!))
-            if (!identical(other, impl)) other,
-        ],
+        replaced,
         force: false,
         reason: const ReplacedCancelReason(),
       );
