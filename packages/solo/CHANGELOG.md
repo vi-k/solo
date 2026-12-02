@@ -24,25 +24,31 @@
   ended already. The `pending` of a drain read there no longer lists it.
 - The jobs a `Policy.keepLatest` or `Policy.restart` call replaces, the running
   job of the key a `Policy.restart` call cancels, the jobs `SoloQueue.clear`
-  and `cancelAll` take out of the queues, and the jobs a cancelling `close()`
-  ends, with the children of its running jobs, are that call's from its
-  `Solo.debug` line on: the `enqueue` line of the replacing call, the `remove`
-  lines of the jobs these calls remove, and the lines `close` and
-  `close: the drain gives way`. The same holds without `Solo.debug` in the
-  finish handlers of the jobs these calls remove, which run while the rest wait
-  their turn. A `cancel()`, `SoloQueue.remove`, `SoloQueue.clear` or cancelling
-  `close()` made there, with `force: true` or without, no longer ends them with
-  its own reason: they end `Cancelled(replaced)`, `Cancelled(closed)` or with
-  the reason the clear names, and a child `Cancelled(parent)`. What that code
-  asked is made when the call lets go of a job without ending it: a restart
-  whose new job that code took out again, a removal the key of a pool throws
-  in. A close made there waits for these jobs before it finishes. A replacement
-  made there leaves them to the first call; a `Policy.droppable` call or
-  `lastJobWhere` made there no longer finds them; an event an accumulator gets
-  there starts a new group instead of joining one the call replaces; and
-  `pending` read there no longer lists them among the queued jobs. A job the
-  call does not end at once stays as before: a not cancellable one turns the
-  call down, and a running one in an uncancellable section holds a close back.
+  and `cancelAll` take out of the queues, the running jobs `cancelAll` cancels,
+  and the jobs a cancelling `close()` ends are that call's from its
+  `Solo.debug` line on, and the descendants of a running job it cancels with
+  it: the `enqueue` line of the replacing call, the `remove` lines of the jobs
+  these calls remove, and the lines `close` and `close: the drain gives way`.
+  The same holds without `Solo.debug` in the `whenFinished` and `whenCancelled`
+  handlers of the jobs these calls end and in the `onCancel` callbacks of the
+  running ones, which run while the rest wait their turn. A `cancel()`,
+  `SoloQueue.remove`, `SoloQueue.clear` or cancelling `close()` made there,
+  with `force: true` or without, no longer ends them with its own reason: they
+  end `Cancelled(replaced)`, `Cancelled(closed)` or with the reason `clear` or
+  `cancelAll` names, and a descendant `Cancelled(parent)`. What that code asked
+  is made when the call lets go of a job without ending it: a restart whose new
+  job that code took out again, a running job that turned the call down or
+  holds it back, a removal the key of a pool throws in. A close made there
+  waits for these jobs before it finishes. A replacement made there leaves them
+  to the first call, and a `Policy.droppable` call or `lastJobWhere` made there
+  no longer finds them; as before, neither looks at children, and a closed
+  controller answers `Policy.droppable` without looking. An event an
+  accumulator of an open controller gets there starts a new group, with a first
+  interval of its own, instead of joining one the call replaces. `pending` read
+  there no longer lists them, among the queued jobs or as the job in the window
+  of its start rules. A job the call does not end at once stays as before: a
+  not cancellable one turns the call down, and a running one in an
+  uncancellable section holds it back.
 - `SoloQueue.remove` and `SoloQueue.clear` count only the jobs that call took
   out: a not cancellable job that refused them and that a `Solo.debug` callback
   then removed with `force: true` on the line of the refusal is counted by the

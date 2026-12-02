@@ -232,7 +232,13 @@ final class _SoloAccumulator<S extends Object, W extends S, E, V, T>
   bool get _hasQueuedGroup => _core.queue._holdsGroupOf(this);
 
   /// Whether this accumulator has no group of its own queued or running.
-  bool get _isIdle => !_hasQueuedGroup && !_core.runsGroupOf(this);
+  ///
+  /// A queued group another call claimed does not count: that call is
+  /// about to remove it, and a group the event starts now is the first one
+  /// after it, as it would be if the event came after that call.
+  bool get _isIdle =>
+      !_core.runsGroupOf(this) &&
+      !_core.queue._ownedReversed(this).any((job) => !job._claimed);
 
   @override
   Timer _startTimer(Duration duration, void Function(Timer) callback) =>

@@ -196,6 +196,20 @@ final _parent = isA<Cancelled>().having(
   isA<ParentCancelReason>(),
 );
 
+/// A controller with the lanes [a] and [b], over an `int` state from `0`.
+final class _TwoLanes extends SoloLanes<int> {
+  _TwoLanes() : super(0) {
+    a = lane('a');
+    b = lane('b');
+  }
+
+  /// The lane `a`.
+  late final SoloQueueOwner<int> a;
+
+  /// The lane `b`.
+  late final SoloQueueOwner<int> b;
+}
+
 /// The kinds [_target] makes.
 const _kinds = ['Solo', 'lane', 'pool'];
 
@@ -2004,6 +2018,634 @@ void main() {
           expect(handled, [
             [2],
           ]);
+        });
+      });
+    }
+
+    for (final kind in _kinds) {
+      test('a close whose running job enters an uncancellable section from '
+          'the finish handler of a job it drops still makes the cancel of a '
+          'child asked there in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final resume = Completer<void>.sync();
+          final gate = Completer<void>();
+          late SoloJob<void> leaf;
+          final root = raw.enqueue((ctx) async {
+            leaf = ctx.child<void>((ctx) async {
+              ctx.onCancel(() {
+                if (!gate.isCompleted) gate.complete();
+              });
+              await gate.future;
+            });
+            ctx.run(leaf).ignore();
+            await resume.future;
+            await ctx.uncancellable(() => gate.future);
+          }, key: 'k');
+          async.flushMicrotasks();
+          final queued = raw.enqueue((ctx) async {}, key: 'q')
+            ..whenFinished((_) {
+              resume.complete();
+              leaf.cancel().ignore();
+            });
+          var closed = false;
+          raw.controller.close().then((_) => closed = true).ignore();
+          async.flushMicrotasks();
+          expect(queued.outcome, _closed);
+          expect(leaf.outcome, _manual);
+          expect(root.outcome, _closed);
+          expect(closed, isTrue);
+        });
+      });
+
+      test('a droppable call from the finish handler of a job a restart '
+          'removes, once the new job is taken out there, finds the running '
+          'job in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final root = raw.enqueue((ctx) => gate.future, key: 'k');
+          async.flushMicrotasks();
+          SoloJob<void>? dropped;
+          raw.enqueue((ctx) async {}, key: 'k').whenFinished((_) {
+            // The new job of the restart is the one job queued.
+            raw.queue.clear();
+            dropped = raw.enqueue(
+              (ctx) async {},
+              key: 'k',
+              policy: Policy.droppable,
+            );
+          });
+          raw.enqueue((ctx) async {}, key: 'k', policy: Policy.restart);
+          expect(identical(dropped, root), isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(root.outcome, isA<Done<void>>());
+        });
+      });
+
+      test('a restart claims the children of the running job it cancels: a '
+          'cancel of one from the finish handler of a job it removes leaves '
+          'it to the cascade in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloJob<void> child;
+          final root = raw.enqueue((ctx) async {
+            child = ctx.child((ctx) => gate.future);
+            await ctx.run(child);
+          }, key: 'k');
+          async.flushMicrotasks();
+          raw
+              .enqueue((ctx) async {}, key: 'k')
+              .whenFinished((_) => child.cancel().ignore());
+          raw.enqueue((ctx) async {}, key: 'k', policy: Policy.restart);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(child.outcome, _parent);
+          expect(root.outcome, _replaced);
+        });
+      });
+
+      test('a cancel from the onCancel of a child of a running job a close '
+          'cancels leaves a grandchild under another child to the cascade '
+          'in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloJob<void> leaf;
+          final root = raw.enqueue((ctx) async {
+            final branch = ctx.child<void>((ctx) async {
+              leaf = ctx.child((ctx) => gate.future);
+              await ctx.run(leaf);
+            });
+            final ran = ctx.run(branch);
+            // Started after the branch, so the cascade reaches it first.
+            final first = ctx.child<void>((ctx) async {
+              ctx.onCancel(() => leaf.cancel().ignore());
+              await gate.future;
+            });
+            await Future.wait([ran, ctx.run(first)]);
+          }, key: 'k');
+          async.flushMicrotasks();
+          raw.controller.close().ignore();
+          gate.complete();
+          async.flushMicrotasks();
+          expect(leaf.outcome, _parent);
+          expect(root.outcome, _closed);
+        });
+      });
+
+      test('a cancel from the close line of a grandchild of a running job '
+          'leaves it to the cascade in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloJob<void> leaf;
+          final root = raw.enqueue((ctx) async {
+            final branch = ctx.child<void>((ctx) async {
+              leaf = ctx.child((ctx) => gate.future);
+              await ctx.run(leaf);
+            });
+            await ctx.run(branch);
+          }, key: 'k');
+          async.flushMicrotasks();
+          var asked = false;
+          Solo.debug = (said) {
+            if (asked || said != 'close') return;
+            asked = true;
+            leaf.cancel().ignore();
+          };
+          raw.controller.close().ignore();
+          Solo.debug = null;
+          expect(asked, isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(leaf.outcome, _parent);
+          expect(root.outcome, _closed);
+        });
+      });
+
+      test('a cancel from the onCancel of a child of a running job a close '
+          'cancels leaves a sibling the cascade has yet to reach to it in a '
+          '$kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloJob<void> leaf;
+          final root = raw.enqueue((ctx) async {
+            leaf = ctx.child((ctx) => gate.future);
+            final ran = ctx.run(leaf);
+            // Started after [leaf], so the cascade reaches it first.
+            final other = ctx.child<void>((ctx) async {
+              ctx.onCancel(() => leaf.cancel().ignore());
+              await gate.future;
+            });
+            await Future.wait([ran, ctx.run(other)]);
+          }, key: 'k');
+          async.flushMicrotasks();
+          raw.controller.close().ignore();
+          gate.complete();
+          async.flushMicrotasks();
+          expect(leaf.outcome, _parent);
+          expect(root.outcome, _closed);
+        });
+      });
+
+      test('a cancel that names the parent as its reason, made of a child of '
+          'a running job from the finish handler of a job a close drops, '
+          'waits for the cascade in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloJob<void> child;
+          final root = raw.enqueue((ctx) async {
+            child = ctx.child((ctx) => gate.future);
+            await ctx.run(child);
+          }, key: 'k');
+          async.flushMicrotasks();
+          raw
+              .enqueue((ctx) async {}, key: 'q')
+              .whenFinished(
+                (_) =>
+                    child.cancel(reason: const ParentCancelReason()).ignore(),
+              );
+          raw.controller.close().ignore();
+          gate.complete();
+          async.flushMicrotasks();
+          expect(
+            child.outcome,
+            isA<Cancelled>().having(
+              (cancelled) => cancelled.reason,
+              'reason',
+              isA<ParentCancelReason>().having(
+                (reason) => reason.cause,
+                'cause',
+                _closed,
+              ),
+            ),
+          );
+          expect(root.outcome, _closed);
+        });
+      });
+
+      test('a cancel from the finish handler of a job a cancelAll removes '
+          'leaves a child of the running job to the cascade in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloJob<void> child;
+          final root = raw.enqueue((ctx) async {
+            child = ctx.child((ctx) => gate.future);
+            await ctx.run(child);
+          }, key: 'k');
+          async.flushMicrotasks();
+          raw
+              .enqueue((ctx) async {}, key: 'q')
+              .whenFinished((_) => child.cancel().ignore());
+          raw.controller
+              .cancelAll(reason: const ReplacedCancelReason())
+              .ignore();
+          gate.complete();
+          async.flushMicrotasks();
+          expect(child.outcome, _parent);
+          expect(root.outcome, _replaced);
+        });
+      });
+
+      test('two cancels the enqueue line of a restart makes of the running '
+          'job, with the new job taken out there too, end it with the first '
+          'in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final root = raw.enqueue((ctx) => gate.future, key: 'k');
+          async.flushMicrotasks();
+          var asked = false;
+          Solo.debug = (said) {
+            if (asked || !said.contains('enqueue')) return;
+            asked = true;
+            raw.queue.clear();
+            root
+              ..cancel(reason: const DuplicateCancelReason()).ignore()
+              ..cancel().ignore();
+          };
+          raw.enqueue((ctx) async {}, key: 'k', policy: Policy.restart);
+          Solo.debug = null;
+          expect(asked, isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(root.outcome, _duplicate);
+        });
+      });
+
+      test('a cancel from the finish handler of a job a cancelAll removes '
+          'leaves the running job to the cancelAll in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final root = raw.enqueue((ctx) => gate.future, key: 'k');
+          async.flushMicrotasks();
+          raw
+              .enqueue((ctx) async {}, key: 'q')
+              .whenFinished((_) => root.cancel().ignore());
+          raw.controller
+              .cancelAll(reason: const ReplacedCancelReason())
+              .ignore();
+          gate.complete();
+          async.flushMicrotasks();
+          expect(root.outcome, _replaced);
+        });
+      });
+
+      test(
+        'a restart from the finish handler of a job a cancelAll removes '
+        'says that the running job is for the cancelAll to end in a $kind',
+        () {
+          final lines = _lines((async, lines) {
+            final raw = _raw(kind);
+            final gate = Completer<void>();
+            final root = raw.enqueue((ctx) => gate.future, key: 'k');
+            async.flushMicrotasks();
+            raw
+                .enqueue((ctx) async {}, key: 'q')
+                .whenFinished(
+                  (_) => raw.enqueue(
+                    (ctx) async {},
+                    key: 'k',
+                    policy: Policy.restart,
+                  ),
+                );
+            raw.controller
+                .cancelAll(reason: const ReplacedCancelReason())
+                .ignore();
+            gate.complete();
+            async.flushMicrotasks();
+            expect(root.outcome, _replaced);
+          });
+          expect(
+            lines,
+            contains(
+              endsWith(
+                "restart: Job(k) is another call's to end: the cancellation "
+                'waits for it',
+              ),
+            ),
+          );
+        },
+      );
+
+      test('the pending of a drain begun on the enqueue line of a '
+          'replacement made from the start rules of a job leaves that job '
+          'out in a $kind', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          var replaced = false;
+          List<Job<Object?>>? queued;
+          final held = owner.enqueueJob(
+            owner.make(
+              'held',
+              canStart: (_) {
+                if (replaced) return true;
+                replaced = true;
+                Solo.debug = (said) {
+                  if (queued != null ||
+                      !said.contains('enqueue Job(k: fresh)')) {
+                    return;
+                  }
+                  owner.controller.close(mode: SoloCloseMode.drain).ignore();
+                  queued = _jobsOf(owner.pending());
+                };
+                owner.enqueueJob(
+                  owner.make('fresh'),
+                  policy: Policy.keepLatest,
+                );
+                Solo.debug = null;
+                return true;
+              },
+            ),
+          );
+          async.flushMicrotasks();
+          expect(queued, isNotNull);
+          expect(queued, isNot(contains(held)));
+          expect(held.outcome, _replaced);
+          async.flushMicrotasks();
+        });
+      });
+
+      for (final call in ['clear', 'cancelAll']) {
+        test('a forced $call leaves a job that is not cancellable to itself '
+            'against a forced remove from the finish handler of the first '
+            'job it removes in a $kind', () {
+          fakeAsync((async) {
+            final owner = _owner(kind);
+            final gate = Completer<void>();
+            owner.enqueueJob(owner.make('running', body: () => gate.future));
+            async.flushMicrotasks();
+            final a = owner.enqueueJob(owner.make('a'));
+            final b = owner.enqueueJob(owner.make('b', cancellable: false));
+            bool? removed;
+            a.whenFinished((_) => removed = owner.queue.remove(b, force: true));
+            if (call == 'clear') {
+              owner.queue.clear(
+                force: true,
+                reason: const ReplacedCancelReason(),
+              );
+            } else {
+              owner.controller
+                  .cancelAll(force: true, reason: const ReplacedCancelReason())
+                  .ignore();
+            }
+            expect(removed, isFalse);
+            expect(b.outcome, _replaced);
+            gate.complete();
+            async.flushMicrotasks();
+          });
+        });
+      }
+    }
+
+    test('a cancel from the whenCancelled of the first running job a '
+        'cancelAll cancels leaves the second to the cancelAll in a pool', () {
+      fakeAsync((async) {
+        final raw = _raw('pool');
+        final gate = Completer<void>();
+        final first = raw.enqueue((ctx) => gate.future, key: 'x');
+        final second = raw.enqueue((ctx) => gate.future, key: 'y');
+        async.flushMicrotasks();
+        first.whenCancelled((_) => second.cancel().ignore());
+        raw.controller.cancelAll(reason: const ReplacedCancelReason()).ignore();
+        gate.complete();
+        async.flushMicrotasks();
+        expect(first.outcome, _replaced);
+        expect(second.outcome, _replaced);
+      });
+    });
+
+    test('a removeWhere in another lane from the finish handler of a job a '
+        'cancelAll removes leaves the jobs of that lane to the cancelAll', () {
+      fakeAsync((async) {
+        final lanes = _TwoLanes();
+        final gate = Completer<void>();
+        lanes.a.enqueue<int, void>((ctx) => gate.future, key: 'r');
+        lanes.b.enqueue<int, void>((ctx) => gate.future, key: 'r');
+        async.flushMicrotasks();
+        final a = lanes.a.enqueue<int, void>((ctx) async {}, key: 'q');
+        final b = lanes.b.enqueue<int, void>((ctx) async {}, key: 'q');
+        int? removed;
+        a.whenFinished(
+          (_) => removed = lanes.b.queue.removeWhere((job) => true),
+        );
+        lanes.cancelAll(reason: const ReplacedCancelReason()).ignore();
+        expect(removed, 0);
+        expect(b.outcome, _replaced);
+        gate.complete();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('a restart whose key throws as it looks up the running job leaves '
+        'the jobs of the key it was going to replace visible in a pool', () {
+      fakeAsync((async) {
+        final raw = _raw('pool');
+        final key = _HookKey('k');
+        final gate = Completer<void>();
+        raw.enqueue((ctx) => gate.future, key: key);
+        async.flushMicrotasks();
+        final old = raw.enqueue((ctx) async {}, key: key);
+        // The hash the lookup of the running job asks, after the check for
+        // a duplicate, the insertion of the new job and the lookup of the
+        // queued ones of the key.
+        key.hooks.addAll([() => throw StateError('key'), () {}, () {}, () {}]);
+        Object? thrown;
+        try {
+          raw.enqueue((ctx) async {}, key: key, policy: Policy.restart);
+        } on Object catch (error) {
+          thrown = error;
+        }
+        key.hooks.clear();
+        expect(thrown, isStateError);
+        expect(raw.lastJobWhere((job) => identical(job, old)), same(old));
+        var closed = false;
+        raw.controller.close().then((_) => closed = true).ignore();
+        gate.complete();
+        async.flushMicrotasks();
+        expect(closed, isTrue);
+        expect(old.outcome, _closed);
+      });
+    });
+
+    for (final call in ['clear', 'cancelAll']) {
+      test('the cancels from the finish handler of the first job a $call '
+          'removes are all made when the removal of the next throws twice in '
+          'a pool', () {
+        fakeAsync((async) {
+          final raw = _raw('pool');
+          final key = _HookKey('k');
+          final gate = Completer<void>();
+          raw
+            ..enqueue((ctx) => gate.future, key: 'x')
+            ..enqueue((ctx) => gate.future, key: 'y');
+          async.flushMicrotasks();
+          final c = raw.enqueue((ctx) async {}, key: key);
+          final b = raw.enqueue((ctx) async {}, key: key);
+          // Behind [b], so that a removal of [b] asks who holds the key: a
+          // throw there leaves the queue as it was.
+          raw.enqueue((ctx) async {}, key: key);
+          final e = raw.enqueue((ctx) async {}, key: 'e');
+          c.whenFinished((_) {
+            b.cancel().ignore();
+            e.cancel().ignore();
+            // The removal of `b` throws, and so does the cancel asked of it.
+            key.hooks.addAll([
+              () => throw StateError('key'),
+              () => throw StateError('key'),
+            ]);
+          });
+          Object? thrown;
+          try {
+            if (call == 'clear') {
+              raw.queue.clear(reason: const ReplacedCancelReason());
+            } else {
+              raw.controller
+                  .cancelAll(reason: const ReplacedCancelReason())
+                  .ignore();
+            }
+          } on Object catch (error) {
+            thrown = error;
+          }
+          key.hooks.clear();
+          expect(thrown, isStateError);
+          expect(e.outcome, _manual);
+          gate.complete();
+          async.flushMicrotasks();
+        });
+      });
+    }
+
+    test('the cancels asked of a job a clear claimed are all made when the '
+        'first of them throws in a pool', () {
+      fakeAsync((async) {
+        final raw = _raw('pool');
+        final key = _HookKey('k');
+        final gate = Completer<void>();
+        raw
+          ..enqueue((ctx) => gate.future, key: 'x')
+          ..enqueue((ctx) => gate.future, key: 'y');
+        async.flushMicrotasks();
+        final c = raw.enqueue((ctx) async {}, key: key);
+        final b = raw.enqueue((ctx) async {}, key: key);
+        // Behind [b], so that a removal of [b] asks who holds the key: a
+        // throw there leaves the queue as it was.
+        raw.enqueue((ctx) async {}, key: key);
+        c.whenFinished((_) {
+          b
+            ..cancel().ignore()
+            ..cancel(reason: const DuplicateCancelReason()).ignore();
+          // The removal of `b` throws, and so does the first cancel asked
+          // of it.
+          key.hooks.addAll([
+            () => throw StateError('key'),
+            () => throw StateError('key'),
+          ]);
+        });
+        Object? thrown;
+        try {
+          raw.queue.clear(reason: const ReplacedCancelReason());
+        } on Object catch (error) {
+          thrown = error;
+        }
+        key.hooks.clear();
+        expect(thrown, isStateError);
+        expect(b.outcome, _duplicate);
+        gate.complete();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('a cancel the replay of a cancel asked of a job a clear claimed '
+        'makes of another claimed job waits behind the one asked first in a '
+        'pool', () {
+      fakeAsync((async) {
+        final raw = _raw('pool');
+        final key = _HookKey('k');
+        final gate = Completer<void>();
+        raw
+          ..enqueue((ctx) => gate.future, key: 'x')
+          ..enqueue((ctx) => gate.future, key: 'y');
+        async.flushMicrotasks();
+        final c = raw.enqueue((ctx) async {}, key: key);
+        final b = raw.enqueue((ctx) async {}, key: key);
+        // Behind [b], so that a removal of [b] asks who holds the key: a
+        // throw there leaves the queue as it was.
+        raw.enqueue((ctx) async {}, key: key);
+        final e = raw.enqueue((ctx) async {}, key: 'e');
+        c.whenFinished((_) {
+          e.cancel().ignore();
+          b.cancel().ignore();
+          key.hooks.add(() => throw StateError('key'));
+        });
+        b.whenFinished(
+          (_) => e.cancel(reason: const DuplicateCancelReason()).ignore(),
+        );
+        Object? thrown;
+        try {
+          raw.queue.clear(reason: const ReplacedCancelReason());
+        } on Object catch (error) {
+          thrown = error;
+        }
+        key.hooks.clear();
+        expect(thrown, isStateError);
+        expect(b.outcome, _manual);
+        expect(e.outcome, _manual);
+        gate.complete();
+        async.flushMicrotasks();
+      });
+    });
+
+    for (final policy in [
+      AccumulationPolicy.adjacent,
+      AccumulationPolicy.join,
+      AccumulationPolicy.replace,
+    ]) {
+      test('an event added from the finish handler of a job a replacement '
+          'removes waits out a first interval of its own, ${policy.name}', () {
+        fakeAsync((async) {
+          final solo = _Solo();
+          final handled = <List<int>>[];
+          final at = <Duration>[];
+          final accumulator = solo.collect<int, int, void>(
+            (ctx, events) async {
+              handled.add(events);
+              at.add(async.elapsed);
+            },
+            key: 'k',
+            policy: policy,
+            timing: AccumulationTiming.throttle(
+              const Duration(milliseconds: 100),
+              startAtOnce: false,
+            ),
+          );
+          final gate = Completer<void>();
+          solo.enqueue<int, void>((ctx) => gate.future, key: 'running');
+          async.flushMicrotasks();
+          final x = solo.enqueue<int, void>((ctx) async {}, key: 'k');
+          // The interval of this group is over by the replacement, which
+          // takes [x] out while the group still waits.
+          accumulator.add(1);
+          async.elapse(const Duration(milliseconds: 150));
+          x.whenFinished((_) => accumulator.add(2));
+          solo.enqueueJob(
+            solo.job<int, void>((ctx) async {}, key: 'k'),
+            policy: Policy.keepLatest,
+            first: true,
+          );
+          gate.complete();
+          async.elapse(const Duration(seconds: 1));
+          expect(handled, [
+            [2],
+          ]);
+          expect(at, [const Duration(milliseconds: 250)]);
         });
       });
     }

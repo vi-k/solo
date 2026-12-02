@@ -134,7 +134,9 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   ///
   /// A call that claims a job leaves alone one another call claimed: that
   /// one is not its to end. A cancelling close made meanwhile leaves it to
-  /// that call too, and waits for its end: see [_closedUnderClaim].
+  /// that call too, and waits for its end: see [_closedUnderClaim]. A call
+  /// that is going to cancel a running job claims its descendants with it:
+  /// see [_claimTree].
   var _claimed = false;
 
   /// The cancellations asked of this job while a call claimed it, in the
@@ -147,6 +149,21 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   /// [SoloQueue.remove] takes it as if it were queued. The close asked it
   /// to cancel too, and that waits in [_deferred] for the call to let go.
   var _closedUnderClaim = false;
+
+  /// Whether this job was claimed with an ancestor, by a call that is going
+  /// to cancel that ancestor: the cancellation that reaches it from its
+  /// parent is that call's, and lets go of it. See [_claimTree].
+  var _claimedWithParent = false;
+
+  /// The descendants [_claimTree] claimed with this job, for [_releaseTree]
+  /// to let go of once the call has asked this job to cancel.
+  List<_SoloJob<S, S, Object?>>? _claimedBelow;
+
+  /// The running job of its key that the [Policy.restart] which queued
+  /// this job claimed, to cancel for it. Let go of when this job ends
+  /// first: the restart has nothing left to cancel it for, and a call made
+  /// from then on finds it as a call made after the restart does.
+  _SoloJob<S, S, Object?>? _restartRoot;
 
   /// Claims this job for a call that is going to end it, before the line
   /// of [Solo.debug] that says so; whether it did. See [_claimed].
@@ -161,23 +178,61 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
     return _claimed = true;
   }
 
-  /// The children of this job a cancelling close claimed with it, and
-  /// theirs, taken now: see [SoloController._claimForClose].
-  List<_SoloJob<S, S, Object?>> get _claimedDescendants => [
-    for (final child in children)
-      if (child case final _SoloJob<S, S, Object?> job when job._claimed) ...[
-        job,
-        ...job._claimedDescendants,
-      ],
-  ];
-
-  /// Claims the children of this job, and theirs, that its cancellation
-  /// ends at once, for the close that claimed this job.
-  void _claimChildren() {
-    for (final child in children) {
-      if (child case final _SoloJob<S, S, Object?> job when job._claim()) {
-        job._claimChildren();
+  /// Claims this running job as [_claim] does, for a call that is going to
+  /// cancel it, and with it the descendants that cancellation ends at once;
+  /// whether it claimed this job.
+  ///
+  /// The descendants hear of the cancellation from their parents, and one
+  /// made of them meanwhile would end them for another reason. A loop and
+  /// not a recursion: a deep tree must not run the stack out before the
+  /// call has asked anything, with every job claimed up to there.
+  bool _claimTree() {
+    if (!_claim()) return false;
+    final below = <_SoloJob<S, S, Object?>>[];
+    final parents = <JobBase<Object?>>[this];
+    while (parents.isNotEmpty) {
+      for (final child in parents.removeLast().children) {
+        if (child case final _SoloJob<S, S, Object?> job when job._claim()) {
+          job._claimedWithParent = true;
+          below.add(job);
+          parents.add(job);
+        }
       }
+    }
+    if (below.isNotEmpty) _claimedBelow = below;
+    return true;
+  }
+
+  /// Lets go of this job and the descendants [_claimTree] claimed with it,
+  /// once the call has asked this job to cancel or has decided not to.
+  ///
+  /// This job first: what was asked of it meanwhile reaches the descendants
+  /// still claimed from their parents. Then each descendant the cascade
+  /// has not reached -- the job turned the cancellation down or holds it
+  /// back, a descendant entered a section of its own -- with what was asked
+  /// of it. One that throws does not keep the rest claimed: the first error
+  /// is rethrown once every one is let go of.
+  void _releaseTree() {
+    final below = _claimedBelow;
+    _claimedBelow = null;
+    (Object, StackTrace)? failure;
+    try {
+      _release();
+    } on Object catch (error, stackTrace) {
+      failure = (error, stackTrace);
+    }
+    if (below != null) {
+      for (final job in below) {
+        job._claimedWithParent = false;
+        try {
+          job._release();
+        } on Object catch (error, stackTrace) {
+          failure ??= (error, stackTrace);
+        }
+      }
+    }
+    if (failure case (final error, final stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 
@@ -189,14 +244,23 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   }
 
   /// Makes the cancellations [_deferred] holds, in order, until one ends or
-  /// cancels this job.
+  /// cancels this job. One that throws -- a removal whose key throws -- does
+  /// not take the next ones away: the first error is rethrown after them.
   void _cancelDeferred() {
     final deferred = _deferred;
     if (deferred == null) return;
     _deferred = null;
+    (Object, StackTrace)? failure;
     for (final (cancelled, rejectable) in deferred) {
-      if (isFinished || isCancelled) return;
-      cancelWith(cancelled, rejectable: rejectable);
+      if (isFinished || isCancelled) break;
+      try {
+        cancelWith(cancelled, rejectable: rejectable);
+      } on Object catch (error, stackTrace) {
+        failure ??= (error, stackTrace);
+      }
+    }
+    if (failure case (final error, final stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 
@@ -278,13 +342,23 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
 
   @override
   void cancelWith(Cancelled cancelled, {bool rejectable = true}) {
-    // Its end is decided and about to be made: see [_ending].
-    if (_ending) return;
-    // A call is about to end it: the cancellation waits for that call to
-    // let go of it. See [_claimed].
+    // Its end is decided and about to be made, or made: see [_ending]. Not
+    // kept for a claim either: a job over has no cancellation to wait for.
+    if (_ending || isFinished) return;
     if (_claimed) {
-      (_deferred ??= []).add((cancelled, rejectable));
-      return;
+      if (_claimedWithParent &&
+          cancelled.reason is ParentCancelReason &&
+          (_parentJob?.isCancelled ?? false)) {
+        // The cascade of the cancellation the call asked of an ancestor:
+        // that is the end the call claimed it for. See [_claimTree].
+        _claimed = false;
+        _claimedWithParent = false;
+      } else {
+        // A call is about to end it: the cancellation waits for that call
+        // to let go of it. See [_claimed].
+        (_deferred ??= []).add((cancelled, rejectable));
+        return;
+      }
     }
     final queue = _destination.queue;
     final queued = queue._has(this);
@@ -406,6 +480,17 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
       _ifFailed = null;
       _ifCancelled = null;
       _parentJob = null;
+      // A cancellation asked while a call claimed it has nothing left to
+      // end.
+      _deferred = null;
+      // Last: the restart that claimed the running job for this one has
+      // nothing to cancel it for any more, and what was asked of that job
+      // meanwhile is made now, with this job over.
+      final root = _restartRoot;
+      if (root != null) {
+        _restartRoot = null;
+        root._releaseTree();
+      }
     }
   }
 
@@ -648,6 +733,9 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   /// it was asked, for the line of [Solo.debug].
   String get _restartAnswer {
     if (isCancelled) return 'cancel $this';
+    if (_claimed) {
+      return "$this is another call's to end: the cancellation waits for it";
+    }
     if (heldCancel != null) {
       return '$this holds the cancellation back until its uncancellable '
           'section closes';
@@ -662,14 +750,20 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   Future<void> get _untilFinished => untilFinished;
 }
 
-/// Lets go of the claims of [jobs]: every claim first, then the
-/// cancellations asked meanwhile, so that one of them that throws leaves no
-/// job claimed for good.
+/// Lets go of the claims of [jobs] one by one, each with the cancellations
+/// asked of it meanwhile: the jobs still claimed keep what that code asks of
+/// them behind what was asked before. One that throws does not keep the
+/// rest claimed: the first error is rethrown once every one is let go of.
 void _releaseClaims<S extends Object>(Iterable<_SoloJob<S, S, Object?>> jobs) {
+  (Object, StackTrace)? failure;
   for (final job in jobs) {
-    job._claimed = false;
+    try {
+      job._release();
+    } on Object catch (error, stackTrace) {
+      failure ??= (error, stackTrace);
+    }
   }
-  for (final job in jobs) {
-    job._cancelDeferred();
+  if (failure case (final error, final stackTrace)) {
+    Error.throwWithStackTrace(error, stackTrace);
   }
 }

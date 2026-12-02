@@ -380,7 +380,7 @@ abstract class SoloController<S extends Object> {
       // [_SoloJob._ending]).
       final jobs = List<Job<Object?>>.unmodifiable([
         if (core.inTransition case final job?
-            when !job.isFinished && !job._ending)
+            when !job.isFinished && !job._ending && !job._claimed)
           job,
         ..._unclaimed(core.queue._jobs),
       ]);
@@ -425,7 +425,7 @@ abstract class SoloController<S extends Object> {
       // The job whose rules are being asked goes first, as in a lane.
       final jobs = List<Job<Object?>>.unmodifiable([
         if (core.inTransition case final job?
-            when !job.isFinished && !job._ending)
+            when !job.isFinished && !job._ending && !job._claimed)
           job,
         for (final job in _unclaimed(queue._jobs))
           if (!behind.contains(job)) job,
@@ -537,10 +537,8 @@ abstract class SoloController<S extends Object> {
   /// The queued jobs and the one in the window of its rules are dropped
   /// without asking; a running job is asked, and one that is not
   /// cancellable or is in an uncancellable section turns the close down or
-  /// holds it back, and goes on. The children of a running job it claims
-  /// are claimed with it: they hear of the close from their parent, and a
-  /// cancellation made of one from the line would end it for another
-  /// reason.
+  /// holds it back, and goes on. The descendants of a running job it claims
+  /// are claimed with it: see [_SoloJob._claimTree].
   Set<_SoloJob<S, S, Object?>> _claimForClose() {
     final foreign = Set<_SoloJob<S, S, Object?>>.identity();
     for (final core in _cores) {
@@ -562,8 +560,8 @@ abstract class SoloController<S extends Object> {
       for (final job in core.runningJobs) {
         if (job._claimed) {
           foreign.add(job);
-        } else if (job._claim()) {
-          job._claimChildren();
+        } else {
+          job._claimTree();
         }
       }
     }
@@ -647,17 +645,17 @@ abstract class SoloController<S extends Object> {
         current._cancelWith(cancelled);
         continue;
       }
-      // The close claimed it before its line, and makes its end now, its
-      // children with it: they are let go of first, so that the
-      // cancellation reaches them from their parent.
+      // The close claimed it before its line, and makes its end now: the
+      // descendants it claimed with it hear of it from their parents, and
+      // what was asked of them meanwhile is made once it is asked, for the
+      // ones the cascade does not reach. See [_SoloJob._releaseTree].
       // Rejectable on purpose: `close` waits for a job that refuses.
-      final children = current._claimedDescendants;
-      for (final child in children) {
-        child._claimed = false;
+      current._claimed = false;
+      try {
+        current._cancelWith(cancelled);
+      } finally {
+        current._releaseTree();
       }
-      current
-        .._claimed = false
-        .._cancelWith(cancelled);
     }
     // The last of them to finish finishes the close, straight from its own
     // end and with no microtask of its own; `_finishClose` guards only its
@@ -734,27 +732,57 @@ abstract class SoloController<S extends Object> {
     // whose line and finish handlers are the caller's code: see
     // [_SoloJob._claimed].
     final claimed = Set<_SoloJob<S, S, Object?>>.identity();
-    for (final (queue, jobs) in queued) {
-      claimed.addAll(queue._claimAll(jobs, force: force));
-    }
+    // The running jobs it is going to cancel with them, and their
+    // descendants: see [_SoloJob._claimTree]. One that is not cancellable
+    // or is in an uncancellable section is not claimed, and turns the
+    // cancellation down or holds it back as it does after this call.
+    final roots = Set<_SoloJob<S, S, Object?>>.identity();
     try {
       for (final (queue, jobs) in queued) {
-        queue._clear(jobs, force: force, reason: reason, claimed: claimed);
+        claimed.addAll(queue._claimAll(jobs, force: force));
       }
+      for (final core in _cores) {
+        for (final job in core.runningJobs) {
+          if (job._claimTree()) roots.add(job);
+        }
+      }
+      try {
+        for (final (queue, jobs) in queued) {
+          queue._clear(jobs, force: force, reason: reason, claimed: claimed);
+        }
+      } finally {
+        _releaseClaims(claimed);
+      }
+      // The running jobs are read once the queues are cleared, and before
+      // any of them is cancelled.
+      final running = [for (final core in _cores) ...core.runningJobs];
+      Future<void> cancel(_SoloJob<S, S, Object?> current) {
+        // Let go of just before its cancellation, as a replacement lets go
+        // of the jobs it removes.
+        final ours = roots.remove(current);
+        if (ours) current._claimed = false;
+        try {
+          return current.cancel(reason: reason);
+        } finally {
+          if (ours) current._releaseTree();
+        }
+      }
+
+      return switch (running) {
+        [] => Future<void>.value(),
+        // As it is: one running job is waited for through its own `cancel`.
+        [final current] => cancel(current),
+        _ => Future.wait<void>([
+          for (final current in running) cancel(current),
+        ]),
+      };
     } finally {
-      _releaseClaims(claimed);
+      // A removal that threw leaves these running: what was asked of them
+      // meanwhile is made now.
+      for (final root in roots) {
+        root._releaseTree();
+      }
     }
-    // The running jobs are read once the queues are cleared, and before
-    // any of them is cancelled.
-    final running = [for (final core in _cores) ...core.runningJobs];
-    return switch (running) {
-      [] => Future<void>.value(),
-      // As it is: one running job is waited for through its own `cancel`.
-      [final current] => current.cancel(reason: reason),
-      _ => Future.wait<void>([
-        for (final current in running) current.cancel(reason: reason),
-      ]),
-    };
   }
 
   /// A job body is about to run.
@@ -1322,6 +1350,9 @@ abstract class SoloController<S extends Object> {
               if (!identical(other, impl) && !other._claimed) other,
           ]
         : null;
+    // The running job of the key a restart is going to cancel, looked up
+    // before anything is claimed: the lookup asks the key, which may throw.
+    final root = policy == Policy.restart ? _runningOfKey(core, impl) : null;
     // Claimed before the line: see [_SoloJob._claimed]. One that is not
     // cancellable turns the removal down and stays.
     final claimed = [
@@ -1329,11 +1360,11 @@ abstract class SoloController<S extends Object> {
         for (final other in replaced)
           if (other._claim()) other,
     ];
-    // The running job of the key a restart is going to cancel is claimed
-    // with them: a cancellation of it from the line, or from the finish
-    // handlers of the jobs it replaces, waits for the restart's own.
-    final root = policy == Policy.restart ? _runningOfKey(core, impl) : null;
-    final rootClaimed = root != null && root._claim();
+    // The running job is claimed with them, its descendants with it: a
+    // cancellation of it from the line, or from the finish handlers of the
+    // jobs it replaces, waits for the restart's own -- unless the new job
+    // ends first, which lets go of it: see [_SoloJob._restartRoot].
+    if (root != null && root._claimTree()) impl._restartRoot = root;
     _debug(() {
       final line = 'enqueue $impl${first ? ' first' : ''}';
       if (core is _SoloPoolCore<S>) {
@@ -1352,6 +1383,18 @@ abstract class SoloController<S extends Object> {
         '$line while $name is running: it starts after $name ends',
       );
     });
+    // Whether the running job is still claimed for the new one, and lets go
+    // of it if so: just before its cancellation, or when the restart does
+    // not cancel it.
+    bool letGoOfRoot(_SoloJob<S, S, Object?> current) {
+      if (!identical(current, root) || !identical(impl._restartRoot, root)) {
+        return false;
+      }
+      impl._restartRoot = null;
+      current._claimed = false;
+      return true;
+    }
+
     if (replaced != null) {
       // What the cancelled jobs' code does to this one is the queue's usual
       // business from here: a cancellation removes it, a `close` drops it
@@ -1381,8 +1424,12 @@ abstract class SoloController<S extends Object> {
             !impl.isFinished &&
             current != null &&
             current.key == impl.key) {
-          if (rootClaimed && identical(current, root)) current._claimed = false;
-          unawaited(current.cancel(reason: const ReplacedCancelReason()));
+          final ours = letGoOfRoot(current);
+          try {
+            unawaited(current.cancel(reason: const ReplacedCancelReason()));
+          } finally {
+            if (ours) current._releaseTree();
+          }
           // The line above it says the new job waits for the running one,
           // and from it alone a refused restart reads as `sequential`.
           _debug(() => core.said('restart: ${current._restartAnswer}'));
@@ -1395,15 +1442,19 @@ abstract class SoloController<S extends Object> {
             !impl.isFinished) {
           final holder = core.poolQueue._holderOf(impl.key!);
           if (holder != null && core.running.contains(holder)) {
-            if (rootClaimed && identical(holder, root)) holder._claimed = false;
-            unawaited(holder.cancel(reason: const ReplacedCancelReason()));
+            final ours = letGoOfRoot(holder);
+            try {
+              unawaited(holder.cancel(reason: const ReplacedCancelReason()));
+            } finally {
+              if (ours) holder._releaseTree();
+            }
             _debug(() => core.said('restart: ${holder._restartAnswer}'));
           }
         }
       } finally {
         // Not cancelled, the running job goes on, and what was asked of it
         // meanwhile is made now.
-        if (rootClaimed) root._release();
+        if (root != null && letGoOfRoot(root)) root._releaseTree();
       }
     }
     _schedulePump();
