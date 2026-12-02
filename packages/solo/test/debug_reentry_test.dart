@@ -3942,6 +3942,50 @@ void main() {
         });
       });
 
+      test('a child under a grandchild of a running job a close is about to '
+          'cancel is turned away with a chain of parent reasons, link by '
+          'link, in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloContext<int, int> grandchildCtx;
+          final root = raw.enqueue((ctx) async {
+            await ctx.run(
+              ctx.child<void>((ctx) async {
+                await ctx.run(
+                  ctx.child<void>((ctx) async {
+                    grandchildCtx = ctx;
+                    await ctx.abandonable(() => gate.future);
+                  }),
+                );
+              }),
+            );
+          }, key: 'k');
+          if (kind == 'pool') {
+            raw.enqueue((ctx) => ctx.abandonable(() => gate.future), key: 'y');
+          }
+          async.flushMicrotasks();
+          final child = raw.job((ctx) async {}, key: 'c', cancellable: false);
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            try {
+              grandchildCtx.run(child).ignore();
+            } on Cancelled {
+              // Turned away.
+            }
+          });
+          raw.controller.close().ignore();
+          async.flushMicrotasks();
+          // The grandchild's cancellation, then the child's, then the root's.
+          final ofGrandchild = _causeOf(child)!;
+          final ofChild = (ofGrandchild.reason as ParentCancelReason).cause!;
+          expect(ofChild.reason, isA<ParentCancelReason>());
+          expect(
+            (ofChild.reason as ParentCancelReason).cause,
+            same(root.outcome),
+          );
+        });
+      });
+
       test('two children under a descendant of a running job a close is '
           'about to cancel are turned away with one cancellation, whose '
           "cause is the job's, in a $kind", () {
