@@ -68,6 +68,12 @@ final class _SoloAccumulator<S extends Object, W extends S, E, V, T>
   var _merging = false;
   Timer? _throttleTimer;
 
+  /// The queued group that appeared while every queued group of this
+  /// accumulator was one a call hid: it starts the interval of a throttle
+  /// that does not start at once only if the call removes them all. See
+  /// [_hiddenGroupLeft].
+  _AccumulationGroup<Object?>? _conditional;
+
   _SoloAccumulator(
     this._core,
     this._handler, {
@@ -194,8 +200,8 @@ final class _SoloAccumulator<S extends Object, W extends S, E, V, T>
       // before the line that says so: see [_AccumulationGroup._queued].
       // A job the controller drops, or an `enqueueJob` of a subclass does
       // not queue, has no window.
-      final group = _AccumulationGroup(this, _seed(event), _snapshot)
-        .._first = _isIdle;
+      final group = _AccumulationGroup(this, _seed(event), _snapshot);
+      if (_startsLater) _placeFirst(group);
       return _enqueue(_job(group));
     }
     final group = previous._accumulation! as _AccumulationGroup<V>;
@@ -231,14 +237,65 @@ final class _SoloAccumulator<S extends Object, W extends S, E, V, T>
 
   bool get _hasQueuedGroup => _core.queue._holdsGroupOf(this);
 
-  /// Whether this accumulator has no group of its own queued or running.
+  /// Whether this accumulator is a throttle that does not start at once,
+  /// with an interval: the one timing whose first group starts it.
+  bool get _startsLater {
+    final timing = _timing;
+    return timing != null &&
+        timing._kind == _AccumulationTimingKind.throttle &&
+        !timing._startAtOnce &&
+        timing.duration != Duration.zero;
+  }
+
+  /// Marks [group], about to appear, as the first one of this accumulator
+  /// if it has no group of its own queued or running, and as a conditional
+  /// one if every queued group it has is one a call hid.
   ///
-  /// A queued group a call has does not count: that call is about to
-  /// remove it, and a group the event starts now is the first one after it,
-  /// as it would be if the event came after that call.
-  bool get _isIdle =>
-      !_core.runsGroupOf(this) &&
-      !_core.queue._ownedReversed(this).any((job) => !job._hidden);
+  /// A group a call hid is that call's to remove, and a group that appears
+  /// now is the first one after it, as it would be if the event came after
+  /// that call -- unless the call lets go of it instead, and then the
+  /// interval is not this group's to start. See [_hiddenGroupLeft].
+  void _placeFirst(_AccumulationGroup<Object?> group) {
+    if (_core.runsGroupOf(this)) return;
+    var hidden = false;
+    for (final job in _core.queue._ownedReversed(this)) {
+      if (!job._hidden) return;
+      hidden = true;
+    }
+    if (hidden) {
+      group._conditional = true;
+    } else {
+      group._first = true;
+    }
+  }
+
+  @override
+  void _conditionalQueued(_AccumulationGroup<Object?> group) =>
+      _conditional = group;
+
+  @override
+  void _groupLeft(_AccumulationGroup<Object?> group) {
+    if (identical(_conditional, group)) _conditional = null;
+  }
+
+  /// A queued group of this accumulator a call hid is hidden no more:
+  /// [removed] if the call removed it, ended it or found it out of the
+  /// queue, not if it let go of it there.
+  ///
+  /// The conditional group starts the interval once every hidden group is
+  /// removed: it was the first one after them. One that is let go of stays
+  /// queued ahead of it, and the conditional group is not the first.
+  @override
+  void _hiddenGroupLeft({required bool removed}) {
+    if (_conditional == null) return;
+    if (!removed) {
+      _conditional = null;
+      return;
+    }
+    if (_core.queue._ownedReversed(this).any((job) => job._hidden)) return;
+    _conditional = null;
+    _armCooldown();
+  }
 
   @override
   Timer _startTimer(Duration duration, void Function(Timer) callback) =>
@@ -312,6 +369,16 @@ abstract interface class _AccumulationOwner {
 
   void _armCooldown();
 
+  /// [group], marked conditional, is queued: see
+  /// [_SoloAccumulator._conditional].
+  void _conditionalQueued(_AccumulationGroup<Object?> group);
+
+  /// [group] has left the queue, to run or to end.
+  void _groupLeft(_AccumulationGroup<Object?> group);
+
+  /// See [_SoloAccumulator._hiddenGroupLeft].
+  void _hiddenGroupLeft({required bool removed});
+
   bool get _throttleReady;
 
   Timer _startTimer(Duration duration, void Function(Timer) callback);
@@ -334,6 +401,11 @@ final class _AccumulationGroup<V> {
   /// starts the interval of a throttle that does not start at once.
   var _first = false;
 
+  /// Whether the group appeared while every queued group of its
+  /// accumulator was one a call hid: it starts that interval only if the
+  /// call removes them all. See [_SoloAccumulator._hiddenGroupLeft].
+  var _conditional = false;
+
   _AccumulationGroup(this._owner, this._value, this._snapshot);
 
   /// Called by the controller once the job of this group is in the queue,
@@ -341,7 +413,11 @@ final class _AccumulationGroup<V> {
   /// the pump or let time pass, which must find the window running.
   void _queued() {
     _accepted();
-    if (_first) _owner._armCooldown();
+    if (_first) {
+      _owner._armCooldown();
+    } else if (_conditional) {
+      _owner._conditionalQueued(this);
+    }
   }
 
   bool get _ready {
@@ -387,6 +463,7 @@ final class _AccumulationGroup<V> {
   }
 
   void _release() {
+    _owner._groupLeft(this);
     if (!_open && _value == null) return;
     _open = false;
     _stopDebounce();

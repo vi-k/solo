@@ -296,7 +296,20 @@ typedef _Raw = ({
   lastJobWhere,
   SoloPending? Function() pending,
   void Function(int state) setState,
+  SoloAccumulator<int, void> Function(
+    void Function(List<int> events) handle, {
+    required Object key,
+    AccumulationTiming? timing,
+  })
+  collect,
 });
+
+/// The interval of a throttle that does not start at once, as the tests of
+/// an accumulator give it.
+final _throttle = AccumulationTiming.throttle(
+  const Duration(milliseconds: 100),
+  startAtOnce: false,
+);
 
 /// The [_Raw] of a controller of [kind].
 _Raw _raw(String kind) {
@@ -325,6 +338,13 @@ _Raw _raw(String kind) {
         lastJobWhere: solo.lastJobWhere,
         pending: () => solo.pending,
         setState: solo.externalSetState,
+        collect: (handle, {required key, timing}) =>
+            solo.collect<int, int, void>(
+              (ctx, events) async => handle(events),
+              key: key,
+              policy: AccumulationPolicy.join,
+              timing: timing,
+            ),
       );
     case 'lane' || 'pool':
       final lanes = _Lanes(pool: kind == 'pool');
@@ -350,6 +370,13 @@ _Raw _raw(String kind) {
         lastJobWhere: lanes.q.lastJobWhere,
         pending: () => lanes.q.pending,
         setState: lanes.setState,
+        collect: (handle, {required key, timing}) =>
+            lanes.q.collect<int, int, void>(
+              (ctx, events) async => handle(events),
+              key: key,
+              policy: AccumulationPolicy.join,
+              timing: timing,
+            ),
       );
   }
   throw ArgumentError.value(kind, 'kind');
@@ -3291,5 +3318,73 @@ void main() {
         async.flushMicrotasks();
       });
     });
+    test('a group a thrown key lets go of starts once its interval is '
+        'over, not one interval later, in a pool', () {
+      fakeAsync((async) {
+        final raw = _raw('pool');
+        final started = <List<int>>[];
+        final key = _HookKey('k');
+        final accumulator = raw.collect(
+          started.add,
+          key: key,
+          timing: _throttle,
+        );
+        // Both places taken by other keys: the jobs of the key wait for a
+        // place, the first of them a candidate for the next one.
+        final gate = Completer<void>();
+        raw
+          ..enqueue((ctx) => gate.future, key: 'a')
+          ..enqueue((ctx) => gate.future, key: 'b');
+        async.flushMicrotasks();
+        // The first job the clear removes, ahead of the group.
+        raw.enqueue((ctx) async {}, key: key).whenFinished((_) {
+          accumulator.add(2);
+          // Asked as the removal of the group, a candidate with the job of
+          // `[2]` behind it, looks for a running job of the key.
+          key.hooks.add(() => throw StateError('key'));
+        });
+        accumulator.add(1);
+        // The interval of `[1]` is over: it waits for a place only.
+        async.elapse(const Duration(milliseconds: 150));
+        expect(raw.queue.clear, throwsA(isA<StateError>()));
+        gate.complete();
+        async.flushMicrotasks();
+        expect(started, [
+          [1],
+        ]);
+        async.elapse(const Duration(seconds: 1));
+      });
+    });
+
+    for (final kind in _kinds) {
+      test('a group created while the only queued group is removed waits '
+          'its interval from the add in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final started = <List<int>>[];
+          final accumulator = raw.collect(
+            started.add,
+            key: 'k',
+            timing: _throttle,
+          );
+          final gate = Completer<void>();
+          raw.enqueue((ctx) => gate.future, key: 'k');
+          async.flushMicrotasks();
+          raw
+              .enqueue((ctx) async {}, key: 'k')
+              .whenFinished((_) => accumulator.add(2));
+          accumulator.add(1);
+          async.elapse(const Duration(milliseconds: 150));
+          raw.queue.clear();
+          gate.complete();
+          async.elapse(const Duration(milliseconds: 99));
+          expect(started, isEmpty);
+          async.elapse(const Duration(milliseconds: 1));
+          expect(started, [
+            [2],
+          ]);
+        });
+      });
+    }
   });
 }

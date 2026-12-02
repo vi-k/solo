@@ -28,6 +28,7 @@ final class _ClaimEntry<S extends Object> {
     this.root, {
     required this.force,
     required this.recorded,
+    required this.group,
   });
 
   /// What the call does with the job: decided as it is taken, and again
@@ -47,6 +48,11 @@ final class _ClaimEntry<S extends Object> {
   /// Whether the call is still going to ask the job to end: no longer once
   /// it has asked, in [_SoloClaim.end].
   bool active = true;
+
+  /// The accumulation group of the job as it was taken: a job that ends
+  /// lets go of its group, and the call tells the accumulator after that.
+  /// See [_SoloClaim._shown].
+  final _AccumulationGroup<Object?>? group;
 }
 
 /// The jobs one call of the controller that ends jobs -- a replacing
@@ -113,6 +119,7 @@ final class _SoloClaim<S extends Object> {
       root,
       force: force,
       recorded: job._owner != null,
+      group: job._accumulation,
     );
     if (entry.recorded) {
       (job._waiting ??= []).add(_ClaimRequest(this));
@@ -265,7 +272,22 @@ final class _SoloClaim<S extends Object> {
       } on Object catch (error, stackTrace) {
         _fail(error, stackTrace);
       }
+      _shown(job, entry);
     }
+  }
+
+  /// Tells the accumulator of [job], a queued group this call hid, that it
+  /// is hidden no more, once what was asked of it is made: see
+  /// [_SoloAccumulator._hiddenGroupLeft]. Not if another call has it now:
+  /// that call tells it when it lets go.
+  void _shown(_SoloJob<S, S, Object?> job, _ClaimEntry? entry) {
+    final group = entry?.group;
+    if (group == null || entry!.kind != _ClaimKind.drop || job._owner != null) {
+      return;
+    }
+    group._owner._hiddenGroupLeft(
+      removed: job.isFinished || job._ending || job._queueEntry == null,
+    );
   }
 
   /// Lets go of [_root], the running job a [Policy.restart] holds for its
@@ -313,16 +335,17 @@ final class _SoloClaim<S extends Object> {
   /// is rethrown once every one is let go of. Holds nothing afterwards.
   void release() {
     releasing = true;
-    final jobs = [..._jobs.keys];
+    final jobs = [..._jobs.entries];
     _jobs.clear();
     _root = null;
-    for (final job in jobs) {
+    for (final MapEntry(key: job, value: entry) in jobs) {
       if (!_letGo(job)) continue;
       try {
         job._drainWaiting();
       } on Object catch (error, stackTrace) {
         _fail(error, stackTrace);
       }
+      _shown(job, entry);
     }
     final failure = _failure;
     _failure = null;
