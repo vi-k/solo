@@ -1212,7 +1212,15 @@ abstract class SoloController<S extends Object> {
             '${duplicate._resultType}, not ${impl._resultType}',
       );
     }
-    // Asked again: the search above runs the key's `==` and `hashCode`,
+    // The running job of the key a restart is going to cancel, looked up
+    // before the job is marked as enqueued, as the duplicate is: the lookup
+    // asks the key, which may throw, and a throw leaves the handle free and
+    // nothing queued. A closed controller drops the new job and cancels
+    // nothing.
+    final root = !isClosed && policy == Policy.restart
+        ? _runningOfKey(core, impl)
+        : null;
+    // Asked again: the searches above run the key's `==` and `hashCode`,
     // the caller's code, and that code may have taken the job meanwhile —
     // started it as a child, or queued it.
     if (impl._taken ||
@@ -1236,7 +1244,7 @@ abstract class SoloController<S extends Object> {
     if (core is _SoloPoolCore<S>) impl._writer = ++core._writers;
     if (isClosed && duplicate == null) {
       // Decided before the line: see [_SoloJob._ending].
-      impl._ending = true;
+      impl._decideEnd();
       _debug(() => core.said('enqueue $impl: closed'));
       impl._drop(
         Cancelled.by(
@@ -1254,7 +1262,7 @@ abstract class SoloController<S extends Object> {
       // own caller took before stays.
       duplicate._requireShared(_handedBack);
       // Decided before the line: see [_SoloJob._ending].
-      impl._ending = true;
+      impl._decideEnd();
       _debug(() {
         final name = '$duplicate';
         final line = 'enqueue $impl: duplicate of $name';
@@ -1321,9 +1329,6 @@ abstract class SoloController<S extends Object> {
               if (!identical(other, impl) && !other._hidden) other,
           ]
         : null;
-    // The running job of the key a restart is going to cancel, looked up
-    // before anything is taken: the lookup asks the key, which may throw.
-    final root = policy == Policy.restart ? _runningOfKey(core, impl) : null;
     // Taken before the line: see [_SoloClaim]. One that is not cancellable
     // turns the removal down and stays.
     if (replaced != null) {
@@ -1335,10 +1340,13 @@ abstract class SoloController<S extends Object> {
         // The running job is taken with them, its descendants with it:
         // a cancellation of it from the line, or from the finish handlers
         // of the jobs it replaces, waits for the restart's own -- unless
-        // the new job ends first, which lets go of it: see
-        // [_SoloJob._heldFor].
-        if (root != null && claim.takeTree(root)) {
-          claim._root = root;
+        // the end of the new job is decided first, which lets go of it:
+        // see [_SoloJob._heldFor]. One another call has gets the restart
+        // in its queue.
+        if (root != null) {
+          claim
+            ..takeTree(root)
+            .._root = root;
           impl._heldFor = claim;
         }
         _debug(() => _enqueueLine(core, impl, first: first));
@@ -1357,39 +1365,22 @@ abstract class SoloController<S extends Object> {
             () => queue.remove(other, reason: const ReplacedCancelReason()),
           );
         }
-        // Unless that code took [job] out again: the running job is
-        // cancelled for a job that is going to run, not for one that
-        // already ended.
-        final current = core.current;
-        if (policy == Policy.restart &&
+        // Unless that code took [job] out again, or decided its end: the
+        // running job is cancelled for a job that is going to run, not for
+        // one that already ended, and the restart let go of it then. The
+        // one looked up above, whoever has it now: the cancellation of one
+        // another call has waits in the place of the restart in its queue.
+        if (root != null &&
             !impl.isFinished &&
-            current != null &&
-            current.key == impl.key) {
+            !impl._ending &&
+            !claim.rootLetGo) {
           claim.end(
-            current,
-            () =>
-                unawaited(current.cancel(reason: const ReplacedCancelReason())),
+            root,
+            () => unawaited(root.cancel(reason: const ReplacedCancelReason())),
           );
           // The line above it says the new job waits for the running one,
           // and from it alone a refused restart reads as `sequential`.
-          _debug(() => core.said('restart: ${current._restartAnswer}'));
-        }
-        // A pool leaves `current` empty: its running job of the key is the
-        // one that holds the key. One that holds it in the window of its
-        // rules was taken off with the queue above.
-        if (core is _SoloPoolCore<S> &&
-            policy == Policy.restart &&
-            !impl.isFinished) {
-          final holder = core.poolQueue._holderOf(impl.key!);
-          if (holder != null && core.running.contains(holder)) {
-            claim.end(
-              holder,
-              () => unawaited(
-                holder.cancel(reason: const ReplacedCancelReason()),
-              ),
-            );
-            _debug(() => core.said('restart: ${holder._restartAnswer}'));
-          }
+          _debug(() => core.said('restart: ${root._restartAnswer}'));
         }
         // Not cancelled, the running job goes on, and what was asked of it
         // meanwhile is made when the claim lets go of it.
@@ -1684,7 +1675,7 @@ abstract class SoloController<S extends Object> {
           // to a job the rule has already ended — cancelled, or dropped by a
           // `close` made from inside it.
           // Decided before the line: see [_SoloJob._ending].
-          job._ending = true;
+          job._decideEnd();
           _debug(() => core.said('rule of $job threw: $error'));
           job._drop(Failed(error, stackTrace));
           continue;
@@ -1714,7 +1705,7 @@ abstract class SoloController<S extends Object> {
           // Said here, where the queue lets the job go: the line after it,
           // if any, is `queue has no ready jobs`, which reads as if the job
           // had never been queued.
-          job._ending = true;
+          job._decideEnd();
           _debug(() => core.said('drop $job: $cancelled'));
           job._drop(cancelled);
           continue;
@@ -1792,7 +1783,7 @@ abstract class SoloController<S extends Object> {
           rejection = job._rejectStart(_state);
         } on Object catch (error, stackTrace) {
           // Decided before the line: see [_SoloJob._ending].
-          job._ending = true;
+          job._decideEnd();
           _debug(() => core.said('rule of $job threw: $error'));
           job._drop(Failed(error, stackTrace));
           continue;
@@ -1810,7 +1801,7 @@ abstract class SoloController<S extends Object> {
             description: rejection,
             stackTrace: StackTrace.current,
           );
-          job._ending = true;
+          job._decideEnd();
           _debug(() => core.said('drop $job: $cancelled'));
           job._drop(cancelled);
           continue;

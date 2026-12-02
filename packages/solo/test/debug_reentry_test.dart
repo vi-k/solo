@@ -278,11 +278,13 @@ typedef _Raw = ({
     bool Function(int state)? keepWhile,
     Policy policy,
     bool cancellable,
+    String Function()? describe,
   })
   enqueue,
   SoloQueue queue,
   SoloJob<Object?>? Function(bool Function(SoloJob<Object?> job) test)
   lastJobWhere,
+  SoloPending? Function() pending,
   void Function(int state) setState,
 });
 
@@ -300,15 +302,18 @@ _Raw _raw(String kind) {
               keepWhile,
               policy = Policy.sequential,
               cancellable = true,
+              describe,
             }) => solo.enqueue<int, void>(
               body,
               key: key,
               keepWhile: keepWhile,
               policy: policy,
               cancellable: cancellable,
+              describe: describe,
             ),
         queue: solo.queue,
         lastJobWhere: solo.lastJobWhere,
+        pending: () => solo.pending,
         setState: solo.externalSetState,
       );
     case 'lane' || 'pool':
@@ -322,15 +327,18 @@ _Raw _raw(String kind) {
               keepWhile,
               policy = Policy.sequential,
               cancellable = true,
+              describe,
             }) => lanes.q.enqueue<int, void>(
               body,
               key: key,
               keepWhile: keepWhile,
               policy: policy,
               cancellable: cancellable,
+              describe: describe,
             ),
         queue: lanes.q.queue,
         lastJobWhere: lanes.q.lastJobWhere,
+        pending: () => lanes.q.pending,
         setState: lanes.setState,
       );
   }
@@ -2469,10 +2477,9 @@ void main() {
         raw.enqueue((ctx) => gate.future, key: key);
         async.flushMicrotasks();
         final old = raw.enqueue((ctx) async {}, key: key);
-        // The hash the lookup of the running job asks, after the check for
-        // a duplicate, the insertion of the new job and the lookup of the
-        // queued ones of the key.
-        key.hooks.addAll([() => throw StateError('key'), () {}, () {}, () {}]);
+        // The hash the lookup of the running job asks: the first a restart
+        // asks, before the new job is queued.
+        key.hooks.add(() => throw StateError('key'));
         Object? thrown;
         try {
           raw.enqueue((ctx) async {}, key: key, policy: Policy.restart);
@@ -2959,5 +2966,137 @@ void main() {
         async.flushMicrotasks();
       });
     });
+    test('a restart whose key throws as it looks up the running job runs no '
+        'body and leaves the handle free in a pool', () {
+      fakeAsync((async) {
+        final lanes = _Lanes(pool: true);
+        final key = _HookKey('k');
+        final gate = Completer<void>();
+        lanes.q.enqueue<int, void>((ctx) => gate.future, key: key);
+        async.flushMicrotasks();
+        var ran = false;
+        final b = lanes.q.job<int, void>((ctx) async => ran = true, key: key);
+        key.hooks.add(() => throw StateError('key'));
+        expect(
+          () => lanes.q.enqueueJob(b, policy: Policy.restart),
+          throwsA(isA<StateError>()),
+        );
+        expect(lanes.q.queue.length, 0);
+        gate.complete();
+        async.flushMicrotasks();
+        expect(ran, isFalse);
+        expect(lanes.q.enqueueJob(b), same(b));
+        async.flushMicrotasks();
+        expect(ran, isTrue);
+      });
+    });
+
+    for (final kind in _kinds) {
+      test('the line of the removal of a removed restart finds the running '
+          'job in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final r = raw.enqueue((ctx) => gate.future, key: 'k');
+          async.flushMicrotasks();
+          raw
+              .enqueue((ctx) async {}, key: 'k')
+              .whenFinished((_) => raw.queue.clear());
+          SoloJob<Object?>? found;
+          var asked = false;
+          Solo.debug = (said) {
+            if (asked || !said.contains('remove Job(k: b)')) return;
+            asked = true;
+            found = raw.lastJobWhere((job) => true);
+          };
+          raw.enqueue(
+            (ctx) async {},
+            key: 'k',
+            describe: () => 'b',
+            policy: Policy.restart,
+          );
+          Solo.debug = null;
+          expect(asked, isTrue);
+          expect(found, same(r));
+          gate.complete();
+          async.flushMicrotasks();
+        });
+      });
+
+      test('a child cancelled from the removal line of the new job waits '
+          'behind the cascade of the nested cancelAll in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloJob<void> child;
+          raw.enqueue((ctx) async {
+            child = ctx.child((ctx) => gate.future);
+            await ctx.run(child);
+          }, key: 'k');
+          async.flushMicrotasks();
+          raw
+              .enqueue((ctx) async {}, key: 'k')
+              .whenFinished((_) => raw.controller.cancelAll().ignore());
+          var asked = false;
+          Solo.debug = (said) {
+            if (asked || !said.contains('remove Job(k: b)')) return;
+            asked = true;
+            child.cancel().ignore();
+          };
+          raw.enqueue(
+            (ctx) async {},
+            key: 'k',
+            describe: () => 'b',
+            policy: Policy.restart,
+          );
+          Solo.debug = null;
+          expect(asked, isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(child.outcome, _parent);
+        });
+      });
+
+      test('a nested call takes nothing below a descendant another call '
+          'holds, and both leave nothing hidden, in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloJob<void> child;
+          late SoloJob<void> grandchild;
+          raw.enqueue((ctx) async {
+            child = ctx.child((ctx) async {
+              grandchild = ctx.child((ctx) => gate.future);
+              await ctx.run(grandchild);
+            });
+            await ctx.run(child);
+          }, key: 'k');
+          async.flushMicrotasks();
+          raw
+              .enqueue((ctx) async {}, key: 'k')
+              .whenFinished((_) => raw.queue.clear());
+          var asked = false;
+          Solo.debug = (said) {
+            if (asked || !said.contains('remove Job(k: b)')) return;
+            asked = true;
+            raw.controller.cancelAll().ignore();
+          };
+          raw.enqueue(
+            (ctx) async {},
+            key: 'k',
+            describe: () => 'b',
+            policy: Policy.restart,
+          );
+          Solo.debug = null;
+          expect(asked, isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(child.outcome, _parent);
+          expect(grandchild.outcome, _parent);
+          expect(raw.lastJobWhere((_) => true), isNull);
+          expect(_jobsOf(raw.pending()), isEmpty);
+        });
+      });
+    }
   });
 }

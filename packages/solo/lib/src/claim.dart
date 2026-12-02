@@ -62,9 +62,13 @@ final class _SoloClaim<S extends Object> {
   /// descendants.
   final _jobs = Map<_SoloJob<S, S, Object?>, _ClaimEntry<S>>.identity();
 
-  /// The running job a [Policy.restart] holds for its new job: see
-  /// [_SoloJob._heldFor].
+  /// The running job a [Policy.restart] holds for its new job, or waits
+  /// for: see [_SoloJob._heldFor].
   _SoloJob<S, S, Object?>? _root;
+
+  /// Whether the restart let go of [_root] because the end of its new job
+  /// was decided: it has nothing to cancel it for. See [_letGoOfRoot].
+  bool rootLetGo = false;
 
   /// The first error of the call, made here or reported by [_fail]: what
   /// [release] rethrows.
@@ -219,29 +223,26 @@ final class _SoloClaim<S extends Object> {
   }
 
   /// Lets go of [_root], the running job a [Policy.restart] holds for its
-  /// new job, and of the descendants taken with it, each with what was asked
-  /// of it meanwhile: the new job is over, and the restart has nothing to
-  /// cancel that job for any more. The first error comes out once every one
-  /// is let go of.
-  void _letGoOfRootTree() {
+  /// new job, with what was asked of it meanwhile, or gives up the wait for
+  /// it in its queue: the end of the new job is decided, and the restart
+  /// has nothing to cancel it for any more. The descendants taken with it
+  /// stay this call's until [release]: the cascade of a cancellation made
+  /// of [_root] meanwhile reaches them still.
+  ///
+  /// Once only. An error is kept for [release], not thrown here: this runs
+  /// from the end of the new job, which is not the call's to fail.
+  void _letGoOfRoot() {
     final root = _root;
     if (root == null) return;
     _root = null;
-    (Object, StackTrace)? failure;
-    for (final job in [..._jobs.keys]) {
-      if (!identical(job, root) && !identical(_jobs[job]?.root, root)) {
-        continue;
-      }
-      _jobs.remove(job);
-      if (!_letGo(job)) continue;
-      try {
-        job._drainWaiting();
-      } on Object catch (error, stackTrace) {
-        failure ??= (error, stackTrace);
-      }
-    }
-    if (failure case (final error, final stackTrace)) {
-      Error.throwWithStackTrace(error, stackTrace);
+    rootLetGo = true;
+    _jobs[root]?.active = false;
+    if (!owns(root)) return;
+    root._owner = null;
+    try {
+      root._drainWaiting();
+    } on Object catch (error, stackTrace) {
+      _fail(error, stackTrace);
     }
   }
 

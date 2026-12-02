@@ -144,10 +144,21 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   _SoloClaim<S>? _askingFor;
 
   /// The call of the [Policy.restart] that queued this job, which holds the
-  /// running job of its key to cancel for it. Let go of when this job ends
-  /// first: the restart has nothing left to cancel it for, and a call made
-  /// from then on finds it as a call made after the restart does.
+  /// running job of its key to cancel for it. Let go of when the end of
+  /// this job is decided first: the restart has nothing left to cancel it
+  /// for, and a call made from then on finds it as a call made after the
+  /// restart does. See [_decideEnd].
   _SoloClaim<S>? _heldFor;
+
+  /// Marks the end of this job decided, before the line that says so: see
+  /// [_ending]. A restart that holds the running job of its key for this
+  /// one lets go of it here, before that line, and not once this job is
+  /// over: from here a call finds that job as a call made after the
+  /// restart does. See [_SoloClaim._letGoOfRoot].
+  void _decideEnd() {
+    _ending = true;
+    _heldFor?._letGoOfRoot();
+  }
 
   /// Whether a lookup of the controller looks past this job: a call has
   /// it, and is going to end it. See [_SoloClaim.hides].
@@ -311,7 +322,7 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
         queue._unlink(this);
         // Diagnostics may add another event synchronously. Detach first so
         // the group being cancelled can no longer receive it.
-        _ending = true;
+        _decideEnd();
         SoloController._debug(
           () => _destination.said('remove $this: $cancelled'),
         );
@@ -428,13 +439,14 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
       _parentJob = null;
       // A cancellation asked while a call had it has nothing left to end.
       _waiting = null;
-      // Last: the restart that holds the running job for this one has
-      // nothing to cancel it for any more, and what was asked of that job
-      // meanwhile is made now, with this job over.
+      // Last, for an end no decision came before: the restart that holds
+      // the running job for this one has nothing to cancel it for any more,
+      // and what was asked of that job meanwhile is made now. See
+      // [_decideEnd].
       final heldFor = _heldFor;
       if (heldFor != null) {
         _heldFor = null;
-        heldFor._letGoOfRootTree();
+        heldFor._letGoOfRoot();
       }
     }
   }
@@ -661,7 +673,12 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   /// would hold that job for as long as it waited and ran.
   void _launch() => creationZone.run(start);
 
-  void _drop(Outcome<T> outcome) => finish(outcome);
+  void _drop(Outcome<T> outcome) {
+    // A job dropped with no decision before it frees the running job a
+    // restart holds for it all the same: see [_decideEnd].
+    _heldFor?._letGoOfRoot();
+    finish(outcome);
+  }
 
   void _requireShared(String reason) => requireShared(reason);
 
