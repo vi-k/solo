@@ -300,9 +300,16 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
       }
     }
     // The deadline the section held back as the call took the job goes to
-    // the core as it lands: see [_ClaimEntry.held].
+    // the core as it lands: see [_ClaimEntry.held]. So does a cancellation
+    // that cannot be turned down, of a job the call took for the
+    // cancellation its section holds back while the section is open: the
+    // core lays that one over whatever the section holds back at once, the
+    // call's own among them, and its place in the order decides nothing.
     if (_owner case final owner?
-        when !identical(cancelled, owner._jobs[this]?.held)) {
+        when !identical(cancelled, owner._jobs[this]?.held) &&
+            !(!rejectable &&
+                _inSection &&
+                owner._jobs[this]?.kind == _ClaimKind.order)) {
       if (owner._isBelow(this) && _isCascade(cancelled)) {
         // The cascade of the cancellation the call asked of an ancestor, or
         // of one the parent made of itself: that is an end the call took it

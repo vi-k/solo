@@ -4198,10 +4198,11 @@ void main() {
           async.flushMicrotasks();
           final lines = <String>[];
           var recording = false;
-          Solo.debug = (said) {
+          // The core says the lines of a child turned away, not the queue.
+          Job.debug = (said) {
             if (recording) lines.add(said);
           };
-          addTearDown(() => Solo.debug = null);
+          addTearDown(() => Job.debug = null);
           Object? turnAway() {
             final child = raw.job((ctx) async {}, key: 'c', cancellable: false);
             recording = true;
@@ -4223,6 +4224,7 @@ void main() {
           final linesDuring = [...lines];
           lines.clear();
           final after = turnAway();
+          expect(linesDuring, isNotEmpty);
           expect(linesDuring, lines);
           expect(during, same(after));
           async.flushMicrotasks();
@@ -4791,6 +4793,246 @@ void main() {
           async.flushMicrotasks();
           expect(running.isFinished, isTrue);
           expect(owner.pending(), isNull);
+        });
+      });
+    }
+  });
+
+  group('the claim of a call and the code a refusal runs', () {
+    for (final kind in _kinds) {
+      test('a group a call turns away at once starts no branch when the '
+          'first one it turns away opens a section of the parent, in a '
+          '$kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final hold = Completer<void>();
+          final gate = Completer<void>();
+          late SoloContext<int, int> rootCtx;
+          raw.enqueue((ctx) async {
+            rootCtx = ctx;
+            await ctx.abandonable(() => gate.future);
+          }, key: 'root');
+          async.flushMicrotasks();
+          var lastRan = false;
+          final first = raw.job((ctx) async {}, key: 'a');
+          final last = raw.job(
+            (ctx) async {
+              lastRan = true;
+              await gate.future;
+            },
+            key: 'b',
+            cancellable: false,
+          );
+          first.whenFinished(
+            (_) => rootCtx.uncancellable(() => hold.future).ignore(),
+          );
+          Object? thrown;
+          raw.enqueue((_) async {}, key: 'root').whenFinished((_) {
+            try {
+              rootCtx.runAll([first, last]).ignore();
+            } on Object catch (error) {
+              thrown = error;
+            }
+          });
+          raw.controller.close().ignore();
+          hold.complete();
+          async.flushMicrotasks();
+          expect(thrown, isA<Cancelled>());
+          expect(lastRan, isFalse);
+          expect(_causeOf(last), same(thrown));
+          gate.complete();
+          async.flushMicrotasks();
+        });
+      });
+
+      test('a group a call refuses midway turns the rest away when the one '
+          'refused opens a section of the parent, in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final section = Completer<void>.sync();
+          final again = Completer<void>();
+          final gate = Completer<void>();
+          late SoloContext<int, int> rootCtx;
+          final root = raw.enqueue((ctx) async {
+            rootCtx = ctx;
+            await ctx.uncancellable(() => section.future);
+            await ctx.abandonable(() => gate.future);
+          }, key: 'root');
+          async.flushMicrotasks();
+          final first = raw.job((ctx) async {
+            section.complete();
+            await ctx.abandonable(() => gate.future);
+          }, key: 'a');
+          final refused = raw.job((ctx) async {}, key: 'b');
+          final last = raw.job((ctx) async {}, key: 'c');
+          refused.whenFinished(
+            (_) => rootCtx.uncancellable(() => again.future).ignore(),
+          );
+          Object? failure;
+          raw.enqueue((ctx) async {}, key: 'root').whenFinished((_) {
+            rootCtx
+                .runAll([first, refused, last])
+                .then<void>(
+                  (_) {},
+                  onError: (Object error) {
+                    failure = error;
+                  },
+                );
+          });
+          raw.controller.close().ignore();
+          again.complete();
+          gate.complete();
+          async.flushMicrotasks();
+          expect(root.isFinished, isTrue);
+          expect(failure, isA<Cancelled>());
+          expect(last.isFinished, isTrue, reason: 'no handle left waiting');
+          expect(_causeOf(last), same(failure));
+        });
+      });
+
+      test('a child whose start rule closes the section of a running job a '
+          'close has taken is turned away, in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final hold = Completer<void>.sync();
+          final gate = Completer<void>();
+          late SoloContext<int, int> rootCtx;
+          raw.enqueue((ctx) async {
+            rootCtx = ctx;
+            await ctx.uncancellable(() => hold.future);
+            await ctx.abandonable(() => gate.future);
+          }, key: 'root');
+          async.flushMicrotasks();
+          var ran = false;
+          final child = raw.job(
+            (_) async {
+              ran = true;
+              await gate.future;
+            },
+            key: 'late',
+            cancellable: false,
+            canStart: (_) {
+              hold.complete();
+              return true;
+            },
+          );
+          Object? thrown;
+          raw.enqueue((_) async {}, key: 'root').whenFinished((_) {
+            try {
+              rootCtx.start(child);
+            } on Cancelled catch (error) {
+              thrown = error;
+            }
+          });
+          var closed = false;
+          raw.controller.close().then((_) => closed = true);
+          async.flushMicrotasks();
+          expect(ran, isFalse);
+          expect(thrown, isA<Cancelled>());
+          expect(closed, isTrue, reason: 'nothing left to wait for');
+          gate.complete();
+          async.flushMicrotasks();
+        });
+      });
+
+      test('a running job whose body lets out the refusal of its child ends '
+          'with the cancellation of the call, in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final resume = Completer<void>.sync();
+          final child = raw.job((_) async {}, key: 'late');
+          Object? thrown;
+          final root = raw.enqueue((ctx) async {
+            await resume.future;
+            try {
+              ctx.start(child);
+            } on Cancelled catch (error) {
+              thrown = error;
+              rethrow;
+            }
+          }, key: 'root');
+          async.flushMicrotasks();
+          raw
+              .enqueue((ctx) async {}, key: 'root')
+              .whenFinished((_) => resume.complete());
+          raw.controller.cancelAll(reason: const _AllReason()).ignore();
+          async.flushMicrotasks();
+          expect(thrown, isA<Cancelled>());
+          expect(root.outcome, same(thrown));
+          final top = (root.outcome! as Cancelled).stackTrace
+              .toString()
+              .split('\n')
+              .first;
+          expect(top, contains('SoloController.cancelAll'));
+        });
+      });
+
+      test('a rule that cancels a running job behind its own deadline from '
+          'the finish of a job a cancelAll removes wins over the deadline, '
+          'in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final hold = Completer<void>.sync();
+          final root = raw.enqueue(
+            (ctx) => ctx.uncancellable(() => hold.future),
+            key: 'root',
+            timeout: const Duration(milliseconds: 3),
+            keepWhile: (state) => state == 0,
+          );
+          async.elapse(const Duration(milliseconds: 10));
+          raw.enqueue((ctx) async {}, key: 'root').whenFinished((_) {
+            raw.setState(1);
+            hold.complete();
+          });
+          raw.controller.cancelAll(reason: const _AllReason()).ignore();
+          async.flushMicrotasks();
+          expect((root.outcome! as Cancelled).reason, isA<RulesCancelReason>());
+        });
+      });
+
+      test('a deadline lands when a handed-over root leaves its section, in '
+          'a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final hold = Completer<void>.sync();
+          final root = raw.enqueue(
+            (ctx) => ctx.uncancellable(() => hold.future),
+            key: 'root',
+            timeout: const Duration(milliseconds: 3),
+          );
+          async.elapse(const Duration(milliseconds: 10));
+          raw.enqueue((ctx) async {}, key: 'root').whenFinished((_) {
+            raw
+                .enqueue((ctx) async {}, key: 'q')
+                .whenFinished((_) => hold.complete());
+            raw.controller.cancelAll(reason: const _AllReason()).ignore();
+          });
+          raw.enqueue((ctx) async {}, key: 'root', policy: Policy.restart);
+          async.flushMicrotasks();
+          expect(
+            (root.outcome! as Cancelled).reason,
+            isA<TimeoutCancelReason>(),
+          );
+        });
+      });
+
+      test('the cancellation of a running job a cancelAll takes points its '
+          'stack trace at the cancelAll, in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final root = raw.enqueue(
+            (ctx) => ctx.abandonable(() => gate.future),
+            key: 'root',
+          );
+          async.flushMicrotasks();
+          raw.controller.cancelAll().ignore();
+          async.flushMicrotasks();
+          final top = (root.outcome! as Cancelled).stackTrace
+              .toString()
+              .split('\n')
+              .first;
+          expect(top, contains('SoloController.cancelAll'));
         });
       });
     }
