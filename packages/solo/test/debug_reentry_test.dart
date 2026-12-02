@@ -210,6 +210,16 @@ final class _TwoLanes extends SoloLanes<int> {
   late final SoloQueueOwner<int> b;
 }
 
+/// A chain of [depth] children below [ctx], the last of which waits for
+/// [gate]: deep enough that a cascade down it overflows the stack. Each
+/// level starts its child on a microtask of its own: a child [JobContext.run]
+/// starts at once, and a chain of them built in one go overflows first.
+Future<void> _deep(JobContext ctx, int depth, Future<void> gate) async {
+  if (depth == 0) return gate;
+  await Future<void>.value();
+  await ctx.run(ctx.child<void>((ctx) => _deep(ctx, depth - 1, gate)));
+}
+
 /// The kinds [_target] makes.
 const _kinds = ['Solo', 'lane', 'pool'];
 
@@ -3179,5 +3189,107 @@ void main() {
         });
       });
     }
+    test('an overflow on the first running job still cancels the second '
+        'after a cancelAll in a pool', () {
+      fakeAsync((async) {
+        final raw = _raw('pool');
+        final treeGate = Completer<void>();
+        final gate = Completer<void>();
+        raw.enqueue((ctx) => _deep(ctx, 3000, treeGate.future), key: 'a');
+        final r2 = raw.enqueue((ctx) => gate.future, key: 'b');
+        async.flushMicrotasks();
+        expect(raw.controller.cancelAll, throwsA(isA<StackOverflowError>()));
+        expect(r2.isCancelled, isTrue);
+        expect(raw.lastJobWhere((_) => true), isNull);
+        treeGate.complete();
+        gate.complete();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('a close whose cascade overflows on a deep tree still cancels and '
+        'waits for the job of the other lane', () {
+      fakeAsync((async) {
+        final lanes = _TwoLanes();
+        final treeGate = Completer<void>();
+        final gate = Completer<void>();
+        lanes.a.enqueue<int, void>(
+          (ctx) => _deep(ctx, 3000, treeGate.future),
+          key: 'a',
+        );
+        final other = lanes.b.enqueue<int, void>(
+          (ctx) => gate.future,
+          key: 'b',
+        );
+        async.flushMicrotasks();
+        expect(lanes.close, throwsA(isA<StackOverflowError>()));
+        expect(other.isCancelled, isTrue);
+        var closed = false;
+        lanes.close().then((_) => closed = true).ignore();
+        treeGate.complete();
+        gate.complete();
+        async.flushMicrotasks();
+        expect(closed, isTrue);
+      });
+    });
+
+    test('a key that throws as cancelAll clears the queue leaves both '
+        'running jobs visible in a pool', () {
+      fakeAsync((async) {
+        final raw = _raw('pool');
+        final gate = Completer<void>();
+        final r1 = raw.enqueue((ctx) => gate.future, key: 'a');
+        final r2 = raw.enqueue((ctx) => gate.future, key: 'b');
+        async.flushMicrotasks();
+        // Two jobs of the key: the removal of the first asks the key whether
+        // a running job holds it before it touches the queue.
+        final key = _HookKey('h');
+        raw
+          ..enqueue((ctx) async {}, key: key)
+          ..enqueue((ctx) async {}, key: key);
+        key.hooks.add(() => throw StateError('key'));
+        expect(raw.controller.cancelAll, throwsA(isA<StateError>()));
+        expect(raw.lastJobWhere((job) => identical(job, r1)), same(r1));
+        expect(raw.lastJobWhere((job) => identical(job, r2)), same(r2));
+        gate.complete();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('the first error of a call comes out, not a later one, in a '
+        'pool', () {
+      fakeAsync((async) {
+        final raw = _raw('pool');
+        final gate = Completer<void>();
+        raw
+          ..enqueue((ctx) => gate.future, key: 'a')
+          ..enqueue((ctx) => gate.future, key: 'b');
+        async.flushMicrotasks();
+        final first = _HookKey('first');
+        final second = _HookKey('second');
+        late final SoloJob<void> j2;
+        raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+          // Asked of a job the clear has: it waits for the clear to let go
+          // of it, and the removal it makes then throws.
+          j2.cancel().ignore();
+        });
+        // Two jobs of each key, as above.
+        raw
+          ..enqueue((ctx) async {}, key: first)
+          ..enqueue((ctx) async {}, key: first);
+        j2 = raw.enqueue((ctx) async {}, key: second);
+        raw.enqueue((ctx) async {}, key: second);
+        first.hooks.add(() => throw StateError('first'));
+        second.hooks.add(() => throw StateError('second'));
+        expect(
+          raw.queue.clear,
+          throwsA(
+            isA<StateError>().having((e) => e.message, 'message', 'first'),
+          ),
+        );
+        gate.complete();
+        async.flushMicrotasks();
+      });
+    });
   });
 }

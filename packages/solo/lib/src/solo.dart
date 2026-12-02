@@ -627,24 +627,26 @@ abstract class SoloController<S extends Object> {
       return;
     }
     // Every running job hears of the close before the wait for any of them
-    // begins.
+    // begins. One whose cancellation throws -- a cascade down a tree deep
+    // enough to overflow the stack -- keeps neither the others from hearing
+    // of it nor the close from waiting for them: the first error comes out
+    // of `close` once the wait is set. See [_SoloClaim.release].
     for (final current in running) {
       final cancelled = Cancelled.by(
         reason: const ClosedCancelReason(),
         stackTrace: stackTrace,
       );
-      if (claim.isForeign(current)) {
-        // Another call is about to cancel it: the close's cancellation
-        // waits for that call to let go of it.
+      try {
+        // Another call is about to cancel one it has: the close's
+        // cancellation waits for that call to let go of it. One the close
+        // took before its line it ends now: the descendants it took with it
+        // hear of it from their parents, and what was asked of the ones the
+        // cascade does not reach is made when the close lets go of them.
+        // Rejectable on purpose: `close` waits for a job that refuses.
         claim.end(current, () => current._cancelWith(cancelled));
-        continue;
+      } on Object catch (error, errorStackTrace) {
+        claim._fail(error, errorStackTrace);
       }
-      // The close took it before its line, and makes its end now: the
-      // descendants it took with it hear of it from their parents, and what
-      // was asked of the ones the cascade does not reach is made when the
-      // close lets go of them. See [_SoloClaim.release].
-      // Rejectable on purpose: `close` waits for a job that refuses.
-      claim.end(current, () => current._cancelWith(cancelled));
     }
     // The last of them to finish finishes the close, straight from its own
     // end and with no microtask of its own; `_finishClose` guards only its
@@ -742,16 +744,23 @@ abstract class SoloController<S extends Object> {
       // removal that threw leaves them running, and the claim lets go of
       // them with what was asked of them meanwhile.
       final running = [for (final core in _cores) ...core.runningJobs];
-      Future<void> cancel(_SoloJob<S, S, Object?> current) =>
-          claim.end(current, () => current.cancel(reason: reason));
+      // One whose cancellation throws -- a cascade down a tree deep enough
+      // to overflow the stack -- keeps none of the others from hearing of
+      // the call: the first error comes out once every one has.
+      final cancels = <Future<void>>[];
+      for (final current in running) {
+        try {
+          cancels.add(claim.end(current, () => current.cancel(reason: reason)));
+        } on Object catch (error, stackTrace) {
+          claim._fail(error, stackTrace);
+        }
+      }
 
-      return switch (running) {
+      return switch (cancels) {
         [] => Future<void>.value(),
         // As it is: one running job is waited for through its own `cancel`.
-        [final current] => cancel(current),
-        _ => Future.wait<void>([
-          for (final current in running) cancel(current),
-        ]),
+        [final cancel] => cancel,
+        _ => Future.wait<void>(cancels),
       };
     });
   }
