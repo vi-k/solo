@@ -157,6 +157,17 @@ final class _SoloContext<S extends Object, W extends S, R>
 
   SoloController<S> get _solo => _job._solo;
 
+  /// The cancellation the job has accepted, or the one a call -- a
+  /// cancelling `close` or `cancelAll` -- is about to end it with: a call
+  /// that ends a job lets go of it just before asking, and a child started
+  /// meanwhile, from its line or the handlers of the jobs it ends before,
+  /// is turned away as it would be after the call. See
+  /// [_SoloClaim._refusalFor].
+  @override
+  Cancelled? get childRefusal =>
+      super.childRefusal ??
+      (_SoloClaim._live > 0 ? _SoloClaim._refusalFor<S>(_job) : null);
+
   @override
   SoloJob<void> createEachJob(
     Future<void> Function(JobContext ctx) body, {
@@ -171,11 +182,12 @@ final class _SoloContext<S extends Object, W extends S, R>
     // follows such an `emit` cancels the parent; `each` does the same.
     // Called by the core after its refusals of unattended work and of a
     // body that has ended, so those come first. Its refusal of a job that
-    // has already accepted a cancellation comes later, in `startChild`, and
-    // is left to it: asked here, the rules would mark that job cancelled by
-    // the rules too, which takes its `ifCancelled` away, and observers
-    // would not see the child `startChild` drops, as they do for `run`.
-    if (pendingCancel == null) {
+    // has already accepted a cancellation, or that a call is about to
+    // cancel, comes later, in `startChild`, and is left to it: asked here,
+    // the rules would mark that job cancelled by the rules too, which takes
+    // its `ifCancelled` away, and observers would not see the child
+    // `startChild` drops, as they do for `run`.
+    if (childRefusal == null) {
       _checkedState();
     }
     return child<void>(body, key: key, describe: describe);

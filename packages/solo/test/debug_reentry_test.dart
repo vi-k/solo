@@ -235,6 +235,14 @@ CancelReason? _topReason(SoloJob<Object?> job) {
 /// A future that completes [ms] milliseconds from now.
 Future<void> _wait(int ms) => Future<void>.delayed(Duration(milliseconds: ms));
 
+/// The cancellation of the parent that turned [job] away, or whose cascade
+/// ended it.
+Cancelled? _causeOf(SoloJob<Object?> job) =>
+    ((job.outcome! as Cancelled).reason as ParentCancelReason).cause;
+
+/// Whether [job] was turned away before its body began.
+bool _notStarted(SoloJob<Object?> job) => !(job.outcome! as Cancelled).started;
+
 /// The kinds [_target] makes.
 const _kinds = ['Solo', 'lane', 'pool'];
 
@@ -307,6 +315,13 @@ typedef _Raw = ({
     Duration? timeout,
   })
   enqueue,
+  SoloJob<void> Function(
+    Future<void> Function(SoloContext<int, int> ctx) body, {
+    required Object key,
+    bool cancellable,
+    bool Function(int state)? canStart,
+  })
+  job,
   SoloQueue queue,
   SoloJob<Object?>? Function(bool Function(SoloJob<Object?> job) test)
   lastJobWhere,
@@ -353,6 +368,13 @@ _Raw _raw(String kind) {
               describe: describe,
               timeout: timeout,
             ),
+        job: (body, {required key, cancellable = true, canStart}) =>
+            solo.job<int, void>(
+              body,
+              key: key,
+              cancellable: cancellable,
+              canStart: canStart,
+            ),
         queue: solo.queue,
         lastJobWhere: solo.lastJobWhere,
         pending: () => solo.pending,
@@ -391,6 +413,13 @@ _Raw _raw(String kind) {
               cancellable: cancellable,
               describe: describe,
               timeout: timeout,
+            ),
+        job: (body, {required key, cancellable = true, canStart}) =>
+            lanes.q.job<int, void>(
+              body,
+              key: key,
+              cancellable: cancellable,
+              canStart: canStart,
             ),
         queue: lanes.q.queue,
         lastJobWhere: lanes.q.lastJobWhere,
@@ -3344,7 +3373,12 @@ void main() {
           final root = raw.enqueue((ctx) async {
             startChild = () {
               final child = ctx.child<void>((ctx) => gate.future);
-              ctx.run(child).ignore();
+              try {
+                ctx.run(child).ignore();
+              } on Cancelled {
+                // A call with a reason turns it away at once: it ends as
+                // the cascade would end it.
+              }
               return child;
             };
             await ctx.abandonable(() => gate.future);
@@ -3374,7 +3408,12 @@ void main() {
           final root = raw.enqueue((ctx) async {
             startChild = () {
               final child = ctx.child<void>((ctx) => gate.future);
-              ctx.run(child).ignore();
+              try {
+                ctx.run(child).ignore();
+              } on Cancelled {
+                // A call with a reason turns it away at once: it ends as
+                // the cascade would end it.
+              }
               return child;
             };
             await ctx.abandonable(() => gate.future);
@@ -3408,7 +3447,12 @@ void main() {
               ctx.child<void>((ctx) async {
                 startGrandchild = () {
                   final grandchild = ctx.child<void>((ctx) => gate.future);
-                  ctx.run(grandchild).ignore();
+                  try {
+                    ctx.run(grandchild).ignore();
+                  } on Cancelled {
+                    // A call with a reason turns it away at once: it ends
+                    // as the cascade would end it.
+                  }
                   return grandchild;
                 };
                 await ctx.abandonable(() => gate.future);
@@ -3482,7 +3526,12 @@ void main() {
               ctx.child<void>((ctx) async {
                 startGrandchild = () {
                   final grandchild = ctx.child<void>((ctx) => gate.future);
-                  ctx.run(grandchild).ignore();
+                  try {
+                    ctx.run(grandchild).ignore();
+                  } on Cancelled {
+                    // A call with a reason turns it away at once: it ends
+                    // as the cascade would end it.
+                  }
                   return grandchild;
                 };
                 await ctx.abandonable(() => gate.future);
@@ -3677,8 +3726,466 @@ void main() {
           expect(root.outcome, _rejected);
         });
       });
+
+      /// A root of key `k` that keeps its context in [onContext] and waits
+      /// for [gate], and a second running job of a pool that stops at once.
+      SoloJob<void> doomed(
+        _Raw raw,
+        Completer<void> gate,
+        void Function(SoloContext<int, int> ctx) onContext,
+      ) {
+        final root = raw.enqueue((ctx) async {
+          onContext(ctx);
+          await ctx.abandonable(() => gate.future);
+        }, key: 'k');
+        if (kind == 'pool') {
+          raw.enqueue((ctx) => ctx.abandonable(() => gate.future), key: 'y');
+        }
+        return root;
+      }
+
+      test('a run of a child that is not cancellable, under a running job a '
+          'close is about to cancel, throws the cancellation of the job at '
+          'once in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloContext<int, int> rootCtx;
+          final root = doomed(raw, gate, (ctx) => rootCtx = ctx);
+          async.flushMicrotasks();
+          var childBodyRan = false;
+          final child = raw.job(
+            (ctx) async => childBodyRan = true,
+            key: 'c',
+            cancellable: false,
+          );
+          Object? thrown;
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            try {
+              rootCtx.run(child).ignore();
+            } on Object catch (error) {
+              thrown = error;
+            }
+          });
+          var closed = false;
+          raw.controller.close().then((_) => closed = true).ignore();
+          expect(thrown, _closed);
+          expect(child.outcome, _parent);
+          expect(_notStarted(child), isTrue);
+          expect(childBodyRan, isFalse);
+          async.flushMicrotasks();
+          expect(thrown, same(root.outcome));
+          expect(_causeOf(child), same(root.outcome));
+          expect(closed, isTrue);
+        });
+      });
+
+      test(
+        'a start of a child under a running job a close is about to '
+        'cancel throws at once and leaves nothing to the zone in a $kind',
+        () {
+          final zone = <Object>[];
+          Object? thrown;
+          Outcome<void>? outcome;
+          runZonedGuarded(() {
+            fakeAsync((async) {
+              final raw = _raw(kind);
+              final gate = Completer<void>();
+              late SoloContext<int, int> rootCtx;
+              doomed(raw, gate, (ctx) => rootCtx = ctx);
+              async.flushMicrotasks();
+              final child = raw.job(
+                (ctx) async {},
+                key: 'c',
+                cancellable: false,
+              );
+              raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+                try {
+                  rootCtx.start(child);
+                } on Object catch (error) {
+                  thrown = error;
+                }
+              });
+              raw.controller.close().ignore();
+              async.flushMicrotasks();
+              outcome = child.outcome;
+            });
+          }, (error, _) => zone.add(error));
+          expect(thrown, _closed);
+          expect(outcome, _parent);
+          expect(zone, isEmpty);
+        },
+      );
+
+      test('an each under a running job a close is about to cancel throws '
+          "the close's cancellation and not one of its rules in a $kind", () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloContext<int, int> rootCtx;
+          final root = raw.enqueue(
+            (ctx) async {
+              rootCtx = ctx;
+              await ctx.abandonable(() => gate.future);
+            },
+            key: 'k',
+            keepWhile: (state) => state == 0,
+          );
+          if (kind == 'pool') {
+            raw.enqueue((ctx) => ctx.abandonable(() => gate.future), key: 'y');
+          }
+          async.flushMicrotasks();
+          Object? thrown;
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            // The keep rule cancels the root, and that waits for the close.
+            raw.setState(1);
+            try {
+              rootCtx.each(Stream.value(1), (ctx, _) {});
+            } on Object catch (error) {
+              thrown = error;
+            }
+          });
+          raw.controller.close().ignore();
+          expect(thrown, _closed);
+          async.flushMicrotasks();
+          expect(root.outcome, _closed);
+        });
+      });
+
+      test('a runAll under a running job a close is about to cancel turns '
+          'every branch away and throws at once in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloContext<int, int> rootCtx;
+          final root = doomed(raw, gate, (ctx) => rootCtx = ctx);
+          async.flushMicrotasks();
+          final first = raw.job((ctx) async {}, key: 'a', cancellable: false);
+          final second = raw.job((ctx) async {}, key: 'b');
+          Object? thrown;
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            try {
+              rootCtx.runAll([first, second]).ignore();
+            } on Object catch (error) {
+              thrown = error;
+            }
+          });
+          raw.controller.close().ignore();
+          expect(thrown, _closed);
+          for (final branch in [first, second]) {
+            expect(branch.outcome, _parent);
+            expect(_notStarted(branch), isTrue);
+          }
+          async.flushMicrotasks();
+          expect(_causeOf(first), same(root.outcome));
+        });
+      });
+
+      test('a run of a child under a running job a cancelAll is about to '
+          'cancel throws its cancellation at once in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloContext<int, int> rootCtx;
+          final root = doomed(raw, gate, (ctx) => rootCtx = ctx);
+          async.flushMicrotasks();
+          final child = raw.job((ctx) async {}, key: 'c');
+          Object? thrown;
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            try {
+              rootCtx.run(child).ignore();
+            } on Object catch (error) {
+              thrown = error;
+            }
+          });
+          raw.controller.cancelAll(reason: const _AllReason()).ignore();
+          expect(thrown, _all);
+          expect(child.outcome, _parent);
+          expect(_notStarted(child), isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(thrown, same(root.outcome));
+          expect(_causeOf(child), same(root.outcome));
+        });
+      });
+
+      test('a run of a child under a running job a close took in its '
+          'section, once the job leaves it, throws at once in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final release = Completer<void>.sync();
+          final gate = Completer<void>();
+          late SoloContext<int, int> rootCtx;
+          final root = raw.enqueue((ctx) async {
+            rootCtx = ctx;
+            await ctx.uncancellable(() => release.future);
+            await ctx.abandonable(() => gate.future);
+          }, key: 'k');
+          if (kind == 'pool') {
+            raw.enqueue((ctx) => ctx.abandonable(() => gate.future), key: 'y');
+          }
+          async.flushMicrotasks();
+          final child = raw.job((ctx) async {}, key: 'c', cancellable: false);
+          Object? thrown;
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            release.complete();
+            try {
+              rootCtx.run(child).ignore();
+            } on Object catch (error) {
+              thrown = error;
+            }
+          });
+          raw.controller.close().ignore();
+          expect(thrown, _closed);
+          async.flushMicrotasks();
+          expect(thrown, same(root.outcome));
+        });
+      });
+
+      test('two children under a descendant of a running job a close is '
+          'about to cancel are turned away with one cancellation, whose '
+          "cause is the job's, in a $kind", () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloContext<int, int> childCtx;
+          final root = raw.enqueue((ctx) async {
+            await ctx.run(
+              ctx.child<void>((ctx) async {
+                childCtx = ctx;
+                await ctx.abandonable(() => gate.future);
+              }),
+            );
+          }, key: 'k');
+          if (kind == 'pool') {
+            raw.enqueue((ctx) => ctx.abandonable(() => gate.future), key: 'y');
+          }
+          async.flushMicrotasks();
+          final first = raw.job((ctx) async {}, key: 'a', cancellable: false);
+          final second = raw.job((ctx) async {}, key: 'b', cancellable: false);
+          final thrown = <Object>[];
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            for (final grandchild in [first, second]) {
+              try {
+                childCtx.run(grandchild).ignore();
+              } on Object catch (error) {
+                thrown.add(error);
+              }
+            }
+          });
+          raw.controller.close().ignore();
+          expect(thrown, hasLength(2));
+          expect(thrown.last, same(thrown.first));
+          expect(_causeOf(first), same(thrown.first));
+          expect(_causeOf(second), same(thrown.first));
+          async.flushMicrotasks();
+          expect(
+            (_causeOf(first)!.reason as ParentCancelReason).cause,
+            same(root.outcome),
+          );
+        });
+      });
+
+      test('the start rule of a child under a running job a close is about '
+          'to cancel is not asked in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloContext<int, int> rootCtx;
+          doomed(raw, gate, (ctx) => rootCtx = ctx);
+          async.flushMicrotasks();
+          var asked = false;
+          final child = raw.job(
+            (ctx) async {},
+            key: 'c',
+            canStart: (_) => asked = true,
+          );
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            try {
+              rootCtx.run(child).ignore();
+            } on Cancelled {
+              // Turned away.
+            }
+          });
+          raw.controller.close().ignore();
+          expect(asked, isFalse);
+          expect(child.outcome, _parent);
+          async.flushMicrotasks();
+        });
+      });
+
+      test('a run of a child under a running job a restart hands over to a '
+          "close throws the close's cancellation in a $kind", () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloContext<int, int> rootCtx;
+          final root = doomed(raw, gate, (ctx) => rootCtx = ctx);
+          async.flushMicrotasks();
+          final child = raw.job((ctx) async {}, key: 'c', cancellable: false);
+          Object? thrown;
+          raw.enqueue((ctx) async {}, key: 'k').whenFinished((_) {
+            // Queued behind the new job of the restart: the close drops that
+            // one first, and the restart hands the root over to the close.
+            raw.enqueue((ctx) async {}, key: 'x').whenFinished((_) {
+              try {
+                rootCtx.run(child).ignore();
+              } on Object catch (error) {
+                thrown = error;
+              }
+            });
+            raw.controller.close().ignore();
+          });
+          raw.enqueue((ctx) async {}, key: 'k', policy: Policy.restart);
+          expect(thrown, _closed);
+          async.flushMicrotasks();
+          expect(thrown, same(root.outcome));
+        });
+      });
+
+      test('a child under a running job a restart holds starts in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloContext<int, int> rootCtx;
+          doomed(raw, gate, (ctx) => rootCtx = ctx);
+          async.flushMicrotasks();
+          var ran = false;
+          final child = raw.job(
+            (ctx) async => ran = true,
+            key: 'c',
+            cancellable: false,
+          );
+          raw.enqueue((ctx) async {}, key: 'k').whenFinished((_) {
+            rootCtx.run(child).ignore();
+          });
+          raw.enqueue((ctx) async {}, key: 'k', policy: Policy.restart);
+          expect(ran, isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+        });
+      });
+
+      test('a child under a running job in an uncancellable section a close '
+          'has starts in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloContext<int, int> rootCtx;
+          raw.enqueue((ctx) async {
+            rootCtx = ctx;
+            await ctx.uncancellable(() => gate.future);
+          }, key: 'k');
+          if (kind == 'pool') {
+            raw.enqueue((ctx) => ctx.abandonable(() => gate.future), key: 'y');
+          }
+          async.flushMicrotasks();
+          var ran = false;
+          final child = raw.job((ctx) async => ran = true, key: 'c');
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            rootCtx.run(child).ignore();
+          });
+          raw.controller.close().ignore();
+          expect(ran, isTrue);
+          gate.complete();
+          async.flushMicrotasks();
+        });
+      });
+
+      for (final inSection in [true, false]) {
+        final what = inSection
+            ? 'in an uncancellable section'
+            : 'that is not cancellable';
+        test('a child under a descendant $what of a running job a close is '
+            'about to cancel starts in a $kind', () {
+          fakeAsync((async) {
+            final raw = _raw(kind);
+            final resume = Completer<void>.sync();
+            final gate = Completer<void>();
+            late SoloContext<int, int> childCtx;
+            Future<void> descendant(SoloContext<int, int> ctx) async {
+              childCtx = ctx;
+              await resume.future;
+              await ctx.uncancellable(() => gate.future);
+            }
+
+            raw.enqueue((ctx) async {
+              await ctx.run(
+                inSection
+                    ? ctx.child<void>(descendant)
+                    : raw.job(
+                        (ctx) async {
+                          childCtx = ctx;
+                          await gate.future;
+                        },
+                        key: 'd',
+                        cancellable: false,
+                      ),
+              );
+            }, key: 'k');
+            if (kind == 'pool') {
+              raw.enqueue(
+                (ctx) => ctx.abandonable(() => gate.future),
+                key: 'y',
+              );
+            }
+            async.flushMicrotasks();
+            var ran = false;
+            final grandchild = raw.job((ctx) async => ran = true, key: 'g');
+            raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+              resume.complete();
+              childCtx.run(grandchild).ignore();
+            });
+            raw.controller.close().ignore();
+            expect(ran, isTrue);
+            gate.complete();
+            async.flushMicrotasks();
+          });
+        });
+      }
+
+      test('a child turned away during a close says what one turned away '
+          'after it says, and throws the same, in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          late SoloContext<int, int> rootCtx;
+          doomed(raw, gate, (ctx) => rootCtx = ctx);
+          async.flushMicrotasks();
+          final lines = <String>[];
+          var recording = false;
+          Solo.debug = (said) {
+            if (recording) lines.add(said);
+          };
+          addTearDown(() => Solo.debug = null);
+          Object? turnAway() {
+            final child = raw.job((ctx) async {}, key: 'c', cancellable: false);
+            recording = true;
+            try {
+              rootCtx.run(child).ignore();
+            } on Object catch (error) {
+              return error;
+            } finally {
+              recording = false;
+            }
+            return null;
+          }
+
+          Object? during;
+          raw
+              .enqueue((ctx) async {}, key: 'q')
+              .whenFinished((_) => during = turnAway());
+          raw.controller.close().ignore();
+          final linesDuring = [...lines];
+          lines.clear();
+          final after = turnAway();
+          expect(linesDuring, lines);
+          expect(during, same(after));
+          async.flushMicrotasks();
+        });
+      });
     }
-    test('a child whose start rule cancels it under a running job a call '
+    test('a child whose start rule cancels it under a running job a restart '
         'has is turned down at once', () {
       fakeAsync((async) {
         final solo = _Solo();
@@ -3702,10 +4209,16 @@ void main() {
           await ctx.abandonable(() => gate.future);
         }, key: 'k');
         async.flushMicrotasks();
+        // From the line of a restart, which has no cancellation of its own
+        // to turn the child away with: the start rule is asked.
         solo
-            .enqueue<int, void>((ctx) async {}, key: 'q')
+            .enqueue<int, void>((ctx) async {}, key: 'k')
             .whenFinished((_) => resume.complete());
-        solo.cancelAll().ignore();
+        solo.enqueue<int, void>(
+          (ctx) async {},
+          key: 'k',
+          policy: Policy.restart,
+        );
         gate.complete();
         async.flushMicrotasks();
         expect(endedAtOnce, isTrue);

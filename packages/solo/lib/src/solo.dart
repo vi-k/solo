@@ -524,7 +524,7 @@ abstract class SoloController<S extends Object> {
         // Cleared before the line: a `close` its callback makes finds the
         // drain already given way and does not give it way again.
         _draining = false;
-        final claim = _claimForClose();
+        final claim = _claimForClose(_closeStackTrace!);
         claim.run(() {
           _debug(() => 'close: the drain gives way');
           _stopWork(closing, _closeStackTrace!, claim);
@@ -539,7 +539,7 @@ abstract class SoloController<S extends Object> {
     final stackTrace = _closeStackTrace = StackTrace.current;
     switch (mode) {
       case SoloCloseMode.cancel:
-        final claim = _claimForClose();
+        final claim = _claimForClose(stackTrace);
         claim.run(() {
           _debug(() => 'close');
           _stopWork(completer, stackTrace, claim);
@@ -567,8 +567,11 @@ abstract class SoloController<S extends Object> {
   /// cancellable or is in an uncancellable section turns the close down or
   /// holds it back, and goes on. The descendants of a running job it takes
   /// are taken with it: see [_SoloClaim.takeTree].
-  _SoloClaim<S> _claimForClose() {
-    final claim = _SoloClaim<S>();
+  _SoloClaim<S> _claimForClose(StackTrace stackTrace) {
+    final claim = _SoloClaim<S>(
+      reason: const ClosedCancelReason(),
+      stackTrace: stackTrace,
+    );
     for (final core in _cores) {
       final transition = core.inTransition;
       if (transition != null && !transition.isFinished && !transition._ending) {
@@ -656,10 +659,14 @@ abstract class SoloController<S extends Object> {
     // of it nor the close from waiting for them: the first error comes out
     // of `close` once the wait is set. See [_SoloClaim.release].
     for (final current in running) {
-      final cancelled = Cancelled.by(
-        reason: const ClosedCancelReason(),
-        stackTrace: stackTrace,
-      );
+      // The one a child of it was turned away with, if any was: see
+      // [_SoloClaim._refusalOf].
+      final cancelled =
+          claim._jobs[current]?.cancelled ??
+          Cancelled.by(
+            reason: const ClosedCancelReason(),
+            stackTrace: stackTrace,
+          );
       try {
         // Another call is about to cancel one it has: the close's
         // cancellation waits for that call to let go of it. One the close
@@ -748,8 +755,10 @@ abstract class SoloController<S extends Object> {
     // running jobs it is going to cancel with them, and their descendants:
     // see [_SoloClaim]. One that is not cancellable or is in an
     // uncancellable section is not taken, and turns the cancellation down
-    // or holds it back as it does after this call.
-    final claim = _SoloClaim<S>();
+    // or holds it back as it does after this call. The cancellations point
+    // their stack trace at this call.
+    final stackTrace = StackTrace.current;
+    final claim = _SoloClaim<S>(reason: reason, stackTrace: stackTrace);
     return claim.run(() {
       for (final (_, jobs) in queued) {
         for (final job in jobs) {
@@ -773,8 +782,15 @@ abstract class SoloController<S extends Object> {
       // the call: the first error comes out once every one has.
       final cancels = <Future<void>>[];
       for (final current in running) {
+        // The one a child of it was turned away with, if any was: see
+        // [_SoloClaim._refusalOf].
+        final cancelled =
+            claim._jobs[current]?.cancelled ??
+            Cancelled.by(reason: reason, stackTrace: stackTrace);
         try {
-          cancels.add(claim.end(current, () => current.cancel(reason: reason)));
+          cancels.add(
+            claim.end(current, () => current._cancelAndWait(cancelled)),
+          );
         } on Object catch (error, stackTrace) {
           claim._fail(error, stackTrace);
         }

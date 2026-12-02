@@ -716,6 +716,13 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   void _cancelWith(Cancelled cancelled, {bool rejectable = true}) =>
       cancelWith(cancelled, rejectable: rejectable);
 
+  /// Cancels this job with [cancelled] and waits for it, as [cancel] does
+  /// with a cancellation it makes.
+  Future<void> _cancelAndWait(Cancelled cancelled) {
+    cancelWith(cancelled);
+    return untilFinished;
+  }
+
   /// What the cancellation of a [Policy.restart] came to, read right after
   /// it was asked, for the line of [Solo.debug].
   String get _restartAnswer {

@@ -56,6 +56,12 @@ final class _ClaimEntry<S extends Object> {
   /// [_SoloJob.cancelWith].
   Cancelled? held;
 
+  /// The cancellation the call is going to ask of a root it cancels, made
+  /// the first time a child of the root is turned away for it, and asked
+  /// of the root then: the child's cause is the very cancellation the root
+  /// ends with. See [_SoloClaim._refusalOf].
+  Cancelled? cancelled;
+
   /// The accumulation group of the job as it was taken: a job that ends
   /// lets go of its group, and the call tells the accumulator after that.
   /// See [_SoloClaim._shown].
@@ -78,10 +84,27 @@ final class _ClaimEntry<S extends Object> {
 /// that its own request is heard first, and of whatever is left in
 /// [release], from the `finally` of the call, with what was asked of each
 /// meanwhile.
+///
+/// A call that cancels the running jobs it takes -- `cancelAll` and a
+/// cancelling `close` -- says with what [reason], and from what
+/// [stackTrace]: a child started meanwhile under a job the cancellation is
+/// going to end at once is turned away with it, as after the call. See
+/// [_refusalFor].
 final class _SoloClaim<S extends Object> {
-  _SoloClaim() {
+  _SoloClaim({this.reason, this.stackTrace}) {
     _live++;
   }
+
+  /// The reason of the cancellation the call asks of the running jobs it
+  /// takes; null for a call that asks none of its own.
+  final CancelReason? reason;
+
+  /// Where the call was made: the stack trace of the cancellations it asks.
+  final StackTrace? stackTrace;
+
+  /// The cancellations children of a descendant were turned away with, by
+  /// the descendant: a second child gets the same one. See [_refusalOf].
+  final _refusals = Map<_SoloJob<S, S, Object?>, Cancelled>.identity();
 
   /// How many claims of the isolate have not begun their [release]: with
   /// none, a cancellation has no claim to reach, and [_reach] is not asked.
@@ -254,6 +277,49 @@ final class _SoloClaim<S extends Object> {
       }
     }
     return null;
+  }
+
+  /// The cancellation a child started now under [job] is turned away with,
+  /// because a call is about to cancel a job whose cascade reaches [job] at
+  /// once; null if none is. See [_reach].
+  static Cancelled? _refusalFor<S extends Object>(_SoloJob<S, S, Object?> job) {
+    if (_reach<S>(job) case (:final claim, :final root)) {
+      return claim._refusalOf(job, root);
+    }
+    return null;
+  }
+
+  /// The cancellation [job], which the cascade of the cancellation this
+  /// call asks of [root] reaches at once, is going to end with; null if the
+  /// call asks none of its own.
+  ///
+  /// For [root], the very one the call asks of it: made here once, and kept
+  /// in its entry for the call. For a descendant, a chain of
+  /// [ParentCancelReason] down from it, made once for every link and kept
+  /// by the link: the cascade makes a new one, with the same chain.
+  Cancelled? _refusalOf(
+    _SoloJob<S, S, Object?> job,
+    _SoloJob<S, S, Object?> root,
+  ) {
+    final reason = this.reason;
+    final entry = _jobs[root];
+    if (reason == null || entry == null) return null;
+    final cancelled = entry.cancelled ??= Cancelled.by(
+      reason: reason,
+      stackTrace: stackTrace,
+    );
+    final path = <_SoloJob<S, S, Object?>>[];
+    for (var link = job; !identical(link, root); link = link._parentJob!) {
+      path.add(link);
+    }
+    var cause = cancelled;
+    for (final link in path.reversed) {
+      cause = _refusals[link] ??= Cancelled.by(
+        reason: ParentCancelReason(cause: cause),
+        stackTrace: cancelled.stackTrace,
+      );
+    }
+    return cause;
   }
 
   /// Whether [job] is this call's now.
