@@ -352,6 +352,13 @@ abstract class SoloController<S extends Object> {
   /// on the diagnostics page.
   SoloPending? get pending => _pending;
 
+  /// The jobs of [jobs] no call has claimed: the queued work a snapshot
+  /// names. A claimed job is queued still, but the call that is saying a
+  /// line has its end in hand: see [_SoloJob._claimed].
+  static Iterable<_SoloJob<S, S, Object?>> _unclaimed<S extends Object>(
+    Iterable<_SoloJob<S, S, Object?>> jobs,
+  ) => jobs.where((job) => !job._claimed);
+
   /// What is holding [core] right now: its running job, or what a drain
   /// has still to run in it.
   SoloPending? _pendingOf(_SoloLaneCore<S> core) {
@@ -361,7 +368,7 @@ abstract class SoloController<S extends Object> {
         closing: isClosed,
         draining: _draining,
         // A copy, not a view, as below.
-        queued: List<Job<Object?>>.unmodifiable(core.queue._jobs),
+        queued: List<Job<Object?>>.unmodifiable(_unclaimed(core.queue._jobs)),
       );
     }
     if (_draining) {
@@ -375,7 +382,7 @@ abstract class SoloController<S extends Object> {
         if (core.inTransition case final job?
             when !job.isFinished && !job._ending)
           job,
-        ...core.queue._jobs,
+        ..._unclaimed(core.queue._jobs),
       ]);
       if (jobs.isNotEmpty) {
         return SoloPendingQueue(jobs);
@@ -409,7 +416,7 @@ abstract class SoloController<S extends Object> {
           job._pending(
             closing: isClosed,
             draining: _draining,
-            queued: List<Job<Object?>>.unmodifiable(queued),
+            queued: List<Job<Object?>>.unmodifiable(_unclaimed(queued)),
           ),
         ),
       );
@@ -420,7 +427,7 @@ abstract class SoloController<S extends Object> {
         if (core.inTransition case final job?
             when !job.isFinished && !job._ending)
           job,
-        for (final job in queue._jobs)
+        for (final job in _unclaimed(queue._jobs))
           if (!behind.contains(job)) job,
       ]);
       if (jobs.isNotEmpty) {
@@ -527,7 +534,8 @@ abstract class SoloController<S extends Object> {
   ///
   /// The queued jobs and the one in the window of its rules are dropped
   /// without asking; a running job is asked, and one that is not
-  /// cancellable turns the close down and stays.
+  /// cancellable or is in an uncancellable section turns the close down or
+  /// holds it back, and goes on.
   void _claimForClose() {
     for (final core in _cores) {
       final transition = core.inTransition;
@@ -538,7 +546,7 @@ abstract class SoloController<S extends Object> {
         job._claimed = true;
       }
       for (final job in core.runningJobs) {
-        job._claimIfCancellable();
+        job._claimIfCancelledAtOnce();
       }
     }
   }
@@ -1251,16 +1259,19 @@ abstract class SoloController<S extends Object> {
     final held = queue._held;
     final replaced = policy == Policy.keepLatest || policy == Policy.restart
         ? [
-            if (held != null && held.key == impl.key) held,
+            if (held != null && held.key == impl.key && !held._claimed) held,
+            // A job another call claimed is that call's to end: a
+            // replacement made from its line leaves it, as one made after
+            // it finds it gone.
             for (final other in queue._keyed(impl.key!))
-              if (!identical(other, impl)) other,
+              if (!identical(other, impl) && !other._claimed) other,
           ]
         : null;
     // Claimed before the line: see [_SoloJob._claimed]. One that is not
     // cancellable turns the removal down and stays.
     if (replaced != null) {
       for (final other in replaced) {
-        other._claimIfCancellable();
+        other._claimIfCancelledAtOnce();
       }
     }
     _debug(() {
@@ -1285,12 +1296,21 @@ abstract class SoloController<S extends Object> {
       // What the cancelled jobs' code does to this one is the queue's usual
       // business from here: a cancellation removes it, a `close` drops it
       // with the rest.
-      for (final other in replaced) {
-        // Let go just before its own removal: the ones still waiting stay
-        // claimed while the removed ones say their lines and run their
-        // finish handlers.
-        other._claimed = false;
-        queue.remove(other, reason: const ReplacedCancelReason());
+      try {
+        for (final other in replaced) {
+          // Let go just before its own removal: the ones still waiting stay
+          // claimed while the removed ones say their lines and run their
+          // finish handlers.
+          other._claimed = false;
+          queue.remove(other, reason: const ReplacedCancelReason());
+        }
+      } finally {
+        // A removal that threw -- the key's `==` or `hashCode`, asked by
+        // the index of a pool -- leaves the rest queued, and they are no
+        // longer this call's to end.
+        for (final other in replaced) {
+          other._claimed = false;
+        }
       }
       // Unless that code took [job] out again: the running job is cancelled
       // for a job that is going to run, not for one that already ended.
@@ -1387,7 +1407,9 @@ abstract class SoloController<S extends Object> {
     // may even cancel the job it is about to accept, so a job is asked
     // after the answer, too, whether it is still going to do the work.
     for (final job in queued ?? core.queue._reversed.toList()) {
-      if (test(job) && _goingOn(job)) {
+      // Asked before the predicate too: a job a call has claimed is not
+      // going to do the work, and the predicate is not asked about it.
+      if (_goingOn(job) && test(job) && _goingOn(job)) {
         return job;
       }
     }

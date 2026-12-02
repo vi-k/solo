@@ -129,13 +129,19 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   /// after the outer one would find. The call lets go of it only just before
   /// asking it to cancel, so that its own cancellation is heard; a job it
   /// drops without asking keeps the claim to its end. A job that would turn
-  /// that cancellation down is not claimed: it stays.
+  /// that cancellation down or hold it back is not claimed: it stays, and
+  /// goes on, as it does after that call.
+  ///
+  /// A call that claims a job leaves alone one another call claimed: that
+  /// one is not its to end.
   var _claimed = false;
 
-  /// Claims this job unless it turns down the cancellation the claiming
-  /// call is going to ask of it: see [_claimed].
-  void _claimIfCancellable() {
-    if (cancellable) _claimed = true;
+  /// Claims this job unless the cancellation the claiming call is going to
+  /// ask of it does not end it at once: one that is not cancellable turns
+  /// it down, one in an uncancellable section holds it back. See
+  /// [_claimed].
+  void _claimIfCancelledAtOnce() {
+    if (cancellable && !inUncancellableSection) _claimed = true;
   }
 
   _SoloJob(
