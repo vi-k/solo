@@ -267,12 +267,24 @@ final class _SoloClaim<S extends Object> {
       _fail(error, stackTrace);
       rethrow;
     } finally {
-      try {
-        job._drainWaiting();
-      } on Object catch (error, stackTrace) {
-        _fail(error, stackTrace);
-      }
+      _drainAndShow(job, entry);
+    }
+  }
+
+  /// Makes what was asked of [job] while this call had it, and tells the
+  /// accumulator of a group the call hid that it is hidden no more. An error
+  /// of either -- a timer the zone does not start included -- is kept for
+  /// [release], and keeps neither the other nor the next job from the call.
+  void _drainAndShow(_SoloJob<S, S, Object?> job, _ClaimEntry? entry) {
+    try {
+      job._drainWaiting();
+    } on Object catch (error, stackTrace) {
+      _fail(error, stackTrace);
+    }
+    try {
       _shown(job, entry);
+    } on Object catch (error, stackTrace) {
+      _fail(error, stackTrace);
     }
   }
 
@@ -331,21 +343,19 @@ final class _SoloClaim<S extends Object> {
   /// Lets go of every job this call still has, in the order they were taken,
   /// each with what was asked of it meanwhile.
   ///
-  /// One that throws does not keep the rest: the first error of the call
-  /// is rethrown once every one is let go of. Holds nothing afterwards.
+  /// A job stays the call's until its turn comes: a descendant that the
+  /// cascade of a request made of its parent reaches is still one the call
+  /// took for that cascade, and a hidden group of an accumulator is still
+  /// hidden when the group before it is let go of. One that throws does not
+  /// keep the rest: the first error of the call is rethrown once every one
+  /// is let go of. Holds nothing afterwards.
   void release() {
     releasing = true;
-    final jobs = [..._jobs.entries];
-    _jobs.clear();
     _root = null;
-    for (final MapEntry(key: job, value: entry) in jobs) {
-      if (!_letGo(job)) continue;
-      try {
-        job._drainWaiting();
-      } on Object catch (error, stackTrace) {
-        _fail(error, stackTrace);
-      }
-      _shown(job, entry);
+    while (_jobs.isNotEmpty) {
+      final job = _jobs.keys.first;
+      final entry = _jobs.remove(job);
+      if (_letGo(job)) _drainAndShow(job, entry);
     }
     final failure = _failure;
     _failure = null;

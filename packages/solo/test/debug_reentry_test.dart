@@ -300,6 +300,7 @@ typedef _Raw = ({
     void Function(List<int> events) handle, {
     required Object key,
     AccumulationTiming? timing,
+    AccumulationPolicy policy,
   })
   collect,
 });
@@ -338,11 +339,16 @@ _Raw _raw(String kind) {
         lastJobWhere: solo.lastJobWhere,
         pending: () => solo.pending,
         setState: solo.externalSetState,
-        collect: (handle, {required key, timing}) =>
-            solo.collect<int, int, void>(
+        collect:
+            (
+              handle, {
+              required key,
+              timing,
+              policy = AccumulationPolicy.join,
+            }) => solo.collect<int, int, void>(
               (ctx, events) async => handle(events),
               key: key,
-              policy: AccumulationPolicy.join,
+              policy: policy,
               timing: timing,
             ),
       );
@@ -370,11 +376,16 @@ _Raw _raw(String kind) {
         lastJobWhere: lanes.q.lastJobWhere,
         pending: () => lanes.q.pending,
         setState: lanes.setState,
-        collect: (handle, {required key, timing}) =>
-            lanes.q.collect<int, int, void>(
+        collect:
+            (
+              handle, {
+              required key,
+              timing,
+              policy = AccumulationPolicy.join,
+            }) => lanes.q.collect<int, int, void>(
               (ctx, events) async => handle(events),
               key: key,
-              policy: AccumulationPolicy.join,
+              policy: policy,
               timing: timing,
             ),
       );
@@ -3353,6 +3364,147 @@ void main() {
           [1],
         ]);
         async.elapse(const Duration(seconds: 1));
+      });
+    });
+
+    for (final kind in _kinds) {
+      test('a descendant the cascade of its parent reaches as the call lets '
+          'go of them ends with that cascade, not with a cancel asked of it '
+          'after, in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final resume = Completer<void>.sync();
+          final gate = Completer<void>();
+          late ChildJob<void> child;
+          late ChildJob<void> leaf;
+          final root = raw.enqueue((ctx) async {
+            child = ctx.child<void>((ctx) async {
+              leaf = ctx.child<void>((ctx) async {
+                ctx.onCancel(() {
+                  if (!gate.isCompleted) gate.complete();
+                });
+                await gate.future;
+              });
+              await ctx.run(leaf);
+            });
+            ctx.run(child).ignore();
+            await resume.future;
+            await ctx.uncancellable(() => gate.future);
+          }, key: 'k');
+          async.flushMicrotasks();
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            // The root holds back the close: the cancels below wait for
+            // the close to let go of the child and the leaf, in that order.
+            resume.complete();
+            child.cancel().ignore();
+            leaf.cancel().ignore();
+          });
+          raw.controller.close().ignore();
+          async.flushMicrotasks();
+          expect(child.outcome, _manual);
+          expect(leaf.outcome, _parent);
+          expect(root.outcome, _closed);
+        });
+      });
+    }
+
+    test('a group a thrown key lets go of behind one the call removed starts '
+        'once a place is free, not one interval later, in a pool', () {
+      fakeAsync((async) {
+        final raw = _raw('pool');
+        final started = <String>[];
+        final accumulator = raw.collect(
+          (events) => started.add('$events@${async.elapsed.inMilliseconds}'),
+          key: 'k',
+          timing: _throttle,
+          policy: AccumulationPolicy.adjacent,
+        );
+        final gate = Completer<void>();
+        raw
+          ..enqueue((ctx) => gate.future, key: 'a')
+          ..enqueue((ctx) => gate.future, key: 'b');
+        async.flushMicrotasks();
+        // Both groups are hidden as the first job is removed: `[3]` is the
+        // first one after them only if the call removes both.
+        raw
+            .enqueue((ctx) async {}, key: 'x')
+            .whenFinished((_) => accumulator.add(3));
+        accumulator.add(1);
+        // Two jobs of the key between the groups: the removal of the first
+        // asks the key whether a running job holds it, and throws, before
+        // it touches the queue. `[2]` stays.
+        final key = _HookKey('y');
+        raw
+          ..enqueue((ctx) async {}, key: key)
+          ..enqueue((ctx) async {}, key: key);
+        accumulator.add(2);
+        async.elapse(const Duration(milliseconds: 150));
+        key.hooks.add(() => throw StateError('key'));
+        expect(raw.queue.clear, throwsA(isA<StateError>()));
+        gate.complete();
+        async.flushMicrotasks();
+        expect(started, ['[2]@150']);
+        async.elapse(const Duration(milliseconds: 100));
+        expect(started, ['[2]@150', '[3]@250']);
+        async.elapse(const Duration(seconds: 1));
+      });
+    });
+
+    test('a timer that does not start as a call lets go of a group keeps '
+        'none of the jobs after it, and the first error comes out, in a '
+        'pool', () {
+      fakeAsync((async) {
+        var refuse = false;
+        runZoned(
+          () {
+            final raw = _raw('pool');
+            final accumulator = raw.collect(
+              (events) {},
+              key: 'k',
+              timing: _throttle,
+            );
+            final gate = Completer<void>();
+            final root = raw.enqueue((ctx) => gate.future, key: 'a');
+            raw.enqueue((ctx) => gate.future, key: 'b');
+            async.flushMicrotasks();
+            late final SoloJob<Object?> group;
+            raw.enqueue((ctx) async {}, key: 'x').whenFinished((_) {
+              // `[3]` waits for the hidden group; the cancel of the group
+              // waits for the call to let go of it, and its removal then
+              // starts the interval of `[3]`, which the zone refuses.
+              accumulator.add(3);
+              group.cancel().ignore();
+              refuse = true;
+            });
+            final key = _HookKey('y');
+            raw
+              ..enqueue((ctx) async {}, key: key)
+              ..enqueue((ctx) async {}, key: key);
+            accumulator.add(1);
+            group = raw.lastJobWhere((job) => job.isQueued)!;
+            // The interval of `[1]` is over: `[3]` starts one of its own.
+            async.elapse(const Duration(milliseconds: 150));
+            key.hooks.add(() => throw StateError('key'));
+            expect(
+              raw.controller.cancelAll,
+              throwsA(
+                isA<StateError>().having((e) => e.message, 'message', 'key'),
+              ),
+            );
+            refuse = false;
+            root.cancel().ignore();
+            async.flushMicrotasks();
+            expect(root.isCancelled, isTrue);
+            gate.complete();
+            async.elapse(const Duration(seconds: 1));
+          },
+          zoneSpecification: ZoneSpecification(
+            createTimer: (self, parent, zone, duration, callback) {
+              if (refuse) throw StateError('timer');
+              return parent.createTimer(zone, duration, callback);
+            },
+          ),
+        );
       });
     });
 
