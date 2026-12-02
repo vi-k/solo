@@ -501,10 +501,10 @@ abstract class SoloController<S extends Object> {
         // Cleared before the line: a `close` its callback makes finds the
         // drain already given way and does not give it way again.
         _draining = false;
-        final (claim, foreign) = _claimForClose();
+        final claim = _claimForClose();
         claim.run(() {
           _debug(() => 'close: the drain gives way');
-          _stopWork(closing, _closeStackTrace!, claim, foreign);
+          _stopWork(closing, _closeStackTrace!, claim);
         });
       }
       return closing.future;
@@ -516,10 +516,10 @@ abstract class SoloController<S extends Object> {
     final stackTrace = _closeStackTrace = StackTrace.current;
     switch (mode) {
       case SoloCloseMode.cancel:
-        final (claim, foreign) = _claimForClose();
+        final claim = _claimForClose();
         claim.run(() {
           _debug(() => 'close');
-          _stopWork(completer, stackTrace, claim, foreign);
+          _stopWork(completer, stackTrace, claim);
         });
       case SoloCloseMode.drain:
         // Set before the line: a cancelling `close` its callback makes finds
@@ -535,63 +535,48 @@ abstract class SoloController<S extends Object> {
   }
 
   /// Takes every job [_stopWork] is about to end, before the line that
-  /// says the close: see [_SoloClaim]. Returns the claim, and the jobs
-  /// another call had already: the close leaves their ends to that call and
-  /// waits for them.
+  /// says the close: see [_SoloClaim]. A job another call has gets the
+  /// close in its queue: the close leaves its end to that call and waits
+  /// for it, unless that call lets go of it unended and hands it over.
   ///
   /// The queued jobs and the one in the window of its rules are dropped
   /// without asking; a running job is asked, and one that is not
   /// cancellable or is in an uncancellable section turns the close down or
   /// holds it back, and goes on. The descendants of a running job it takes
   /// are taken with it: see [_SoloClaim.takeTree].
-  (_SoloClaim<S>, Set<_SoloJob<S, S, Object?>>) _claimForClose() {
+  _SoloClaim<S> _claimForClose() {
     final claim = _SoloClaim<S>();
-    final foreign = Set<_SoloJob<S, S, Object?>>.identity();
     for (final core in _cores) {
       final transition = core.inTransition;
       if (transition != null && !transition.isFinished && !transition._ending) {
-        if (transition._owner != null) {
-          foreign.add(transition);
-        } else {
-          claim.take(transition, _ClaimKind.drop, force: true);
-        }
+        claim.take(transition, _ClaimKind.drop, force: true);
       }
       for (final job in core.queue._jobs) {
-        if (job._owner != null) {
-          foreign.add(job);
-        } else {
-          claim.take(job, _ClaimKind.drop, force: true);
-        }
+        claim.take(job, _ClaimKind.drop, force: true);
       }
-      for (final job in core.runningJobs) {
-        if (job._owner != null) {
-          foreign.add(job);
-        } else {
-          claim.takeTree(job);
-        }
-      }
+      core.runningJobs.forEach(claim.takeTree);
     }
-    return (claim, foreign);
+    return claim;
   }
 
   /// Drops the queues, cancels the current jobs and finishes [completer]
   /// once they are over: what [SoloCloseMode.cancel] means.
   ///
-  /// [claim] has the jobs the close took, and [foreign] are the jobs
-  /// another call had before the close: see [_claimForClose].
+  /// [claim] has the jobs the close took. One another call has when the
+  /// close comes to it is that call's to end: the close's own request waits
+  /// in its queue, and the close waits for it. See [_claimForClose].
   void _stopWork(
     Completer<void> completer,
     StackTrace stackTrace,
     _SoloClaim<S> claim,
-    Set<_SoloJob<S, S, Object?>> foreign,
   ) {
     _cancelTimers();
     // Jobs the pump has decided the end of and is saying so: closing leaves
     // the end to the pump, but it waits for it like for a running job. See
     // [_SoloJob._ending].
     final ending = <_SoloJob<S, S, Object?>>[];
-    // Jobs another call claimed: that call ends them, or lets go of them
-    // and the close's cancellation, which waits for it, ends them. See
+    // Jobs another call has: that call ends them, or lets go of them and
+    // the close's cancellation, which waits for it, ends them. See
     // [_SoloJob._closedUnderClaim].
     final claimed = <_SoloJob<S, S, Object?>>[];
     Cancelled dropped() => Cancelled.by(
@@ -607,8 +592,11 @@ abstract class SoloController<S extends Object> {
       if (transition == null || transition.isFinished) continue;
       if (transition._ending) {
         ending.add(transition);
-      } else if (foreign.contains(transition)) {
-        transition._cancelWith(dropped(), rejectable: false);
+      } else if (claim.isForeign(transition)) {
+        claim.end(
+          transition,
+          () => transition._cancelWith(dropped(), rejectable: false),
+        );
         claimed.add(transition);
       } else {
         // Held by the pump, which is about to launch it: closing takes this
@@ -622,10 +610,9 @@ abstract class SoloController<S extends Object> {
     // queue still full, whichever core they look at.
     final queued = [for (final core in _cores) ...core.queue._drain()];
     for (final job in queued) {
-      if (foreign.contains(job)) {
-        job
-          .._closedUnderClaim = true
-          .._cancelWith(dropped(), rejectable: false);
+      if (claim.isForeign(job)) {
+        job._closedUnderClaim = true;
+        claim.end(job, () => job._cancelWith(dropped(), rejectable: false));
         claimed.add(job);
       } else {
         claim.end(job, () => job._drop(dropped()));
@@ -646,10 +633,10 @@ abstract class SoloController<S extends Object> {
         reason: const ClosedCancelReason(),
         stackTrace: stackTrace,
       );
-      if (foreign.contains(current)) {
+      if (claim.isForeign(current)) {
         // Another call is about to cancel it: the close's cancellation
         // waits for that call to let go of it.
-        current._cancelWith(cancelled);
+        claim.end(current, () => current._cancelWith(cancelled));
         continue;
       }
       // The close took it before its line, and makes its end now: the

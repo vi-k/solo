@@ -14,14 +14,31 @@ enum _ClaimKind {
   below,
 }
 
-/// What a claim knows of one job it has taken.
+/// What a claim knows of one job it has taken, or would have taken had
+/// another call not had it.
 final class _ClaimEntry<S extends Object> {
-  _ClaimEntry(this.kind, this.root);
+  _ClaimEntry(
+    this.kind,
+    this.root, {
+    required this.force,
+    required this.recorded,
+  });
 
   final _ClaimKind kind;
 
   /// For a job of kind [_ClaimKind.below], the root it was taken with.
   final _SoloJob<S, S, Object?>? root;
+
+  /// Whether the call takes it whether it is cancellable or not.
+  final bool force;
+
+  /// Whether the job was another call's, and this call waits in its queue
+  /// as a [_ClaimRequest]: see [_SoloClaim.take].
+  bool recorded;
+
+  /// Whether the call is still going to ask the job to end: no longer once
+  /// it has asked, in [_SoloClaim.end].
+  bool active = true;
 }
 
 /// The jobs one call of the controller that ends jobs -- a replacing
@@ -53,6 +70,10 @@ final class _SoloClaim<S extends Object> {
   /// [release] rethrows.
   (Object, StackTrace)? _failure;
 
+  /// Whether [release] has begun: from then on no job is handed over to
+  /// this call, which has nothing left to ask of it. See [_hand].
+  bool releasing = false;
+
   /// Takes [job] for this call as a job of [kind]; whether it did.
   ///
   /// Not a job whose end is decided already, one that is over or cancelled,
@@ -61,11 +82,36 @@ final class _SoloClaim<S extends Object> {
   /// of it does not end at once: one that is not cancellable turns it down,
   /// one in an uncancellable section holds it back. A job not taken stays,
   /// and goes on, as it does after that call.
+  ///
+  /// A job another call has, which this one would take were it free, gets
+  /// this call in its queue instead, as a [_ClaimRequest]: if that call
+  /// lets go of it unended, it is handed over to this one before anything
+  /// asked of it after this call. See [_hand].
   bool take(
     _SoloJob<S, S, Object?> job,
     _ClaimKind kind, {
     bool force = false,
     _SoloJob<S, S, Object?>? root,
+  }) {
+    if (_jobs.containsKey(job) || !_takes(job, force: force)) return false;
+    final entry = _jobs[job] = _ClaimEntry(
+      kind,
+      root,
+      force: force,
+      recorded: job._owner != null,
+    );
+    if (entry.recorded) {
+      (job._waiting ??= []).add(_ClaimRequest(this));
+      return false;
+    }
+    job._owner = this;
+    return true;
+  }
+
+  /// Whether the rules of [take] let a call take [job], whoever has it.
+  static bool _takes<S extends Object>(
+    _SoloJob<S, S, Object?> job, {
+    required bool force,
   }) {
     if (job.isFinished ||
         job._ending ||
@@ -73,10 +119,24 @@ final class _SoloClaim<S extends Object> {
         job._heldCancellation != null) {
       return false;
     }
-    if (!force && (!job._isCancellable || job._inSection)) return false;
-    if (job._owner != null) return false;
+    return force || (job._isCancellable && !job._inSection);
+  }
+
+  /// Takes [job], which another call let go of unended, if this call is
+  /// still waiting for it and the rules of [take] let it; whether it did.
+  /// What was asked of the job after this call waits for this call then.
+  bool _hand(_SoloJob<S, S, Object?> job) {
+    final entry = _jobs[job];
+    if (releasing ||
+        entry == null ||
+        !entry.recorded ||
+        !entry.active ||
+        job._owner != null ||
+        !_takes(job, force: entry.force)) {
+      return false;
+    }
+    entry.recorded = false;
     job._owner = this;
-    _jobs[job] = _ClaimEntry(kind, root);
     return true;
   }
 
@@ -106,6 +166,10 @@ final class _SoloClaim<S extends Object> {
   /// Whether [job] is this call's now.
   bool owns(_SoloJob<S, S, Object?> job) => identical(job._owner, this);
 
+  /// Whether [job] is another call's now.
+  bool isForeign(_SoloJob<S, S, Object?> job) =>
+      job._owner != null && !owns(job);
+
   /// Whether [job] was taken as a descendant of a root the call cancels:
   /// the cascade of that cancellation is the end the call took it for.
   bool _isBelow(_SoloJob<S, S, Object?> job) =>
@@ -118,10 +182,27 @@ final class _SoloClaim<S extends Object> {
   /// what was asked of it meanwhile is made right after, so that the call's
   /// own request is heard first.
   ///
+  /// Another call's job that this call waits for is asked in the place of
+  /// that wait in its queue, ahead of what was asked of it after this call:
+  /// see [_SoloJob._askingFor]. Any other job is asked as it is.
+  ///
   /// An error of [ask] comes out of here; one of what was asked meanwhile
   /// is kept for [release], and the call goes on to its next job.
   R end<R>(_SoloJob<S, S, Object?> job, R Function() ask) {
-    if (!owns(job)) return ask();
+    final entry = _jobs[job];
+    entry?.active = false;
+    if (!owns(job)) {
+      if (entry == null || !entry.recorded || job._owner == null) {
+        return ask();
+      }
+      final asking = job._askingFor;
+      job._askingFor = this;
+      try {
+        return ask();
+      } finally {
+        job._askingFor = asking;
+      }
+    }
     job._owner = null;
     try {
       return ask();
@@ -184,6 +265,7 @@ final class _SoloClaim<S extends Object> {
   /// One that throws does not keep the rest: the first error of the call
   /// is rethrown once every one is let go of. Holds nothing afterwards.
   void release() {
+    releasing = true;
     final jobs = [..._jobs.keys];
     _jobs.clear();
     _root = null;
@@ -235,4 +317,13 @@ final class _CancelRequest extends _Request {
 
   final Cancelled cancelled;
   final bool rejectable;
+}
+
+/// A call that would have taken a job another call had: the job is handed
+/// over to it, if that call lets go of it unended, in the order it came.
+/// See [_SoloClaim.take].
+final class _ClaimRequest<S extends Object> extends _Request {
+  const _ClaimRequest(this.claim);
+
+  final _SoloClaim<S> claim;
 }

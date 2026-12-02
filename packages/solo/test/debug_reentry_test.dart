@@ -213,6 +213,21 @@ final class _TwoLanes extends SoloLanes<int> {
 /// The kinds [_target] makes.
 const _kinds = ['Solo', 'lane', 'pool'];
 
+/// The reason a test's own `cancelAll` gives.
+final class _AllReason extends CancelReason {
+  const _AllReason();
+
+  @override
+  String get name => 'all';
+}
+
+/// A cancellation for [_AllReason].
+final _all = isA<Cancelled>().having(
+  (cancelled) => cancelled.reason,
+  'reason',
+  isA<_AllReason>(),
+);
+
 /// The jobs a drain or a full pool has still to run, as [pending] lists
 /// them.
 List<Job<Object?>> _waiting(SoloPending? pending) => switch (pending) {
@@ -2265,10 +2280,11 @@ void main() {
           Solo.debug = (said) {
             if (asked || !said.contains('enqueue')) return;
             asked = true;
+            // The first cancel waits for the restart; the clear takes the
+            // new job out, which lets go of the running job with it.
+            root.cancel(reason: const DuplicateCancelReason()).ignore();
             raw.queue.clear();
-            root
-              ..cancel(reason: const DuplicateCancelReason()).ignore()
-              ..cancel().ignore();
+            root.cancel().ignore();
           };
           raw.enqueue((ctx) async {}, key: 'k', policy: Policy.restart);
           Solo.debug = null;
@@ -2792,5 +2808,156 @@ void main() {
         });
       });
     }
+    for (final handedOver in [false, true]) {
+      test(
+        handedOver
+            ? 'a running job handed over to a cancelAll before it got there '
+                  'ends with its reason in a pool'
+            : 'a running job let go of unended ends with the reason of the '
+                  'cancelAll that waited for it, not of a handler nested in '
+                  'it, in a pool',
+        () {
+          fakeAsync((async) {
+            final lanes = _Lanes(pool: true);
+            final gate = Completer<void>();
+            late SoloJob<void> b;
+            void removeB() => lanes.q.queue.remove(b, force: true);
+            final r = lanes.q.enqueue<int, void>(
+              (ctx) => gate.future,
+              key: 'k',
+            );
+            lanes.q.enqueue<int, void>((ctx) async {
+              ctx.onCancel(removeB);
+              await gate.future;
+            }, key: 'k2');
+            async.flushMicrotasks();
+            lanes.q.enqueue<int, void>((ctx) async {}, key: 'k3').whenFinished((
+              _,
+            ) {
+              r.cancel().ignore();
+              if (handedOver) removeB();
+            });
+            lanes.q
+                .enqueue<int, void>((ctx) async {}, key: 'k')
+                .whenFinished(
+                  (_) => lanes.cancelAll(reason: const _AllReason()).ignore(),
+                );
+            b = lanes.q.job<int, void>(
+              (ctx) async {},
+              key: 'k',
+              cancellable: false,
+            );
+            lanes.q.enqueueJob(b, policy: Policy.restart);
+            gate.complete();
+            async.flushMicrotasks();
+            expect(r.outcome, _all);
+          });
+        },
+      );
+    }
+
+    for (final kind in _kinds) {
+      test('the running job a removed restart lets go of goes to a nested '
+          'cancelAll, and a droppable from its handler runs in a $kind', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          final gate = Completer<void>();
+          final r = owner.enqueueJob(owner.make('R', body: () => gate.future));
+          async.flushMicrotasks();
+          owner
+              .enqueueJob(owner.make('A'))
+              .whenFinished((_) => owner.controller.cancelAll().ignore());
+          var extra = 0;
+          SoloJob<void>? d;
+          final b = owner.make('b')
+            ..whenFinished((_) {
+              d = owner.enqueueJob(
+                owner.make('d', body: () async => extra++),
+                policy: Policy.droppable,
+              );
+            });
+          owner.enqueueJob(b, policy: Policy.restart);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(identical(d, r), isFalse);
+          expect(d?.outcome, isA<Done<void>>());
+          expect(extra, 1);
+          expect(r.outcome, _manual);
+        });
+      });
+    }
+
+    test('a claim that has begun its release gets no job handed over in a '
+        'pool', () {
+      fakeAsync((async) {
+        final lanes = _Lanes(pool: true);
+        final gate = Completer<void>();
+        final key = _HookKey('x');
+        final root = lanes.q.enqueue<int, void>((ctx) => gate.future, key: 'k');
+        lanes.q.enqueue<int, void>((ctx) => gate.future, key: 'y');
+        async.flushMicrotasks();
+        late SoloJob<void> b;
+        lanes.q.enqueue<int, void>((ctx) async {}, key: 'q').whenFinished((_) {
+          // Waits for the cancelAll, which lets go of it unremoved: the
+          // removal of the next job asks its key, which throws.
+          b.cancel().ignore();
+          key.hooks.add(() => throw StateError('key'));
+        });
+        // Two of the key: the queue asks it as it takes the first out.
+        lanes.q
+          ..enqueue<int, void>((ctx) async {}, key: key)
+          ..enqueue<int, void>((ctx) async {}, key: key);
+        Object? thrown;
+        lanes.q.enqueue<int, void>((ctx) async {}, key: 'k').whenFinished((_) {
+          try {
+            lanes.cancelAll().ignore();
+          } on Object catch (error) {
+            thrown = error;
+          }
+        });
+        b = lanes.q.job<int, void>((ctx) async {}, key: 'k');
+        lanes.q.enqueueJob(b, policy: Policy.restart);
+        expect(thrown, isStateError);
+        expect(b.outcome, _manual);
+        expect(lanes.q.lastJobWhere((job) => identical(job, root)), same(root));
+        gate.complete();
+        async.flushMicrotasks();
+        expect(root.outcome, isA<Done<void>>());
+      });
+    });
+
+    test('a nested call without force leaves a job that is not cancellable '
+        'to the call that has force, and it stays visible, in a pool', () {
+      fakeAsync((async) {
+        final raw = _raw('pool');
+        final gate = Completer<void>();
+        final key = _HookKey('h');
+        raw
+          ..enqueue((ctx) => gate.future, key: 'x')
+          ..enqueue((ctx) => gate.future, key: 'y');
+        async.flushMicrotasks();
+        raw.enqueue((ctx) async {}, key: 'p').whenFinished((_) {
+          raw.queue.clear();
+          key.hooks.add(() => throw StateError('key'));
+        });
+        // Two of the key: the queue asks it as it takes the first out, and
+        // the removal throws before it reaches [j].
+        raw
+          ..enqueue((ctx) async {}, key: key)
+          ..enqueue((ctx) async {}, key: key);
+        final j = raw.enqueue((ctx) async {}, key: 'j', cancellable: false);
+        Object? thrown;
+        try {
+          raw.queue.clear(force: true);
+        } on Object catch (error) {
+          thrown = error;
+        }
+        expect(thrown, isStateError);
+        expect(j.outcome, isNull);
+        expect(raw.lastJobWhere((job) => identical(job, j)), same(j));
+        gate.complete();
+        async.flushMicrotasks();
+      });
+    });
   });
 }

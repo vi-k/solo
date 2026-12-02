@@ -138,6 +138,11 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   /// to cancel too, and that waits in [_waiting] for the call to let go.
   var _closedUnderClaim = false;
 
+  /// The call that is asking this job, another call's, to end in the place
+  /// of its [_ClaimRequest]: the cancellation it asks takes that place in
+  /// [_waiting]. See [_SoloClaim.end].
+  _SoloClaim<S>? _askingFor;
+
   /// The call of the [Policy.restart] that queued this job, which holds the
   /// running job of its key to cancel for it. Let go of when this job ends
   /// first: the restart has nothing left to cancel it for, and a call made
@@ -149,15 +154,17 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   bool get _hidden => _owner?.hides(this) ?? false;
 
   /// Makes what [_waiting] holds, in order, until one request ends or
-  /// cancels this job. One that throws -- a removal whose key throws -- does
-  /// not take the next ones away: the first error is rethrown after them.
+  /// cancels this job, or hands it over to a call that waits for it: what
+  /// comes after that waits for that call. One that throws -- a removal
+  /// whose key throws -- does not take the next ones away: the first error
+  /// is rethrown after them.
   void _drainWaiting() {
     final waiting = _waiting;
     if (waiting == null) return;
     _waiting = null;
     (Object, StackTrace)? failure;
-    for (final request in waiting) {
-      if (isFinished || isCancelled) break;
+    for (final (index, request) in waiting.indexed) {
+      if (isFinished || isCancelled || _owner != null) break;
       switch (request) {
         case _CancelRequest(:final cancelled, :final rejectable):
           try {
@@ -165,6 +172,12 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
           } on Object catch (error, stackTrace) {
             failure ??= (error, stackTrace);
           }
+        case _ClaimRequest<S>(:final claim):
+          if (claim._hand(this)) {
+            _waiting = [...waiting.skip(index + 1), ...?_waiting];
+          }
+        case _ClaimRequest():
+          break;
       }
     }
     if (failure case (final error, final stackTrace)) {
@@ -261,10 +274,22 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
         _owner = null;
       } else {
         // A call is about to end it: the cancellation waits for that call
-        // to let go of it. See [_owner].
-        (_waiting ??= []).add(
-          _CancelRequest(cancelled, rejectable: rejectable),
-        );
+        // to let go of it, in the place of the call that asks it, if it
+        // waits there too. See [_owner] and [_askingFor].
+        final request = _CancelRequest(cancelled, rejectable: rejectable);
+        final waiting = _waiting ??= [];
+        final asking = _askingFor;
+        final place = asking == null
+            ? -1
+            : waiting.indexWhere(
+                (other) =>
+                    other is _ClaimRequest<S> && identical(other.claim, asking),
+              );
+        if (place < 0) {
+          waiting.add(request);
+        } else {
+          waiting[place] = request;
+        }
         return;
       }
     }
