@@ -12,8 +12,8 @@
   `close: draining` cancels the work instead of letting the drain run, and one
   made on the line `close: the drain gives way` no longer repeats that line.
 - A state set by a `Solo.debug` callback on the `state:` line of another change
-  reaches `onChange`, the observers and the listeners before that change, so
-  the last change they hear is the state the controller holds.
+  is taken before that change, and `onChange`, the observers and the listeners
+  hear the two in that order instead of hearing the older one last.
 
 ## 2.1.1
 
