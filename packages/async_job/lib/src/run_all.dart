@@ -153,7 +153,7 @@ final class _RunAllGroup<T> {
         // out of the group. The child does not join the branches, or the
         // group would report it a second time as a failure nobody chose.
         _refusal = (error, stackTrace);
-        if (identical(error, _ctx.pendingCancel)) {
+        if (identical(error, _ctx.childRefusal)) {
           _turnAwayTheRest(index + 1);
         }
         break;
@@ -295,7 +295,7 @@ final class _RunAllGroup<T> {
   /// left them under a parent cancelled before the call. An engine refusing
   /// one of them is the answer `run` would give, and it comes out instead.
   void _turnAwayTheRest(int from) {
-    final pending = _ctx.pendingCancel;
+    final pending = _ctx.childRefusal;
     for (final child in _children.skip(from)) {
       try {
         _ctx.startChild(child);

@@ -7,6 +7,12 @@
   deadline from a request with a `TimeoutCancelReason` given by hand, which the
   type of the reason cannot. It turns false once the deadline is lifted and a
   request that arrived behind it takes its place.
+- `JobContextBase.childRefusal`, for an engine: the cancellation a child
+  started now is turned away with. It answers the cancellation the job has
+  accepted, and an override may answer one its domain knows the job is about to
+  accept: `run`, `start`, `runAll` and every branch of a group turn the child
+  away with it at once, as they do once the job has accepted it. While the
+  answer stays the same it is the same instance.
 
 ## 1.0.6
 

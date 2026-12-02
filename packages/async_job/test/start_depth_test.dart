@@ -1099,7 +1099,11 @@ void main() {
   test(
     'a group cut short while it formed stops its branches with the body',
     () async {
-      final torn = NoStackForContextJob(key: 'torn');
+      late NoStackForGroupContext groupCtx;
+      final torn = NoStackForContextJob(
+        key: 'torn',
+        onNoStack: () => groupCtx.outOfStack = true,
+      );
       final sibling = ProbeJob<void>(
         (ctx) => ctx.abandonable(() => Completer<void>().future),
         key: 'sibling',
@@ -1112,7 +1116,7 @@ void main() {
         root = NoStackForGroupJob<void>((ctx) async {
           // The start of `torn` is cut short, and so is the group on its
           // way to answering for it.
-          ctx.outOfStack = true;
+          groupCtx = ctx;
           try {
             await ctx.runAll(<ChildJob<void>>[sibling, torn]);
           } on Object catch (error) {
@@ -1157,14 +1161,18 @@ void main() {
   test(
     'a branch at a barrier of a group cut short is let go with the body',
     () async {
-      final torn = NoStackForContextJob(key: 'torn');
+      late NoStackForGroupContext groupCtx;
+      final torn = NoStackForContextJob(
+        key: 'torn',
+        onNoStack: () => groupCtx.outOfStack = true,
+      );
       final sibling = ProbeJob<void>((ctx) async {}, key: 'sibling');
       bool? runningInBody;
       final zone = <Object>[];
       late NoStackForGroupJob<void> root;
       runZonedGuarded(() {
         root = NoStackForGroupJob<void>((ctx) async {
-          ctx.outOfStack = true;
+          groupCtx = ctx;
           try {
             await ctx.runAll(<ChildJob<void>>[sibling, torn]);
           } on Object {

@@ -188,10 +188,16 @@ final class UnstartableJob<T> extends JobBase<T> implements ChildJob<T> {
 /// yet.
 final class NoStackForContextJob extends JobBase<void>
     implements ChildJob<void> {
-  NoStackForContextJob({super.key});
+  /// Called just before the stack runs out.
+  final void Function()? onNoStack;
+
+  NoStackForContextJob({super.key, this.onNoStack});
 
   @override
-  JobContextBase createContext() => throw const StackOverflowError();
+  JobContextBase createContext() {
+    onNoStack?.call();
+    throw const StackOverflowError();
+  }
 
   @override
   Future<void> execute(covariant ProbeContext ctx) async =>
@@ -274,7 +280,10 @@ final class HardToEndTimedJob extends JobBase<void> implements ChildJob<void> {
 ///
 /// Stands in for the bottom of a stack under a group that is still
 /// forming: a child of the group refused to start, and the first thing the
-/// group does about it is ask the context whether the job is cancelled.
+/// group does about it is ask the context whether the job is cancelled. The
+/// child that refused arms [NoStackForGroupContext.outOfStack] as it does,
+/// through [NoStackForContextJob.onNoStack]: the group asks the same question
+/// before every start as well.
 final class NoStackForGroupJob<T> extends JobBase<T> implements ChildJob<T> {
   final Future<T> Function(NoStackForGroupContext ctx) _body;
 

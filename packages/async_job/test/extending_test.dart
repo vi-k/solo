@@ -267,6 +267,49 @@ final class RuleBroken implements Exception {
   const RuleBroken();
 }
 
+/// An engine whose domain knows the job is about to accept a cancellation
+/// and turns children away with it before it does.
+final class DoomedJob<T> extends JobBase<T> implements ChildJob<T> {
+  DoomedJob(this._body);
+
+  final Future<T> Function(DoomingContext ctx) _body;
+
+  void launch() => start();
+
+  @override
+  JobContextBase createContext() => DoomingContext(this);
+
+  @override
+  Future<T> execute(covariant DoomingContext ctx) => _body(ctx);
+}
+
+final class DoomingContext extends JobContextBase {
+  DoomingContext(super.owner);
+
+  /// The cancellation the job is about to accept.
+  Cancelled? doom;
+
+  @override
+  Cancelled? get childRefusal => super.childRefusal ?? doom;
+
+  /// Accepts [doom], as the domain promised.
+  void fall() => cancelOwnJob(doom!);
+}
+
+Cancelled freshDoom() => Cancelled.by(
+  reason: const RuleReason(),
+  // A fresh instance: the refusal is told by identity.
+  stackTrace: StackTrace.current,
+);
+
+/// [child] was turned away with [doom] before its body ran.
+void expectTurnedAway(Job<Object?> child, Cancelled doom) {
+  expect(child.outcome, isA<Cancelled>());
+  final outcome = child.outcome! as Cancelled;
+  expect(outcome.started, isFalse);
+  expect((outcome.reason as ParentCancelReason).cause, same(doom));
+}
+
 void main() {
   test(
     "the engine's observer answers for the failure a group did not throw",
@@ -904,6 +947,173 @@ void main() {
           );
         });
       }
+    });
+  });
+
+  group('childRefusal', () {
+    test('turns run away at once with the cancellation of the domain', () {
+      fakeAsync((async) {
+        final doom = freshDoom();
+        var bodyRan = false;
+        late ChildJob<int> child;
+        Object? thrown;
+        DoomedJob<void>((ctx) async {
+          child = ctx.child((_) async {
+            bodyRan = true;
+            return 1;
+          });
+          ctx.doom = doom;
+          try {
+            ctx.run(child).ignore();
+          } on Object catch (error) {
+            thrown = error;
+          }
+          ctx.fall();
+        }).launch();
+        async.flushMicrotasks();
+        expect(thrown, same(doom));
+        expectTurnedAway(child, doom);
+        expect(bodyRan, isFalse);
+      });
+    });
+
+    test('turns start away at once with the cancellation of the domain', () {
+      fakeAsync((async) {
+        final doom = freshDoom();
+        late ChildJob<int> child;
+        Object? thrown;
+        DoomedJob<void>((ctx) async {
+          child = ctx.child((_) async => 1);
+          ctx.doom = doom;
+          try {
+            ctx.start(child);
+          } on Object catch (error) {
+            thrown = error;
+          }
+          ctx.fall();
+        }).launch();
+        async.flushMicrotasks();
+        expect(thrown, same(doom));
+        expectTurnedAway(child, doom);
+      });
+    });
+
+    test('turns every branch of runAll away, from the call itself', () {
+      fakeAsync((async) {
+        final doom = freshDoom();
+        late List<ChildJob<int>> branches;
+        Object? thrown;
+        DoomedJob<void>((ctx) async {
+          branches = [ctx.child((_) async => 1), ctx.child((_) async => 2)];
+          ctx.doom = doom;
+          try {
+            ctx.runAll(branches).ignore();
+          } on Object catch (error) {
+            thrown = error;
+          }
+          ctx.fall();
+        }).launch();
+        async.flushMicrotasks();
+        expect(thrown, same(doom), reason: 'thrown, not handed to the future');
+        for (final branch in branches) {
+          expectTurnedAway(branch, doom);
+        }
+      });
+    });
+
+    test('turns an empty group away as well', () {
+      fakeAsync((async) {
+        final doom = freshDoom();
+        Object? thrown;
+        DoomedJob<void>((ctx) async {
+          ctx.doom = doom;
+          try {
+            ctx.runAll(<ChildJob<int>>[]).ignore();
+          } on Object catch (error) {
+            thrown = error;
+          }
+          ctx.fall();
+        }).launch();
+        async.flushMicrotasks();
+        expect(thrown, same(doom));
+      });
+    });
+
+    test('turns the rest of a group away once a branch dooms the job', () {
+      fakeAsync((async) {
+        final doom = freshDoom();
+        late List<ChildJob<int>> branches;
+        Object? error;
+        DoomedJob<void>((ctx) async {
+          branches = [
+            ctx.child((_) async {
+              ctx.doom = doom;
+              await delay(10);
+              return 1;
+            }),
+            ctx.child((_) async => 2),
+            ctx.child((_) async => 3),
+          ];
+          try {
+            await ctx.runAll(branches);
+          } on Object catch (e) {
+            error = e;
+          }
+        }).launch();
+        async.elapse(const Duration(milliseconds: 50));
+        expect(error, same(doom));
+        expectTurnedAway(branches[1], doom);
+        expectTurnedAway(branches[2], doom);
+      });
+    });
+
+    test('lets an engine refusing the adoption answer for the rest', () {
+      fakeAsync((async) {
+        final doom = freshDoom();
+        late List<ChildJob<int>> branches;
+        Object? error;
+        DoomedJob<void>((ctx) async {
+          branches = [
+            ctx.child((_) async {
+              ctx.doom = doom;
+              await delay(10);
+              return 1;
+            }),
+            ctx.child((_) async => 2),
+            UnadoptableJob((_) async => 3),
+          ];
+          try {
+            await ctx.runAll(branches);
+          } on Object catch (e) {
+            error = e;
+          }
+        }).launch();
+        async.elapse(const Duration(milliseconds: 50));
+        expect(error, isA<ArgumentError>(), reason: 'the answer run gives');
+        expectTurnedAway(branches[1], doom);
+      });
+    });
+
+    test('a domain that does not override it refuses as before', () {
+      fakeAsync((async) {
+        final cancelled = freshDoom();
+        late ChildJob<int> child;
+        Object? thrown;
+        late final ProbeJob<void> job;
+        job = ProbeJob<void>((ctx) async {
+          child = ctx.child((_) async => 1);
+          job.cancelBy(cancelled, rejectable: false);
+          try {
+            ctx.run(child).ignore();
+          } on Object catch (error) {
+            thrown = error;
+          }
+        });
+        job.launch();
+        async.flushMicrotasks();
+        expect(thrown, same(cancelled));
+        expectTurnedAway(child, cancelled);
+      });
     });
   });
 }

@@ -573,6 +573,20 @@ abstract class JobContextBase implements JobContext {
   @protected
   Cancelled? get pendingCancel => _owner._pendingCancel;
 
+  /// The cancellation a child started now is turned away with: the one the
+  /// job has accepted, or one its domain knows the job is about to accept.
+  ///
+  /// The core asks it in [startChild] and before and inside a group of
+  /// children, and turns the child away with
+  /// `ParentCancelReason(cause: refusal)`; `run` and `start` throw the
+  /// refusal itself. An override answers `super.childRefusal` or a
+  /// cancellation of its own. While the answer stays the same it is the same
+  /// instance: a group tells a refusal by identity. An answer of its own
+  /// means the job is about to accept that very instance, or one this one is
+  /// the cause of the cascade of.
+  @visibleForOverriding
+  Cancelled? get childRefusal => pendingCancel;
+
   /// Throws the cancellation the job has accepted, or the one it ended with: a
   /// job an engine finished by hand has no [pendingCancel], and its
   /// cancellation lives in the outcome alone.
@@ -1223,7 +1237,7 @@ abstract class JobContextBase implements JobContext {
     for (final child in branches) {
       _checkChild(child, 'children');
     }
-    if (_owner.pendingCancel case final pending?) {
+    if (childRefusal case final pending?) {
       // Every branch turned away, not the first one alone: the rest would be
       // left `created`, and whoever awaits one of them would wait for good. An
       // engine refusing the adoption is a different answer, and the one `run`
@@ -1306,7 +1320,7 @@ abstract class JobContextBase implements JobContext {
       .._observer ??= _owner._observer
       .._parent = _owner
       .._level = _owner.level + 1;
-    if (_owner.pendingCancel case final pending?) {
+    if (childRefusal case final pending?) {
       throw _refuseChild(child, pending);
     }
     _startAdopted(child);
