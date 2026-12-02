@@ -484,8 +484,10 @@ abstract class SoloController<S extends Object> {
     final closing = _closing;
     if (closing != null) {
       if (_draining && mode == SoloCloseMode.cancel) {
-        _debug(() => 'close: the drain gives way');
+        // Cleared before the line: a `close` its callback makes finds the
+        // drain already given way and does not give it way again.
         _draining = false;
+        _debug(() => 'close: the drain gives way');
         _stopWork(closing, _closeStackTrace!);
       }
       return closing.future;
@@ -500,8 +502,10 @@ abstract class SoloController<S extends Object> {
         _debug(() => 'close');
         _stopWork(completer, stackTrace);
       case SoloCloseMode.drain:
-        _debug(() => 'close: draining');
+        // Set before the line: a cancelling `close` its callback makes finds
+        // a drain to give way.
         _draining = true;
+        _debug(() => 'close: draining');
         // Even with nothing running: an idle controller closes from the
         // pump like any other, on a microtask, so `onClose` never arrives
         // from inside `close`.

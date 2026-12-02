@@ -71,11 +71,31 @@ typedef _Enqueue =
   throw ArgumentError.value(kind, 'kind');
 }
 
+/// Runs [body] in [fakeAsync] with [Solo.debug] collecting the lines, unless
+/// [body] sets a callback of its own, and returns the lines.
+List<String> _lines(void Function(FakeAsync async, List<String> lines) body) {
+  final lines = <String>[];
+  Solo.debug = lines.add;
+  try {
+    fakeAsync((async) => body(async, lines));
+  } finally {
+    Solo.debug = null;
+  }
+  return lines;
+}
+
 /// The outcome of a job that a policy replaced.
 final _replaced = isA<Cancelled>().having(
   (c) => c.reason,
   'reason',
   isA<ReplacedCancelReason>(),
+);
+
+/// The outcome of a job that closing cancelled.
+final _closed = isA<Cancelled>().having(
+  (c) => c.reason,
+  'reason',
+  isA<ClosedCancelReason>(),
 );
 
 /// The kinds [_target] makes.
@@ -168,6 +188,72 @@ void main() {
           });
         });
       }
+    }
+  });
+
+  group('close from the drain lines', () {
+    for (final kind in _kinds) {
+      test('a cancelling close from the line close: draining cancels the work '
+          'of a $kind', () {
+        late SoloJob<void> a;
+        late SoloJob<void> b;
+        final lines = _lines((async, lines) {
+          final (controller, enqueue) = _target(kind);
+          final gate = Completer<void>();
+          a = enqueue('a', body: () => gate.future);
+          b = enqueue('b');
+          async.flushMicrotasks();
+          var nested = false;
+          Solo.debug = (line) {
+            lines.add(line);
+            if (nested || line != 'close: draining') return;
+            nested = true;
+            controller.close().ignore();
+          };
+          controller.close(mode: SoloCloseMode.drain).ignore();
+          expect(controller.isDraining, isFalse);
+          gate.complete();
+          async.flushTimers();
+        });
+        expect(a.outcome, _closed);
+        expect(b.outcome, _closed);
+        expect(lines.where((l) => l.startsWith('close')), [
+          'close: draining',
+          'close: the drain gives way',
+          'closed',
+        ]);
+      });
+
+      test('a cancelling close from the line the drain gives way says it once '
+          'in a $kind', () {
+        late SoloJob<void> a;
+        late SoloJob<void> b;
+        final lines = _lines((async, lines) {
+          final (controller, enqueue) = _target(kind);
+          final gate = Completer<void>();
+          a = enqueue('a', body: () => gate.future);
+          b = enqueue('b');
+          async.flushMicrotasks();
+          var nested = false;
+          Solo.debug = (line) {
+            lines.add(line);
+            if (nested || line != 'close: the drain gives way') return;
+            nested = true;
+            controller.close().ignore();
+          };
+          controller.close(mode: SoloCloseMode.drain).ignore();
+          controller.close().ignore();
+          gate.complete();
+          async.flushTimers();
+        });
+        expect(a.outcome, _closed);
+        expect(b.outcome, _closed);
+        expect(lines.where((l) => l.startsWith('close')), [
+          'close: draining',
+          'close: the drain gives way',
+          'closed',
+        ]);
+      });
     }
   });
 }
