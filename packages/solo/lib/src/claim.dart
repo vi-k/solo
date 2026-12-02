@@ -73,6 +73,16 @@ final class _ClaimEntry<S extends Object> {
 /// [release], from the `finally` of the call, with what was asked of each
 /// meanwhile.
 final class _SoloClaim<S extends Object> {
+  _SoloClaim() {
+    _live++;
+  }
+
+  /// How many claims of the isolate have not begun their [release]: with
+  /// none, a cancellation has no claim to reach, and [_reach] is not asked.
+  /// Shared by every controller, which costs a walk up and no more: a claim
+  /// answers only for the jobs it has.
+  static int _live = 0;
+
   /// The jobs taken, in the order they were taken: a root before its
   /// descendants.
   final _jobs = Map<_SoloJob<S, S, Object?>, _ClaimEntry<S>>.identity();
@@ -203,6 +213,35 @@ final class _SoloClaim<S extends Object> {
       }
     }
     return true;
+  }
+
+  /// The claim whose cancellation of a root reaches [job] at once, by its
+  /// cascade, and that root; null if none does.
+  ///
+  /// A walk up from [job]: every link has to pass the rules [take] takes a
+  /// descendant by, the first one a call has as a root of kind
+  /// [_ClaimKind.cancel] or [_ClaimKind.order] is the answer, and any other
+  /// link a call has ends the walk with none. A link a call has as
+  /// [_ClaimKind.below] is only a link: once a restart lets go of its root,
+  /// the descendants stay its own while the root goes to another call,
+  /// whose cascade reaches them still. A loop and not a recursion: a deep
+  /// tree must not run the stack out before the cancellation is asked.
+  static ({_SoloClaim<S> claim, _SoloJob<S, S, Object?> root})?
+  _reach<S extends Object>(_SoloJob<S, S, Object?>? job) {
+    for (var link = job; link != null; link = link._parentJob) {
+      if (_kindOf(link, _ClaimKind.below, force: false) == null) return null;
+      final owner = link._owner;
+      if (owner == null) continue;
+      switch (owner._jobs[link]?.kind) {
+        case _ClaimKind.cancel || _ClaimKind.order:
+          return (claim: owner, root: link);
+        case _ClaimKind.below:
+          continue;
+        case _ClaimKind.drop || null:
+          return null;
+      }
+    }
+    return null;
   }
 
   /// Whether [job] is this call's now.
@@ -351,6 +390,7 @@ final class _SoloClaim<S extends Object> {
   /// keep the rest: the first error of the call is rethrown once every one
   /// is let go of. Holds nothing afterwards.
   void release() {
+    if (!releasing) _live--;
     releasing = true;
     _root = null;
     while (_jobs.isNotEmpty) {

@@ -169,6 +169,13 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   /// comes after that waits for that call. One that throws -- a removal
   /// whose key throws -- does not take the next ones away: the first error
   /// is rethrown after them.
+  ///
+  /// A cancellation made from here that [cancelWith] gives to a call whose
+  /// root it reaches would end the loop with the rest of the requests left
+  /// out. It does not come to that: only [_SoloClaim.release] drains a
+  /// descendant, and by then the root is let go of; a root is handed over
+  /// only to a call that is alive, nested in the one that had it, and over
+  /// before it.
   void _drainWaiting() {
     final waiting = _waiting;
     if (waiting == null) return;
@@ -277,6 +284,21 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
     // Its end is decided and about to be made, or made: see [_ending]. Not
     // kept for a call either: a job over has no cancellation to wait for.
     if (_ending || isFinished) return;
+    // A running job a call does not have, whose ancestor that call is about
+    // to cancel: the cascade of that cancellation ends it at once, and is
+    // the end the call takes it for, as [_SoloClaim.takeTree] takes the
+    // descendants it finds. Not a job that has not started: the refusal the
+    // core makes of a child of a doomed job, or a cancel from the start rule
+    // of a child, turns it away now. Not a cascade either: it comes once its
+    // parent is cancelled, and the walk ends there.
+    if (_owner == null &&
+        isRunning &&
+        _SoloClaim._live > 0 &&
+        !_isCascade(cancelled)) {
+      if (_SoloClaim._reach<S>(_parentJob) case (:final claim, :final root)) {
+        claim.take(this, _ClaimKind.below, root: root);
+      }
+    }
     if (_owner case final owner?) {
       if (owner._isBelow(this) && _isCascade(cancelled)) {
         // The cascade of the cancellation the call asked of an ancestor, or
