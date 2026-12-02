@@ -3098,5 +3098,86 @@ void main() {
         });
       });
     }
+    for (final kind in _kinds) {
+      test("a running job in an uncancellable section ends with the call's "
+          'reason, not the one its handler asked, and stays visible in a '
+          '$kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final release = Completer<void>();
+          final gate = Completer<void>();
+          final root = raw.enqueue(
+            (ctx) => ctx.uncancellable(() => release.future),
+            key: 'k',
+          );
+          // A second place taken: the job below waits in a pool too.
+          if (kind == 'pool') raw.enqueue((ctx) => gate.future, key: 'y');
+          async.flushMicrotasks();
+          SoloJob<Object?>? found;
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            root.cancel().ignore();
+            found = raw.lastJobWhere((job) => identical(job, root));
+          });
+          raw.controller.close().ignore();
+          expect(found, same(root));
+          release.complete();
+          gate.complete();
+          async.flushMicrotasks();
+          expect(root.outcome, _closed);
+        });
+      });
+
+      test('a cancellation of the keep rule deferred behind a held one ends '
+          'an ordered running job, and the close ends in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final root = raw.enqueue(
+            (ctx) => ctx.uncancellable(() => gate.future),
+            key: 'k',
+            keepWhile: (state) => state == 0,
+          );
+          if (kind == 'pool') raw.enqueue((ctx) => gate.future, key: 'y');
+          async.flushMicrotasks();
+          raw
+              .enqueue((ctx) async {}, key: 'q')
+              .whenFinished((_) => raw.setState(1));
+          var closed = false;
+          raw.controller.close().then((_) => closed = true).ignore();
+          gate.complete();
+          async.flushMicrotasks();
+          expect(root.outcome, _rejected);
+          expect(closed, isTrue);
+        });
+      });
+
+      test('a running job that entered its section during the call is '
+          'visible in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final gate = Completer<void>();
+          final resume = Completer<void>.sync();
+          final root = raw.enqueue((ctx) async {
+            final child = ctx.child<void>((ctx) => gate.future);
+            final ran = ctx.run(child);
+            await resume.future;
+            await ctx.uncancellable(() => gate.future);
+            await ran;
+          }, key: 'k');
+          if (kind == 'pool') raw.enqueue((ctx) => gate.future, key: 'y');
+          async.flushMicrotasks();
+          SoloJob<Object?>? found;
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            // The root enters its section here, taken by the cancelAll.
+            resume.complete();
+            found = raw.lastJobWhere((job) => identical(job, root));
+          });
+          raw.controller.cancelAll().ignore();
+          expect(found, same(root));
+          gate.complete();
+          async.flushMicrotasks();
+        });
+      });
+    }
   });
 }

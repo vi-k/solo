@@ -12,6 +12,12 @@ enum _ClaimKind {
   /// A descendant of a root of kind [cancel]: the cascade of the
   /// cancellation the call asks of that root ends it.
   below,
+
+  /// A running root job in an uncancellable section, which holds back the
+  /// cancellation the call is going to ask: the call keeps its place ahead
+  /// of a cancellation asked of it meanwhile, but does not hide it, and
+  /// takes none of its descendants.
+  order,
 }
 
 /// What a claim knows of one job it has taken, or would have taken had
@@ -24,7 +30,9 @@ final class _ClaimEntry<S extends Object> {
     required this.recorded,
   });
 
-  final _ClaimKind kind;
+  /// What the call does with the job: decided as it is taken, and again
+  /// when it is handed over. See [_SoloClaim._kindOf].
+  _ClaimKind kind;
 
   /// For a job of kind [_ClaimKind.below], the root it was taken with.
   final _SoloJob<S, S, Object?>? root;
@@ -97,9 +105,11 @@ final class _SoloClaim<S extends Object> {
     bool force = false,
     _SoloJob<S, S, Object?>? root,
   }) {
-    if (_jobs.containsKey(job) || !_takes(job, force: force)) return false;
+    if (_jobs.containsKey(job)) return false;
+    final taken = _kindOf(job, kind, force: force);
+    if (taken == null) return false;
     final entry = _jobs[job] = _ClaimEntry(
-      kind,
+      taken,
       root,
       force: force,
       recorded: job._owner != null,
@@ -112,18 +122,27 @@ final class _SoloClaim<S extends Object> {
     return true;
   }
 
-  /// Whether the rules of [take] let a call take [job], whoever has it.
-  static bool _takes<S extends Object>(
-    _SoloJob<S, S, Object?> job, {
+  /// The kind the rules of [take] let a call take [job] as, whoever has
+  /// it, for a call that means [kind]; null if they do not let it.
+  ///
+  /// A running root the call is going to cancel that is in an uncancellable
+  /// section is taken as [_ClaimKind.order]: the cancellation it holds back
+  /// keeps its place ahead of the ones asked of it meanwhile.
+  static _ClaimKind? _kindOf<S extends Object>(
+    _SoloJob<S, S, Object?> job,
+    _ClaimKind kind, {
     required bool force,
   }) {
     if (job.isFinished ||
         job._ending ||
         job.isCancelled ||
         job._heldCancellation != null) {
-      return false;
+      return null;
     }
-    return force || (job._isCancellable && !job._inSection);
+    if (force) return kind;
+    if (!job._isCancellable) return null;
+    if (!job._inSection) return kind;
+    return kind == _ClaimKind.cancel ? _ClaimKind.order : null;
   }
 
   /// Takes [job], which another call let go of unended, if this call is
@@ -135,11 +154,18 @@ final class _SoloClaim<S extends Object> {
         entry == null ||
         !entry.recorded ||
         !entry.active ||
-        job._owner != null ||
-        !_takes(job, force: entry.force)) {
+        job._owner != null) {
       return false;
     }
-    entry.recorded = false;
+    final kind = _kindOf(
+      job,
+      entry.kind == _ClaimKind.order ? _ClaimKind.cancel : entry.kind,
+      force: entry.force,
+    );
+    if (kind == null) return false;
+    entry
+      ..kind = kind
+      ..recorded = false;
     job._owner = this;
     return true;
   }
@@ -153,8 +179,12 @@ final class _SoloClaim<S extends Object> {
   /// descendant not taken the walk does not go: the cascade does not reach
   /// below it at once. A loop and not a recursion: a deep tree must not run
   /// the stack out before the call has asked anything.
+  ///
+  /// A root in an uncancellable section is taken as [_ClaimKind.order],
+  /// with no descendant: the cancellation it holds back reaches none.
   bool takeTree(_SoloJob<S, S, Object?> root) {
     if (!take(root, _ClaimKind.cancel)) return false;
+    if (_jobs[root]?.kind == _ClaimKind.order) return true;
     final parents = <_SoloJob<S, S, Object?>>[root];
     while (parents.isNotEmpty) {
       for (final child in parents.removeLast()._children) {
@@ -179,8 +209,24 @@ final class _SoloClaim<S extends Object> {
   bool _isBelow(_SoloJob<S, S, Object?> job) =>
       _jobs[job]?.kind == _ClaimKind.below;
 
-  /// Whether this call hides [job] from the lookups of the controller.
-  bool hides(_SoloJob<S, S, Object?> job) => owns(job);
+  /// Whether this call hides [job] from the lookups of the controller,
+  /// asked now: a job it is going to end and that the end it is going to
+  /// ask ends at once.
+  ///
+  /// Not one of kind [_ClaimKind.order], nor a root of kind
+  /// [_ClaimKind.cancel] that has entered an uncancellable section since:
+  /// the cancellation holds back, and a call made after this one finds it
+  /// running. A descendant is hidden only while its root is.
+  bool hides(_SoloJob<S, S, Object?> job) {
+    final entry = _jobs[job];
+    if (entry == null || !owns(job)) return false;
+    return switch (entry.kind) {
+      _ClaimKind.drop => true,
+      _ClaimKind.cancel => !job._inSection,
+      _ClaimKind.below => entry.root != null && hides(entry.root!),
+      _ClaimKind.order => false,
+    };
+  }
 
   /// Lets go of [job], if it is this call's, and asks it to end with [ask]:
   /// what was asked of it meanwhile is made right after, so that the call's
