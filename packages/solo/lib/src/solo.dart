@@ -523,7 +523,9 @@ abstract class SoloController<S extends Object> {
     // another core still waits.
     for (final core in _cores) {
       final transition = core.inTransition;
-      if (transition != null && !transition.isFinished) {
+      // Unless the pump has decided its end already and is saying so: see
+      // [_SoloJob._ending].
+      if (transition != null && !transition.isFinished && !transition._ending) {
         // Held by the pump, which is about to launch it: closing takes this
         // one the way it takes the queue, without asking, and ahead of it,
         // as the queue's own removals do.

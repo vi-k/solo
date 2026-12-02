@@ -17,9 +17,10 @@
 - A job whose end a `Solo.debug` line announces ends that way: dropped by a
   closed controller, as a duplicate of `Policy.droppable`, replaced by
   `Policy.keepLatest` or `Policy.restart`, turned down by its start rules, or
-  failed by a rule that threw. A `cancel()` of it made by the callback on that
-  line no longer replaces the reason with `manual`, and a `Policy.droppable`
-  call of its key made there no longer gets that job back but queues its own.
+  failed by a rule that threw. A `cancel()` or a cancelling `close()` the
+  callback makes on that line no longer replaces that end, and a
+  `Policy.droppable` call of its key made there no longer gets that job back
+  but queues its own.
 - `SoloQueue.remove` and `SoloQueue.clear` count only the jobs that call took
   out: a not cancellable job that refused them and that a `Solo.debug` callback
   then removed with `force: true` on the line of the refusal is counted by the

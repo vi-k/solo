@@ -536,6 +536,50 @@ void main() {
     }
   });
 
+  group('close from the lines that drop a job', () {
+    for (final kind in _kinds) {
+      for (final rule in ['turned down', 'threw']) {
+        test('a cancelling close from the line of a job whose rule $rule '
+            'keeps its end in a $kind', () {
+          final errors = <Object>[];
+          late SoloJob<void> mine;
+          late SoloJob<void> behind;
+          var nested = false;
+          fakeAsync((async) {
+            // The failure of the rule is reported, as the rules say;
+            // collected here and asserted outside the zone.
+            runZonedGuarded(() {
+              final owner = _owner(kind);
+              mine = owner.enqueueJob(
+                owner.make(
+                  'mine',
+                  canStart: (state) =>
+                      rule == 'threw' ? throw StateError('rule') : false,
+                ),
+              );
+              behind = owner.enqueueJob(owner.make('behind'));
+              Solo.debug = (line) {
+                if (nested ||
+                    !(line.contains('drop Job(k: mine)') ||
+                        line.contains('rule of Job(k: mine) threw'))) {
+                  return;
+                }
+                nested = true;
+                owner.controller.close().ignore();
+              };
+              async.flushMicrotasks();
+              Solo.debug = null;
+            }, (error, stackTrace) => errors.add(error));
+          });
+          expect(nested, isTrue);
+          expect(mine.outcome, rule == 'threw' ? isA<Failed>() : _rejected);
+          expect(behind.outcome, _closed);
+          expect(errors, hasLength(rule == 'threw' ? 1 : 0));
+        });
+      }
+    }
+  });
+
   group('droppable from the lines that drop a job', () {
     for (final kind in _kinds) {
       for (final rule in ['turned down', 'threw']) {
