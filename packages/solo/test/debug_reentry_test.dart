@@ -3226,6 +3226,66 @@ void main() {
           async.flushMicrotasks();
         });
       });
+
+      test('a running job a call took in its section is not found once it '
+          'leaves it, in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final release = Completer<void>.sync();
+          final gate = Completer<void>();
+          final root = raw.enqueue((ctx) async {
+            await ctx.uncancellable(() => release.future);
+            await ctx.abandonable(() => gate.future);
+          }, key: 'k');
+          if (kind == 'pool') raw.enqueue((ctx) => gate.future, key: 'y');
+          async.flushMicrotasks();
+          SoloJob<Object?>? found;
+          var newBodyRan = false;
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            // The section closes here, and the cancellation the call is
+            // going to ask now ends the root at once.
+            release.complete();
+            found = raw.lastJobWhere((job) => identical(job, root));
+            raw.enqueue(
+              (ctx) async => newBodyRan = true,
+              key: 'k',
+              policy: Policy.droppable,
+            );
+          });
+          raw.controller.cancelAll().ignore();
+          expect(found, isNull);
+          gate.complete();
+          async.flushMicrotasks();
+          expect(newBodyRan, isTrue);
+        });
+      });
+
+      test('a running job a call took in its section is found again once '
+          'it enters a section anew, in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final release = Completer<void>.sync();
+          final again = Completer<void>.sync();
+          final gate = Completer<void>();
+          final root = raw.enqueue((ctx) async {
+            await ctx.uncancellable(() => release.future);
+            await again.future;
+            await ctx.uncancellable(() => gate.future);
+          }, key: 'k');
+          if (kind == 'pool') raw.enqueue((ctx) => gate.future, key: 'y');
+          async.flushMicrotasks();
+          SoloJob<Object?>? found;
+          raw.enqueue((ctx) async {}, key: 'q').whenFinished((_) {
+            release.complete();
+            again.complete();
+            found = raw.lastJobWhere((job) => identical(job, root));
+          });
+          raw.controller.cancelAll().ignore();
+          expect(found, same(root));
+          gate.complete();
+          async.flushMicrotasks();
+        });
+      });
     }
     test('an overflow on the first running job still cancels the second '
         'after a cancelAll in a pool', () {

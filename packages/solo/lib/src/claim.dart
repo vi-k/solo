@@ -15,8 +15,9 @@ enum _ClaimKind {
 
   /// A running root job in an uncancellable section, which holds back the
   /// cancellation the call is going to ask: the call keeps its place ahead
-  /// of a cancellation asked of it meanwhile, but does not hide it, and
-  /// takes none of its descendants.
+  /// of a cancellation asked of it meanwhile, and takes none of its
+  /// descendants. It hides the job only while the job is out of a section,
+  /// where the cancellation the call is going to ask ends it at once.
   order,
 }
 
@@ -220,18 +221,18 @@ final class _SoloClaim<S extends Object> {
   /// asked now: a job it is going to end and that the end it is going to
   /// ask ends at once.
   ///
-  /// Not one of kind [_ClaimKind.order], nor a root of kind
-  /// [_ClaimKind.cancel] that has entered an uncancellable section since:
-  /// the cancellation holds back, and a call made after this one finds it
-  /// running. A descendant is hidden only while its root is.
+  /// Not a root of kind [_ClaimKind.cancel] or [_ClaimKind.order] while it
+  /// is in an uncancellable section: the cancellation holds back, and a call
+  /// made after this one finds it running. A root the call took in a section
+  /// is hidden once it leaves it. A descendant is hidden only while its root
+  /// is.
   bool hides(_SoloJob<S, S, Object?> job) {
     final entry = _jobs[job];
     if (entry == null || !owns(job)) return false;
     return switch (entry.kind) {
       _ClaimKind.drop => true,
-      _ClaimKind.cancel => !job._inSection,
+      _ClaimKind.cancel || _ClaimKind.order => !job._inSection,
       _ClaimKind.below => entry.root != null && hides(entry.root!),
-      _ClaimKind.order => false,
     };
   }
 
