@@ -14,6 +14,19 @@
 - A state set by a `Solo.debug` callback on the `state:` line of another change
   is taken before that change, and `onChange`, the observers and the listeners
   hear the two in that order instead of hearing the older one last.
+- A job whose end a `Solo.debug` line announces ends that way: dropped by a
+  closed controller, as a duplicate of `Policy.droppable`, replaced by
+  `Policy.keepLatest` or `Policy.restart`, turned down by its start rules, or
+  failed by a rule that threw. A `cancel()` of it made by the callback on that
+  line no longer replaces the reason with `manual`, and a `Policy.droppable`
+  call of its key made there no longer gets that job back but queues its own.
+- `SoloQueue.remove` and `SoloQueue.clear` count only the jobs that call took
+  out: a not cancellable job that refused them and that a `Solo.debug` callback
+  then removed with `force: true` on the line of the refusal is counted by the
+  forced call alone.
+- A `throttle(startAtOnce: false)` accumulator whose group a `Solo.debug`
+  callback cancels on its `enqueue` line, and adds the next event to a new
+  group there, counts the interval before that group as before the first one.
 
 ## 2.1.1
 

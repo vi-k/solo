@@ -1125,6 +1125,8 @@ abstract class SoloController<S extends Object> {
     // job enqueued twice throws above and keeps the one it has.
     if (core is _SoloPoolCore<S>) impl._writer = ++core._writers;
     if (isClosed && duplicate == null) {
+      // Decided before the line: see [_SoloJob._ending].
+      impl._ending = true;
       _debug(() => core.said('enqueue $impl: closed'));
       impl._drop(
         Cancelled.by(
@@ -1141,6 +1143,8 @@ abstract class SoloController<S extends Object> {
       // caller, and before any code of the caller runs below; a `then` its
       // own caller took before stays.
       duplicate._requireShared(_handedBack);
+      // Decided before the line: see [_SoloJob._ending].
+      impl._ending = true;
       _debug(() {
         final name = '$duplicate';
         final line = 'enqueue $impl: duplicate of $name';
@@ -1360,7 +1364,10 @@ abstract class SoloController<S extends Object> {
 
   /// Whether [job] is still going to do its work: neither cancelled nor
   /// finished.
-  static bool _goingOn(Job<Object?> job) => !job.isCancelled && !job.isFinished;
+  ///
+  /// A job whose end is decided is not: see [_SoloJob._ending].
+  static bool _goingOn(Job<Object?> job) =>
+      !job.isCancelled && !job.isFinished && !(job is _SoloJob && job._ending);
 
   void _onJobFinished(_SoloJob<S, S, Object?> job) {
     var wasCurrent = false;
@@ -1490,6 +1497,8 @@ abstract class SoloController<S extends Object> {
           // core tells the observer of a failure handed in, and of one handed
           // to a job the rule has already ended — cancelled, or dropped by a
           // `close` made from inside it.
+          // Decided before the line: see [_SoloJob._ending].
+          job._ending = true;
           _debug(() => core.said('rule of $job threw: $error'));
           job._drop(Failed(error, stackTrace));
           continue;
@@ -1519,6 +1528,7 @@ abstract class SoloController<S extends Object> {
           // Said here, where the queue lets the job go: the line after it,
           // if any, is `queue has no ready jobs`, which reads as if the job
           // had never been queued.
+          job._ending = true;
           _debug(() => core.said('drop $job: $cancelled'));
           job._drop(cancelled);
           continue;
@@ -1595,6 +1605,8 @@ abstract class SoloController<S extends Object> {
         try {
           rejection = job._rejectStart(_state);
         } on Object catch (error, stackTrace) {
+          // Decided before the line: see [_SoloJob._ending].
+          job._ending = true;
           _debug(() => core.said('rule of $job threw: $error'));
           job._drop(Failed(error, stackTrace));
           continue;
@@ -1612,6 +1624,7 @@ abstract class SoloController<S extends Object> {
             description: rejection,
             stackTrace: StackTrace.current,
           );
+          job._ending = true;
           _debug(() => core.said('drop $job: $cancelled'));
           job._drop(cancelled);
           continue;

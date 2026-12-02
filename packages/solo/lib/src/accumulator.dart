@@ -190,10 +190,12 @@ final class _SoloAccumulator<S extends Object, W extends S, E, V, T>
       final idle = _isIdle;
       final group = _AccumulationGroup(this, _seed(event), _snapshot);
       final job = _enqueue(_job(group));
-      if (job.isQueued && group._open) {
-        group._accepted();
-        if (idle) _armCooldown();
-      }
+      if (job.isQueued && group._open) group._accepted();
+      // Asked of the accumulator, not of this group: the line its enqueue
+      // says is foreign code, and it may cancel the group and add an event
+      // that opens another one, which waits for the interval as this one
+      // would have.
+      if (idle && !_isIdle) _armCooldown();
       return job;
     }
     final group = previous._accumulation! as _AccumulationGroup<V>;

@@ -239,18 +239,17 @@ final class _SoloQueue<S extends Object> implements SoloQueue {
         !(_has(job) || identical(job, _held))) {
       return false;
     }
-    job._cancelWith(
-      Cancelled.by(
-        reason: reason,
-        started: false,
-        stackTrace: StackTrace.current,
-      ),
-      rejectable: !force,
+    final cancelled = Cancelled.by(
+      reason: reason,
+      started: false,
+      stackTrace: StackTrace.current,
     );
-    // The job answers a rejectable cancellation itself, and a job that
-    // refused is still here: membership is the answer, not a second check.
-    // The held one is in no list, and a cancellation it takes ends it.
-    return !_has(job) && !identical(job, _held);
+    job._cancelWith(cancelled, rejectable: !force);
+    // The job answers a rejectable cancellation itself, and a job not yet
+    // started that takes it ends with it. Whether the job is still here is
+    // not the answer: a job that refused says so in a line of
+    // [Solo.debug], and a removal made from there takes it out.
+    return identical(job.outcome, cancelled);
   }
 
   @override

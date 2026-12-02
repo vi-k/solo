@@ -71,6 +71,64 @@ typedef _Enqueue =
   throw ArgumentError.value(kind, 'kind');
 }
 
+/// A controller of a kind [_target] makes, and its lane, pool or own queue:
+/// what makes a job of the key `k` without queueing it, what queues a job
+/// made so, and the queue.
+typedef _Owner = ({
+  SoloController<int> controller,
+  SoloJob<void> Function(
+    String name, {
+    bool Function(int state)? canStart,
+    bool cancellable,
+    Future<void> Function()? body,
+  })
+  make,
+  SoloJob<void> Function(SoloJob<void> job, {Policy policy}) enqueueJob,
+  SoloQueue queue,
+});
+
+/// The [_Owner] of a controller of [kind].
+_Owner _owner(String kind) {
+  Future<void> Function(SoloContext<int, int>) run(
+    Future<void> Function()? body,
+  ) =>
+      (ctx) => (body ?? () async {})();
+  switch (kind) {
+    case 'Solo':
+      final solo = _Solo();
+      return (
+        controller: solo,
+        make: (name, {canStart, cancellable = true, body}) =>
+            solo.job<int, void>(
+              run(body),
+              key: 'k',
+              describe: () => name,
+              canStart: canStart,
+              cancellable: cancellable,
+            ),
+        enqueueJob: solo.enqueueJob,
+        queue: solo.queue,
+      );
+    case 'lane' || 'pool':
+      final lanes = _Lanes(pool: kind == 'pool');
+      return (
+        controller: lanes,
+        make: (name, {canStart, cancellable = true, body}) =>
+            lanes.q.job<int, void>(
+              run(body),
+              key: 'k',
+              describe: () => name,
+              canStart: canStart,
+              cancellable: cancellable,
+            ),
+        enqueueJob: (job, {policy = Policy.sequential}) =>
+            lanes.q.enqueueJob(job, policy: policy),
+        queue: lanes.q.queue,
+      );
+  }
+  throw ArgumentError.value(kind, 'kind');
+}
+
 /// Runs [body] in [fakeAsync] with [Solo.debug] collecting the lines, unless
 /// [body] sets a callback of its own, and returns the lines.
 List<String> _lines(void Function(FakeAsync async, List<String> lines) body) {
@@ -96,6 +154,20 @@ final _closed = isA<Cancelled>().having(
   (c) => c.reason,
   'reason',
   isA<ClosedCancelReason>(),
+);
+
+/// The outcome of a job a [Policy.droppable] call dropped as a duplicate.
+final _duplicate = isA<Cancelled>().having(
+  (c) => c.reason,
+  'reason',
+  isA<DuplicateCancelReason>(),
+);
+
+/// The outcome of a job its start rules turned down.
+final _rejected = isA<Cancelled>().having(
+  (c) => c.reason,
+  'reason',
+  isA<RulesCancelReason>(),
 );
 
 /// The kinds [_target] makes.
@@ -340,5 +412,244 @@ void main() {
         expect(errors, hasLength(kind == 'ifFailed' ? 1 : 0));
       });
     }
+  });
+  group('cancel from the lines that end a job', () {
+    for (final kind in _kinds) {
+      test('a cancel from the line of a job a closed $kind drops keeps the '
+          'closed reason', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          owner.controller.close().ignore();
+          final mine = owner.make('mine');
+          var nested = false;
+          Solo.debug = (line) {
+            if (nested || !line.contains('k: mine): closed')) return;
+            nested = true;
+            mine.cancel().ignore();
+          };
+          owner.enqueueJob(mine);
+          Solo.debug = null;
+          expect(nested, isTrue);
+          expect(mine.outcome, _closed);
+        });
+      });
+
+      test('a cancel from the duplicate line of a droppable job in a $kind '
+          'keeps the duplicate reason', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          final gate = Completer<void>();
+          final running = owner.enqueueJob(
+            owner.make('running', body: () => gate.future),
+            policy: Policy.droppable,
+          );
+          async.flushMicrotasks();
+          final mine = owner.make('mine');
+          var nested = false;
+          Solo.debug = (line) {
+            if (nested || !line.contains('duplicate of')) return;
+            nested = true;
+            mine.cancel().ignore();
+          };
+          final taken = owner.enqueueJob(mine, policy: Policy.droppable);
+          Solo.debug = null;
+          expect(nested, isTrue);
+          expect(taken, same(running));
+          expect(mine.outcome, _duplicate);
+          gate.complete();
+          async.flushMicrotasks();
+        });
+      });
+
+      test('a cancel from the remove line of a job keepLatest replaces in a '
+          '$kind keeps the replaced reason', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          final gate = Completer<void>();
+          owner.enqueueJob(owner.make('running', body: () => gate.future));
+          async.flushMicrotasks();
+          final old = owner.enqueueJob(owner.make('old'));
+          var nested = false;
+          Solo.debug = (line) {
+            if (nested || !line.contains('remove Job(k: old)')) return;
+            nested = true;
+            old.cancel().ignore();
+          };
+          owner.enqueueJob(owner.make('new'), policy: Policy.keepLatest);
+          Solo.debug = null;
+          expect(nested, isTrue);
+          expect(old.outcome, _replaced);
+          gate.complete();
+          async.flushMicrotasks();
+        });
+      });
+
+      test('a cancel from the drop line of a job its rules turned down in a '
+          '$kind keeps the rules reason', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          final mine = owner.make('mine', canStart: (state) => false);
+          var nested = false;
+          Solo.debug = (line) {
+            if (nested || !line.contains('drop Job(k: mine)')) return;
+            nested = true;
+            mine.cancel().ignore();
+          };
+          owner.enqueueJob(mine);
+          async.flushMicrotasks();
+          Solo.debug = null;
+          expect(nested, isTrue);
+          expect(mine.outcome, _rejected);
+        });
+      });
+
+      test('a cancel from the line of a rule that threw in a $kind keeps the '
+          'failure', () {
+        final errors = <Object>[];
+        late SoloJob<void> mine;
+        var nested = false;
+        fakeAsync((async) {
+          // The failure of the rule is reported, as the rules say;
+          // collected here and asserted outside the zone.
+          runZonedGuarded(() {
+            final owner = _owner(kind);
+            mine = owner.make(
+              'mine',
+              canStart: (state) => throw StateError('rule'),
+            );
+            Solo.debug = (line) {
+              if (nested || !line.contains('rule of Job(k: mine) threw')) {
+                return;
+              }
+              nested = true;
+              mine.cancel().ignore();
+            };
+            owner.enqueueJob(mine);
+            async.flushMicrotasks();
+            Solo.debug = null;
+          }, (error, stackTrace) => errors.add(error));
+        });
+        expect(nested, isTrue);
+        expect(mine.outcome, isA<Failed>());
+        expect(errors, hasLength(1));
+      });
+    }
+  });
+
+  group('droppable from the lines that drop a job', () {
+    for (final kind in _kinds) {
+      for (final rule in ['turned down', 'threw']) {
+        test('a droppable call from the line of a job whose rule $rule queues '
+            'its own job in a $kind', () {
+          final errors = <Object>[];
+          late SoloJob<void> first;
+          SoloJob<void>? retry;
+          var ran = false;
+          fakeAsync((async) {
+            // The failure of the rule is reported, as the rules say;
+            // collected here and asserted outside the zone.
+            runZonedGuarded(() {
+              final owner = _owner(kind);
+              Solo.debug = (line) {
+                if (retry != null ||
+                    !(line.contains('drop Job(k: first)') ||
+                        line.contains('rule of Job(k: first) threw'))) {
+                  return;
+                }
+                retry = owner.enqueueJob(
+                  owner.make('retry', body: () async => ran = true),
+                  policy: Policy.droppable,
+                );
+              };
+              first = owner.enqueueJob(
+                owner.make(
+                  'first',
+                  canStart: (state) =>
+                      rule == 'threw' ? throw StateError('rule') : false,
+                ),
+                policy: Policy.droppable,
+              );
+              async.flushMicrotasks();
+              Solo.debug = null;
+            }, (error, stackTrace) => errors.add(error));
+          });
+          expect(retry, isNotNull);
+          expect(retry, isNot(same(first)));
+          expect(first.outcome, rule == 'threw' ? isA<Failed>() : _rejected);
+          expect(retry!.outcome, isA<Done<void>>());
+          expect(ran, isTrue);
+          expect(errors, hasLength(rule == 'threw' ? 1 : 0));
+        });
+      }
+    }
+  });
+
+  group('clear from the refusal line', () {
+    for (final kind in _kinds) {
+      test('a clear a job turned down does not count the removal a clear '
+          'from its line made in a $kind', () {
+        fakeAsync((async) {
+          final owner = _owner(kind);
+          final gate = Completer<void>();
+          owner.enqueueJob(owner.make('running', body: () => gate.future));
+          async.flushMicrotasks();
+          final stubborn = owner.enqueueJob(
+            owner.make('stubborn', cancellable: false),
+          );
+          int? inner;
+          Solo.debug = (line) {
+            if (inner != null || !line.contains('not cancellable')) return;
+            inner = owner.queue.clear(force: true);
+          };
+          final outer = owner.queue.clear();
+          Solo.debug = null;
+          expect(inner, 1);
+          expect(outer, 0);
+          expect(stubborn.outcome, isA<Cancelled>());
+          gate.complete();
+          async.flushMicrotasks();
+        });
+      });
+    }
+  });
+
+  group('throttle from the enqueue line', () {
+    test('a group queued from the enqueue line of a group that line cancels '
+        'waits out the interval', () {
+      fakeAsync((async) {
+        final solo = _Solo();
+        final starts = <String>[];
+        final accumulator = solo.collect<int, int, void>(
+          (ctx, events) async {
+            starts.add('$events@${async.elapsed.inMilliseconds}');
+          },
+          key: 'acc',
+          policy: AccumulationPolicy.adjacent,
+          timing: AccumulationTiming.throttle(
+            const Duration(milliseconds: 100),
+            startAtOnce: false,
+          ),
+        );
+        final gate = Completer<void>();
+        solo.enqueue<int, void>((ctx) => gate.future, key: 'running');
+        async.flushMicrotasks();
+        var nested = false;
+        Solo.debug = (line) {
+          if (nested || !line.startsWith('enqueue')) return;
+          nested = true;
+          final group = solo.queue.jobs.last;
+          solo.enqueue<int, void>((ctx) async {}, key: 'between');
+          accumulator.add(2);
+          group.cancel().ignore();
+        };
+        final first = accumulator.add(1);
+        Solo.debug = null;
+        expect(nested, isTrue);
+        expect(first.outcome, isA<Cancelled>());
+        gate.complete();
+        async.elapse(const Duration(seconds: 1));
+        expect(starts, ['[2]@100']);
+      });
+    });
   });
 }

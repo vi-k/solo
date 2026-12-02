@@ -109,6 +109,15 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
   /// new.
   var _taken = false;
 
+  /// Whether the controller has decided how this job, which has not
+  /// started, ends, and has not ended it yet.
+  ///
+  /// Set before the line of [Solo.debug] that says the decision: the
+  /// callback is foreign code, and a cancellation it makes of this job, or
+  /// a [Policy.droppable] call that would take this job for its key, would
+  /// otherwise undo the decision the line has just announced.
+  var _ending = false;
+
   _SoloJob(
     this._destination,
     Future<T> Function(SoloContext<S, W> ctx) body, {
@@ -187,6 +196,8 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
 
   @override
   void cancelWith(Cancelled cancelled, {bool rejectable = true}) {
+    // Its end is decided and about to be made: see [_ending].
+    if (_ending) return;
     final queue = _destination.queue;
     final queued = queue._has(this);
     // A job the pump holds between the queue and the start is queued work
@@ -205,6 +216,7 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
         queue._unlink(this);
         // Diagnostics may add another event synchronously. Detach first so
         // the group being cancelled can no longer receive it.
+        _ending = true;
         SoloController._debug(
           () => _destination.said('remove $this: $cancelled'),
         );
