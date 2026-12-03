@@ -2077,7 +2077,10 @@ abstract class JobBase<T> implements Job<T> {
           // over, or never began, and it is not asked again. It ended with
           // what the parent found written down for it: its own failure if
           // the first pass got that far, and what cut the start short
-          // otherwise.
+          // otherwise. Not a refusal given to the body: the first pass may
+          // have been cut short before it let go of them, and what cut it
+          // short is not the body letting one out.
+          _refusalsGiven = null;
           _throwWhatEndedTheBody();
         }
         final value = await execute(ctx);
@@ -2621,7 +2624,14 @@ abstract class JobBase<T> implements Job<T> {
   }
 
   /// Writes down [refusal] as one the core throws into the body of this job.
+  ///
+  /// Not once the body has ended: nothing reads the set past that point, and
+  /// a refusal given then -- the code of a domain can end the body on the
+  /// stack of a call that asks it -- would be held as long as the handle.
   void _giveRefusal(Cancelled refusal) {
+    if (_bodyEnded) {
+      return;
+    }
     (_refusalsGiven ??= Set.identity()).add(refusal);
   }
 

@@ -19,6 +19,7 @@ import 'package:test/test.dart';
 
 import 'support/delay.dart';
 import 'support/probe_job.dart';
+import 'support/reachability.dart';
 
 /// An engine that has its own answer for an error nobody answered for: it
 /// puts an observer of its own on every job, the way `solo` does, and
@@ -343,7 +344,12 @@ final class OldDomainContext extends JobContextBase {
 /// [JobContextBase.childRefusal], a rule run before a child starts, and the
 /// cancellation of a domain written before that member.
 final class HookedJob<T> extends JobBase<T> implements ChildJob<T> {
-  HookedJob(this._body, {super.observer, this.ownPending});
+  HookedJob(
+    this._body, {
+    super.observer,
+    this.ownPending,
+    this.onReadCancelled,
+  });
 
   final Future<T> Function(HookedContext ctx) _body;
 
@@ -351,7 +357,17 @@ final class HookedJob<T> extends JobBase<T> implements ChildJob<T> {
   /// overrides it on the job.
   final Cancelled? Function()? ownPending;
 
+  /// Run first by every read of [isCancelled]: an engine whose answer
+  /// throws.
+  final void Function()? onReadCancelled;
+
   void launch() => start();
+
+  @override
+  bool get isCancelled {
+    onReadCancelled?.call();
+    return super.isCancelled;
+  }
 
   @override
   Cancelled? get pendingCancel {
@@ -1919,6 +1935,216 @@ void main() {
         expect(reads, 0);
         expect(zone, isEmpty);
       });
+    });
+
+    test('a refusal the body lets out after the job accepted another '
+        'cancellation ends the job with that one', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        final a = freshDoom();
+        final b = freshDoom();
+        final heard = <Cancelled>[];
+        Cancelled? caught;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root =
+              HookedJob<void>((ctx) async {
+                  ctx.refusal = (readSuper) => readSuper() ?? a;
+                  try {
+                    ctx.start(ctx.child<void>((_) async {}));
+                  } on Cancelled catch (refusal) {
+                    caught = refusal;
+                    ctx.fall(b);
+                    rethrow;
+                  }
+                })
+                ..launch()
+                ..whenCancelled(heard.add);
+        }, (e, _) => zone.add(e));
+        async.flushMicrotasks();
+        expect(caught, same(a));
+        expect(heard, [same(b)]);
+        expect(root.outcome, same(b));
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('a refusal the domain answers after the rule while it accepts '
+        'another cancellation turns the child away with the refusal', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        final a = freshDoom();
+        final b = freshDoom();
+        final heard = <Cancelled>[];
+        var armed = false;
+        late ChildJob<void> child;
+        Object? thrown;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root =
+              HookedJob<void>((ctx) async {
+                  ctx
+                    ..refusal = (readSuper) {
+                      if (!armed) {
+                        return readSuper();
+                      }
+                      armed = false;
+                      ctx.fall(b);
+                      return a;
+                    }
+                    ..rule = (_) => armed = true;
+                  child = ctx.child((_) async {});
+                  try {
+                    ctx.start(child);
+                  } on Object catch (e) {
+                    thrown = e;
+                  }
+                })
+                ..launch()
+                ..whenCancelled(heard.add);
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(days: 1));
+        expect(thrown, same(a));
+        expectTurnedAway(child, a);
+        expect(heard, [same(b)]);
+        expect(root.outcome, same(b));
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('an old domain whose rules throw two errors for the rest fails the '
+        'group with the first', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        const legacy = Cancelled('legacy');
+        final first = StateError('first');
+        final last = StateError('last');
+        var stopped = false;
+        late ChildJob<void> opener;
+        late ChildJob<void> refused;
+        late ChildJob<void> failsFirst;
+        late ChildJob<void> failsLast;
+        Object? error;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root = HookedJob<void>((ctx) async {
+            ctx
+              ..legacyPending = (() => stopped ? legacy : null)
+              ..rule = (child) {
+                if (!stopped) {
+                  return;
+                }
+                if (identical(child, failsFirst)) {
+                  throw first;
+                }
+                if (identical(child, failsLast)) {
+                  throw last;
+                }
+                throw legacy;
+              };
+            opener = ctx.child((_) async {
+              stopped = true;
+            });
+            refused = ctx.child((_) async {});
+            failsFirst = ctx.child((_) async {});
+            failsLast = ctx.child((_) async {});
+            try {
+              await ctx.runAll([opener, refused, failsFirst, failsLast]);
+            } on Object catch (e) {
+              error = e;
+            }
+          })..launch();
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(days: 1));
+        expect((refused.outcome! as Failed).error, same(legacy));
+        expect((failsFirst.outcome! as Failed).error, same(first));
+        expect((failsLast.outcome! as Failed).error, same(last));
+        expect(error, same(first));
+        expect(root.outcome, isA<Done<void>>());
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('the second pass of a start cut short does not take what cut it for '
+        'a refusal the body was given', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        // ignore: prefer_const_constructors
+        final a = Cancelled('A');
+        var armed = false;
+        Object? startError;
+        late HookedJob<void> victim;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          victim = HookedJob<void>(
+            (ctx) {
+              ctx.refusal = (_) => a;
+              try {
+                ctx.start(ctx.child<void>((_) async {}));
+              } on Cancelled {
+                // Given, and the body goes on.
+              }
+              armed = true;
+              throw StateError('after the refusal');
+            },
+            onReadCancelled: () {
+              if (armed) {
+                armed = false;
+                throw a;
+              }
+            },
+          );
+          root = HookedJob<void>((ctx) async {
+            try {
+              ctx.start(victim);
+            } on Object catch (e) {
+              startError = e;
+            }
+          })..launch();
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(days: 1));
+        expect(startError, same(a));
+        expect(victim.outcome, isA<Cancelled>());
+        expect(victim.outcome, isNot(same(a)));
+        expect((victim.outcome! as Cancelled).stackTrace, isNotNull);
+        expect(root.outcome, isA<Done<void>>());
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('a refusal given once the body has ended is not kept', () async {
+      final zone = <Object>[];
+      late WeakReference<Object> given;
+      late HookedJob<void> root;
+      fakeAsync((async) {
+        final gate = Completer<void>();
+        runZonedGuarded(() {
+          root = HookedJob<void>((ctx) async {
+            ctx.refusal = (_) {
+              // The body ends on this very stack, before the answer.
+              gate.complete();
+              async.flushMicrotasks();
+              // ignore: prefer_const_constructors
+              final refusal = Cancelled('late');
+              given = WeakReference(refusal);
+              return refusal;
+            };
+            Timer.run(() {
+              try {
+                ctx.runAll(<ChildJob<int>>[]).ignore();
+              } on Cancelled {
+                // Thrown to nobody who keeps it.
+              }
+            });
+            await gate.future;
+          })..launch();
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(seconds: 1));
+        expect(root.outcome, isA<Done<void>>());
+        expect(zone, isEmpty);
+      });
+      expect(await collected(given), isTrue);
+      expect(root.outcome, isA<Done<void>>());
     });
   });
 }

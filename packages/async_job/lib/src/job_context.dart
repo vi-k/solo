@@ -590,8 +590,9 @@ abstract class JobContextBase implements JobContext {
   /// the domain has let it in, and a group asks it once for all its
   /// branches. The core does not ask it again once a branch is refused, nor
   /// when the body ends: a body that throws out a refusal it was given ends
-  /// the job with that very instance, whatever the answer is by then. An
-  /// override that throws ends the child it was asked for: the error comes
+  /// the job with that very instance, whatever the answer is by then, unless
+  /// the job has accepted another cancellation in the meantime, which stands.
+  /// An override that throws ends the child it was asked for: the error comes
   /// out of the call.
   ///
   /// The default is the cancellation the job has accepted, read off the job
