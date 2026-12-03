@@ -2884,6 +2884,59 @@ void main() {
       });
     });
 
+    test('a handle an old domain lets in after its rule refused a branch is '
+        'a branch the group stops and waits for', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        final d = freshDoom();
+        Cancelled? stopped;
+        var ran = false;
+        late ChildJob<void> first;
+        late ChildJob<void> second;
+        late ChildJob<void> tail;
+        Object? error;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root = HookedJob<void>((ctx) async {
+            first = ctx.child((c) async {
+              stopped = d;
+              await c.abandonable(() => Completer<void>().future);
+            });
+            second = ctx.child((_) async {});
+            tail = ctx.child((c) async {
+              ran = true;
+              await c.abandonable(() => Completer<void>().future);
+            });
+            ctx
+              ..rule = (child) {
+                if (stopped case final s?) {
+                  throw s;
+                }
+              }
+              // Confirms the cancellation and, on the way, lifts the
+              // condition the rule refuses by.
+              ..legacyPending = () {
+                final s = stopped;
+                stopped = null;
+                return s;
+              };
+            try {
+              await ctx.runAll([first, second, tail]);
+            } on Object catch (e) {
+              error = e;
+            }
+          })..launch();
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(days: 1));
+        expect(error, same(d));
+        expect(first.outcome, isA<Cancelled>());
+        expect(ran, isTrue);
+        expect(tail.outcome, isA<Cancelled>());
+        expect(root.outcome, isA<Done<void>>());
+        expect(zone, isEmpty);
+      });
+    });
+
     test('a group the code of a refused branch runs puts back the attempt of '
         'the outer group', () {
       final zone = <Object>[];

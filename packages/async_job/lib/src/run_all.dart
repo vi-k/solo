@@ -171,31 +171,7 @@ final class _RunAllGroup<T> {
         }
         break;
       }
-      // Always so: `startChild` refuses a handle that is not a job of this
-      // core before it starts anything. A cast and not a branch that skips
-      // the child: such a branch would hide the day this stops being true.
-      child as JobBase<T>;
-      // Attached after the admission and not before it, and the difference
-      // is not cosmetic: a handle already running as a branch of another
-      // group is refused here by `StateError`, and touching its hold on
-      // the way would take that group's branch out of its hold — the very
-      // hole this member exists to close. The barriers are safe after:
-      // `_execute` awaits the descendants before it reaches one. The early
-      // word is not, and it is read off the branch below.
-      final branch = _GroupBranch<T>(child);
-      // On the list before it has a hold: a branch that stands at a
-      // barrier is then always one the group knows, wherever this loop is
-      // cut short.
-      _branches.add(branch);
-      // A branch that is over already -- an engine ended it by hand in its
-      // start -- stands at no barrier, and its outcome is all the group goes
-      // by. A hold would carry word of a failure of the body that comes too
-      // late, and keep the group reachable from the branch for good: the finish
-      // that would let go of it has run already.
-      if (!branch.job.isFinished) {
-        branch.job._hold = _holdFor(branch);
-      }
-      _hear(branch);
+      _admit(child);
     }
     // The early word a branch said before it had a hold. A body that is not
     // `async` and throws in its start runs to its end inside `startChild`, and
@@ -234,6 +210,37 @@ final class _RunAllGroup<T> {
     // one that speaks for the group.
     _forming = false;
     return settled;
+  }
+
+  /// Makes [child], which has just started through the context, a branch of
+  /// the group: on the list, held at the barriers and listened for.
+  void _admit(Job<T> child) {
+    // Always so: `startChild` refuses a handle that is not a job of this
+    // core before it starts anything. A cast and not a branch that skips
+    // the child: such a branch would hide the day this stops being true.
+    child as JobBase<T>;
+    // Attached after the admission and not before it, and the difference
+    // is not cosmetic: a handle already running as a branch of another
+    // group is refused here by `StateError`, and touching its hold on
+    // the way would take that group's branch out of its hold — the very
+    // hole this member exists to close. The barriers are safe after:
+    // `_execute` awaits the descendants before it reaches one. The early
+    // word is not, and it is read off the branch by `run`, once every start
+    // is over.
+    final branch = _GroupBranch<T>(child);
+    // On the list before it has a hold: a branch that stands at a
+    // barrier is then always one the group knows, wherever the start of the
+    // group is cut short.
+    _branches.add(branch);
+    // A branch that is over already -- an engine ended it by hand in its
+    // start -- stands at no barrier, and its outcome is all the group goes
+    // by. A hold would carry word of a failure of the body that comes too
+    // late, and keep the group reachable from the branch for good: the finish
+    // that would let go of it has run already.
+    if (!branch.job.isFinished) {
+      branch.job._hold = _holdFor(branch);
+    }
+    _hear(branch);
   }
 
   /// Listens for the outcome of [branch] and takes the answering for it.
@@ -357,6 +364,10 @@ final class _RunAllGroup<T> {
   /// the cancellation of its context gets an outcome for every handle. Each
   /// start goes through the rules of the domain, and the first error that is
   /// not that cancellation comes out of the group instead.
+  ///
+  /// A handle the domain lets in -- its answer may have lifted the very
+  /// condition its rule refused by -- is a branch like any other: the group,
+  /// failing already, asks it to stop and waits for it before it throws.
   void _startTheRest(int from) {
     final pending = _refusal?.$1;
     for (final child in _children.skip(from)) {
@@ -371,6 +382,8 @@ final class _RunAllGroup<T> {
             identical(error, _refusal?.$1)) {
           _ownRefusal = refused;
         }
+      } else {
+        _admit(child);
       }
     }
   }
