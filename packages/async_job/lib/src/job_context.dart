@@ -593,7 +593,7 @@ abstract class JobContextBase implements JobContext {
   /// that very instance, whatever the answer is by then, unless the job has
   /// accepted another cancellation in the meantime, which stands. An override
   /// that throws ends the child it was asked for: the error comes out of the
-  /// call.
+  /// call. So does one that ends the body, as [beforeChildStart] says.
   ///
   /// In a domain that also overrides [pendingCancel], a group whose rule
   /// refused a branch with the cancellation [pendingCancel] confirms starts
@@ -780,8 +780,10 @@ abstract class JobContextBase implements JobContext {
   /// for example, checks its start rules here.
   ///
   /// A rule that ends the body of this job, or the job, while it answers
-  /// refuses the child all the same: the child ends with the [StateError] a
-  /// start after the end of the body throws, and the call throws it.
+  /// turns the child away all the same: with the refusal, if the job has one
+  /// by then, and otherwise with the [StateError] a start at that point
+  /// gets, which the child ends with. The call throws it; a group that has
+  /// already let a branch in gives it through its future.
   @visibleForOverriding
   Cancelled? beforeChildStart(JobBase<Object?> child) => null;
 
@@ -1574,11 +1576,11 @@ abstract class JobContextBase implements JobContext {
       if (markedWhileAsking == null) {
         // The rule and the refusal may also have ended the body of this job,
         // or the job, while answering: a rule that completes what the body
-        // awaits with a `Completer.sync` does. The parent has then walked its
-        // list of children without this one, and a child let in now would run
-        // past it, waited for by nobody. Refused as a start after the body
-        // has ended is, and inside the `try`: the child ends with the error,
-        // as one a rule throws at does.
+        // awaits with a `Completer.sync` does. The parent may then have
+        // walked its list of children without this one, and a child let in
+        // now would run past the end of the body. Refused as a start after
+        // the body has ended is, and inside the `try`: the child ends with the
+        // error, as one a rule throws at does.
         _checkStillOpen('run a child');
         // Up before the child joins the list and down once its start has
         // returned, by a store both times.

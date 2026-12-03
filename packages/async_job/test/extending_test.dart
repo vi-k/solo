@@ -1115,18 +1115,21 @@ void main() {
     });
   });
 
-  for (final (how, ends, says) in [
-    ('start', 'body', 'has ended its body'),
-    ('runAll', 'body', 'has ended its body'),
-    ('start', 'job', 'has already finished'),
+  for (final (by, how, ends, says) in [
+    ('rule', 'start', 'body', 'has ended its body'),
+    ('rule', 'runAll', 'body', 'has ended its body'),
+    ('rule', 'start', 'job', 'has already finished'),
+    ('refusal', 'start', 'body', 'has ended its body'),
   ]) {
-    test('a rule that ends the $ends of the parent turns away the child it '
+    test('a $by that ends the $ends of the parent turns away the child it '
         'lets in through $how', () {
       final zone = <Object>[];
       fakeAsync((async) {
-        // Sync: the rule ends the body while it answers, and the parent is
-        // over before the core reads anything again.
+        // Sync: the rule, or the read of the refusal after it, ends the body
+        // while it answers, and the parent is over before the core reads
+        // anything again.
         final resume = Completer<void>.sync();
+        var asked = false;
         final hold = Completer<void>();
         late HookedContext rootCtx;
         late ChildJob<void> child;
@@ -1136,13 +1139,21 @@ void main() {
           root = HookedJob<void>((ctx) async {
             rootCtx = ctx
               ..rule = (c) {
-                if (identical(c, child)) {
-                  if (ends == 'body') {
-                    resume.complete();
-                  } else {
-                    root.end(const Done(null));
-                  }
+                if (!identical(c, child)) return;
+                if (by == 'refusal') {
+                  asked = true;
+                } else if (ends == 'body') {
+                  resume.complete();
+                } else {
+                  root.end(const Done(null));
                 }
+              }
+              ..refusal = (readSuper) {
+                if (asked) {
+                  asked = false;
+                  resume.complete();
+                }
+                return readSuper();
               };
             child = ctx.child((_) async {
               ran = true;
@@ -1178,6 +1189,65 @@ void main() {
       });
     });
   }
+
+  test('a rule that ends the body of the parent turns away a later branch '
+      'of a group and ends the group with its error', () {
+    final zone = <Object>[];
+    fakeAsync((async) {
+      // Sync: the rule of the second branch ends the body while it answers.
+      final resume = Completer<void>.sync();
+      late HookedContext rootCtx;
+      late ChildJob<void> first;
+      late ChildJob<void> second;
+      var secondRan = false;
+      late HookedJob<void> root;
+      runZonedGuarded(() {
+        root = HookedJob<void>((ctx) async {
+          rootCtx = ctx
+            ..rule = (c) {
+              if (identical(c, second)) resume.complete();
+            };
+          // Hears no cancellation: the group gives its error once the
+          // branch it stops is over.
+          first = ctx.child((_) => delay(60 * 60 * 1000));
+          second = ctx.child((_) async {
+            secondRan = true;
+          });
+          await resume.future;
+        })..launch();
+      }, (e, _) => zone.add(e));
+      async.flushMicrotasks();
+      Object? thrownAtOnce;
+      Object? groupError;
+      try {
+        rootCtx
+            .runAll([first, second])
+            .then<void>(
+              (_) {},
+              onError: (Object e) {
+                groupError = e;
+              },
+            );
+      } on Object catch (e) {
+        thrownAtOnce = e;
+      }
+      async.elapse(const Duration(days: 1));
+      expect(thrownAtOnce, isNull, reason: 'a branch is already in');
+      expect(
+        groupError,
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('has ended its body'),
+        ),
+      );
+      expect(secondRan, isFalse, reason: 'no child runs past its parent');
+      expect((second.outcome! as Failed).error, same(groupError));
+      expect(first.outcome, isA<Cancelled>(), reason: 'the group stops it');
+      expect(root.outcome, isA<Done<void>>());
+      expect(zone, isEmpty);
+    });
+  });
 
   group('heldCancellation', () {
     test(
