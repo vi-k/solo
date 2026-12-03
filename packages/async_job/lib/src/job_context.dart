@@ -1488,8 +1488,11 @@ abstract class JobContextBase implements JobContext {
       // turns around on the mark. Or the rule closed a section, and the
       // domain now knows of a cancellation the job is about to accept: the
       // refusal is asked again. Read here and refused below, outside the
-      // `catch`: the child ends `Cancelled`, not `Failed(Cancelled)`.
-      markedWhileAsking = childRefusal;
+      // `catch`: the child ends `Cancelled`, not `Failed(Cancelled)`. The
+      // answer may itself accept a cancellation and answer `null`: the job
+      // has accepted it, and it turns the child away all the same. Off the
+      // field, not the getter: a domain may override that.
+      markedWhileAsking = childRefusal ?? _owner._pendingCancel;
       if (markedWhileAsking == null) {
         // Up before the child joins the list and down once its start has
         // returned, by a store both times.

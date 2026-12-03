@@ -1849,5 +1849,76 @@ void main() {
         expect(zone, isEmpty);
       });
     });
+
+    test('a cancellation the domain accepts while it answers after the rule '
+        'turns the child away', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        final b = freshDoom();
+        var armed = false;
+        var childRan = false;
+        late ChildJob<void> child;
+        Object? thrown;
+        runZonedGuarded(() {
+          HookedJob<void>((ctx) async {
+            ctx
+              ..refusal = (readSuper) {
+                if (!armed) {
+                  return readSuper();
+                }
+                armed = false;
+                ctx.fall(b);
+                return null;
+              }
+              ..rule = (_) => armed = true;
+            child = ctx.child((_) async {
+              childRan = true;
+            });
+            try {
+              ctx.start(child);
+            } on Object catch (e) {
+              thrown = e;
+            }
+          }).launch();
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(days: 1));
+        expect(thrown, same(b));
+        expect(childRan, isFalse);
+        expectTurnedAway(child, b);
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('the second read does not ask a pendingCancel the job '
+        'overrides', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        var reads = 0;
+        late ChildJob<void> child;
+        Object? thrown;
+        runZonedGuarded(() {
+          HookedJob<void>(
+            (ctx) async {
+              ctx.refusal = (_) => null;
+              child = ctx.child((_) async {});
+              try {
+                ctx.start(child);
+              } on Object catch (e) {
+                thrown = e;
+              }
+            },
+            ownPending: () {
+              reads++;
+              throw StateError('legacy getter');
+            },
+          ).launch();
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(days: 1));
+        expect(thrown, isNull);
+        expect(child.outcome, isA<Done<void>>());
+        expect(reads, 0);
+        expect(zone, isEmpty);
+      });
+    });
   });
 }
