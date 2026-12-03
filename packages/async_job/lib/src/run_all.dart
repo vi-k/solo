@@ -153,11 +153,14 @@ final class _RunAllGroup<T> {
         // out of the group. The child does not join the branches, or the
         // group would report it a second time as a failure nobody chose.
         _refusal = (error, stackTrace);
-        // By the refusal thrown as well as by the answer now: the child
-        // turned away has run code, and it may have changed the answer.
-        if (identical(error, _ctx._lastRefusal) ||
-            identical(error, _ctx.childRefusal)) {
+        // By the mark on the child and not by the answer of the domain: the
+        // answer is code of a domain, which throws and changes, and the
+        // child turned away has run code of its own by now. The mark speaks
+        // of the very attempt that was refused.
+        if (child is JobBase<T> && identical(error, child._refusedWith)) {
           _turnAwayTheRest(index + 1, error as Cancelled);
+        } else if (_isPendingOfContext(error)) {
+          _startTheRest(index + 1);
         }
         break;
       }
@@ -301,6 +304,43 @@ final class _RunAllGroup<T> {
     for (final child in _children.skip(from)) {
       try {
         _ctx._turnAway(child, pending);
+      } on Object catch (error, stackTrace) {
+        if (!identical(error, pending) && identical(_refusal?.$1, pending)) {
+          _refusal = (error, stackTrace);
+        }
+      }
+    }
+  }
+
+  /// Whether [error] is the cancellation the context says the job has
+  /// accepted: a domain written before [JobContextBase.childRefusal] whose
+  /// rule refuses a child by throwing the cancellation of its context.
+  ///
+  /// The answer is code of a domain. A stack that runs out under it throws
+  /// on, as everywhere at the bottom of a stack; any other error is told to
+  /// the job and counts for no, and the group fails with [error].
+  bool _isPendingOfContext(Object error) {
+    try {
+      return identical(error, _ctx.pendingCancel);
+    } on Object catch (thrown, stackTrace) {
+      if (thrown is StackOverflowError) {
+        rethrow;
+      }
+      _ctx._owner.notifyError(thrown, stackTrace);
+      return false;
+    }
+  }
+
+  /// Starts the handles from [from] on, as a group did before
+  /// [JobContextBase.childRefusal]: a domain whose rule refused a branch with
+  /// the cancellation of its context gets an outcome for every handle. Each
+  /// start goes through the rules of the domain, and the first error that is
+  /// not that cancellation comes out of the group instead.
+  void _startTheRest(int from) {
+    final pending = _refusal?.$1;
+    for (final child in _children.skip(from)) {
+      try {
+        _ctx.startChild(child);
       } on Object catch (error, stackTrace) {
         if (!identical(error, pending) && identical(_refusal?.$1, pending)) {
           _refusal = (error, stackTrace);

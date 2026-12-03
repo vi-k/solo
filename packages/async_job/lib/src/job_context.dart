@@ -606,10 +606,6 @@ abstract class JobContextBase implements JobContext {
   Job<Object?>? _turningAway;
   Cancelled? _turningAwayWith;
 
-  /// The refusal [startChild] threw last: a group tells by it that the error
-  /// out of a start is a refusal, the answer having changed since.
-  Cancelled? _lastRefusal;
-
   /// Starts [child] as [startChild] does, and turns it away with [refusal]
   /// in place of asking [childRefusal].
   void _turnAway(Job<Object?> child, Cancelled refusal) {
@@ -1352,7 +1348,10 @@ abstract class JobContextBase implements JobContext {
     _checkCanRun('run a child');
     _checkChild(child, 'child');
     child as JobBase<T>;
+    // The mark is of this attempt: a handle whose earlier start failed may
+    // carry the mark of that one. The checks above throw no cancellation.
     child
+      .._refusedWith = null
       ..adoptedBy(this)
       .._observer ??= _owner._observer
       .._parent = _owner
@@ -1381,7 +1380,7 @@ abstract class JobContextBase implements JobContext {
   /// Turns [child] away because this job is already giving up, and returns
   /// the cancellation to throw into the body.
   Cancelled _refuseChild(JobBase<Object?> child, Cancelled pending) {
-    _lastRefusal = pending;
+    child._refusedWith = pending;
     _owner._cancelChild(child, pending);
     return pending;
   }
