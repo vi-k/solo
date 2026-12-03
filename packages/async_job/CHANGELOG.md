@@ -15,12 +15,14 @@
   answer stays the same it is the same instance. It is asked again once the
   rule of the domain lets the child in, and a group turns all its branches away
   with the refusal it got first, whatever the code of a branch turned away does
-  to the answer. A body that throws the refusal out ends the job with that very
-  instance. An override that answers for a cascade coming from above answers a
-  cancellation that is not the one the job ends with, nor its cause. An
-  override that throws ends the child it was asked for. A domain that overrides
-  `pendingCancel` and not this member starts its children as before: the
-  default reads the cancellation off the job.
+  to the answer. A body that throws out a refusal it was given ends the job
+  with that very instance, whatever the answer is by then: the core asks the
+  member neither when the body ends nor once a branch of a group is refused. An
+  override that answers for a cascade coming from above answers a cancellation
+  that is not the one the job ends with, nor its cause. An override that throws
+  ends the child it was asked for. A domain that overrides `pendingCancel` and
+  not this member starts its children and goes on past such a cancellation in a
+  group as before: the default reads the cancellation off the job.
 
 ## 1.0.6
 
