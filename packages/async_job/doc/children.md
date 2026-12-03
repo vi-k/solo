@@ -288,8 +288,12 @@ The list is read once, by copy, before the first start. Some refusals come only
 as a job is taken in: from an engine that turns the parent down, or from a rule
 of the engine that throws. Such a refusal may come after some branches have
 started: the group stops them and waits for them, and the jobs after the
-refused one never start. An empty list comes back empty, after the checks
-`ctx.run` makes.
+refused one never start. The exception is an engine that overrides
+`pendingCancel` and refuses a job with that very cancellation: the jobs after
+it start, as they did before `JobContextBase.childRefusal`, and the group stops
+them and waits for them too. Its error then comes through its future, not out
+of the call, even when the engine ended each of them in its start. An empty
+list comes back empty, after the checks `ctx.run` makes.
 
 ## How deep a tree goes
 

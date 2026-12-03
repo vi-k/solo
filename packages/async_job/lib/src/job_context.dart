@@ -586,14 +586,18 @@ abstract class JobContextBase implements JobContext {
   /// for the second, the answer is not the cancellation the job ends with,
   /// nor the cause of it: the core makes that one when the cascade comes.
   ///
-  /// The core asks it once a child is adopted and again once the rule of
-  /// the domain has let it in, and a group asks it once for all its
-  /// branches. The core does not ask it again once a branch is refused, nor
-  /// when the body ends: a body that throws out a refusal it was given ends
-  /// the job with that very instance, whatever the answer is by then, unless
-  /// the job has accepted another cancellation in the meantime, which stands.
-  /// An override that throws ends the child it was asked for: the error comes
-  /// out of the call.
+  /// The core asks it once a child is adopted and again once the rule of the
+  /// domain has let it in, and a group asks it once for all its branches. The
+  /// core does not ask it again once a branch is refused, nor when the body
+  /// ends: a body that throws out a refusal it was given ends the job with
+  /// that very instance, whatever the answer is by then, unless the job has
+  /// accepted another cancellation in the meantime, which stands. An override
+  /// that throws ends the child it was asked for: the error comes out of the
+  /// call.
+  ///
+  /// In a domain that also overrides [pendingCancel], a group whose rule
+  /// refused a branch with the cancellation [pendingCancel] confirms starts
+  /// the rest as such a domain did, and asks this member for each.
   ///
   /// The default is the cancellation the job has accepted, read off the job
   /// and not off [pendingCancel]: a domain written before this member that

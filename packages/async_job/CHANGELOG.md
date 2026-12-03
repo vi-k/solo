@@ -15,17 +15,22 @@
   answer stays the same it is the same instance. It is asked again once the
   rule of the domain lets the child in, and a group turns all its branches away
   with the refusal it got first, whatever the code of a branch turned away does
-  to the answer or to its handle. A body that throws out a refusal it was given
-  ends the job with that very instance, whatever the answer is by then, unless
-  the job has accepted another cancellation in the meantime, which stands: the
-  core asks the member neither when the body ends nor once a branch of a group
-  is refused. An override that answers for a cascade coming from above answers
-  a cancellation that is not the one the job ends with, nor its cause. An
-  override that throws ends the child it was asked for. A domain that overrides
-  `pendingCancel` and not this member starts its children and goes on past such
-  a cancellation in a group as before: the default reads the cancellation off
-  the job. A group stops a branch it starts that way and waits for it, as for
-  any other, before it throws.
+  to the answer or to its handle. In a domain that also overrides
+  `pendingCancel`, a group whose rule refused a branch with the cancellation
+  `pendingCancel` confirms starts the handles after it as the groups of such a
+  domain did, and asks the member for each of them. A body that throws out a
+  refusal it was given ends the job with that very instance, whatever the
+  answer is by then, unless the job has accepted another cancellation in the
+  meantime, which stands: the core asks the member neither when the body ends
+  nor once a branch of a group is refused. An override that answers for a
+  cascade coming from above answers a cancellation that is not the one the job
+  ends with, nor its cause. An override that throws ends the child it was asked
+  for. A domain that overrides `pendingCancel` and not this member starts its
+  children and goes on past such a cancellation in a group as before: the
+  default reads the cancellation off the job. A group stops a branch it starts
+  that way and waits for it, as for any other, before it throws: its error then
+  comes through its future and not out of the call, as it did, even when the
+  domain ended every such branch in its start.
 
 ## 1.0.6
 
