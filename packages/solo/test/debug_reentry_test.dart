@@ -4967,6 +4967,46 @@ void main() {
         });
       });
 
+      test('a body that lets out the refusal of a child whose end opens a '
+          'section of the root ends with it, in a $kind', () {
+        fakeAsync((async) {
+          final raw = _raw(kind);
+          final resume = Completer<void>.sync();
+          final hold = Completer<void>();
+          final child = raw.job((_) async {}, key: 'late');
+          late SoloContext<int, int> rootCtx;
+          child.whenFinished(
+            (_) => rootCtx.uncancellable(() => hold.future).ignore(),
+          );
+          Object? thrown;
+          final root = raw.enqueue((ctx) async {
+            rootCtx = ctx;
+            await resume.future;
+            try {
+              ctx.start(child);
+            } on Cancelled catch (error) {
+              thrown = error;
+              rethrow;
+            }
+          }, key: 'root');
+          async.flushMicrotasks();
+          raw
+              .enqueue((ctx) async {}, key: 'root')
+              .whenFinished((_) => resume.complete());
+          raw.controller.cancelAll(reason: const _AllReason()).ignore();
+          async.flushMicrotasks();
+          hold.complete();
+          async.flushMicrotasks();
+          expect(thrown, isA<Cancelled>());
+          expect(root.outcome, same(thrown));
+          final top = (root.outcome! as Cancelled).stackTrace
+              .toString()
+              .split('\n')
+              .first;
+          expect(top, contains('SoloController.cancelAll'));
+        });
+      });
+
       test('a rule that cancels a running job behind its own deadline from '
           'the finish of a job a cancelAll removes wins over the deadline, '
           'in a $kind', () {

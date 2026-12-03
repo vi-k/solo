@@ -461,6 +461,14 @@ abstract class JobBase<T> implements Job<T> {
   /// attempt and not of the handle.
   Cancelled? _refusedWith;
 
+  /// The refusals the core has thrown into the body of this job, while the
+  /// body runs: a body that throws one of them out ends the job with it.
+  ///
+  /// Made at the first refusal. By identity: the core tells a refusal by
+  /// the instance it threw, not by its reason. Let go once the outcome of
+  /// the body is read -- see [_execute].
+  Set<Cancelled>? _refusalsGiven;
+
   /// What escaped the synchronous part of [_execute], and its trace.
   ///
   /// That part runs on the stack of whoever starts the job, and when that
@@ -2046,10 +2054,11 @@ abstract class JobBase<T> implements Job<T> {
         if (_pendingCancel case final pending?) {
           return pending;
         }
-        // The refusal of a child, out of the body: the domain promised the
-        // job that very cancellation, and the job takes it as it is, with
-        // the stack trace of the call that asks for it.
-        if (_isRefusal(ctx, cancelled)) {
+        // A refusal the core threw into the body, out of it again: the job
+        // ends with that very instance, the stack trace of the call that
+        // asked for it included, whatever the domain answers by now. The
+        // domain is not asked: its answer is code that throws and changes.
+        if (_refusalsGiven?.contains(cancelled) ?? false) {
           return selfCancelled = cancelled;
         }
         final own = _bodyCancel(cancelled, stackTrace);
@@ -2109,6 +2118,10 @@ abstract class JobBase<T> implements Job<T> {
       // away from can no longer reach it, and no child is started any more.
       _bodyEnded = true;
       _bodyOutcome = outcome;
+      // Read above and by nobody else, and no refusal is given past the end
+      // of the body. Not in `finish`: an engine may end the job by hand
+      // before the body ends, and the body would be read without the set.
+      _refusalsGiven = null;
       if (selfCancelled != null) {
         // Marked before the children are waited for, and only marked. The body
         // cancelled itself, so from here the job is cancelled to anyone who
@@ -2607,16 +2620,9 @@ abstract class JobBase<T> implements Job<T> {
     }
   }
 
-  /// Whether [thrown] is the refusal [ctx] turns children away with. Asked
-  /// of the domain, and an answer that throws is told and taken for a no.
-  bool _isRefusal(JobContextBase? ctx, Cancelled thrown) {
-    if (ctx == null) return false;
-    try {
-      return identical(thrown, ctx.childRefusal);
-    } on Object catch (error, stackTrace) {
-      notifyError(error, stackTrace);
-      return false;
-    }
+  /// Writes down [refusal] as one the core throws into the body of this job.
+  void _giveRefusal(Cancelled refusal) {
+    (_refusalsGiven ??= Set.identity()).add(refusal);
   }
 
   /// The body threw [thrown] without being marked cancelled: either its own

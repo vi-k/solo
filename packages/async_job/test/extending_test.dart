@@ -343,11 +343,21 @@ final class OldDomainContext extends JobContextBase {
 /// [JobContextBase.childRefusal], a rule run before a child starts, and the
 /// cancellation of a domain written before that member.
 final class HookedJob<T> extends JobBase<T> implements ChildJob<T> {
-  HookedJob(this._body, {super.observer});
+  HookedJob(this._body, {super.observer, this.ownPending});
 
   final Future<T> Function(HookedContext ctx) _body;
 
+  /// The answer to [pendingCancel], in place of the default: a domain that
+  /// overrides it on the job.
+  final Cancelled? Function()? ownPending;
+
   void launch() => start();
+
+  @override
+  Cancelled? get pendingCancel {
+    final hook = ownPending;
+    return hook == null ? super.pendingCancel : hook();
+  }
 
   @override
   JobContextBase createContext() => HookedContext(this);
@@ -385,6 +395,9 @@ final class HookedContext extends JobContextBase {
     rule?.call(child);
     return super.beforeChildStart(child);
   }
+
+  /// Accepts [cancelled].
+  void fall(Cancelled cancelled) => cancelOwnJob(cancelled);
 }
 
 Cancelled freshDoom() => Cancelled.by(
@@ -1698,6 +1711,141 @@ void main() {
           ),
         );
         expect(tail.isFinished, isFalse);
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('a cancellation the body throws on its own ends the job with its '
+        'own trace even when the domain answers it', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        // ignore: prefer_const_constructors
+        final a = Cancelled('A');
+        var refusalReads = 0;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root = HookedJob<void>((ctx) async {
+            ctx.refusal = (_) {
+              refusalReads++;
+              return a;
+            };
+            throw a;
+          })..launch();
+        }, (e, _) => zone.add(e));
+        async.flushMicrotasks();
+        expect(root.outcome, isA<Cancelled>());
+        expect(root.outcome, isNot(same(a)));
+        expect((root.outcome! as Cancelled).stackTrace, isNotNull);
+        expect(refusalReads, 0);
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('the end of the body does not ask the domain, and whenCancelled '
+        'hears the outcome', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        final a = freshDoom();
+        final b = freshDoom();
+        final heard = <Cancelled>[];
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root =
+              HookedJob<void>((ctx) async {
+                  ctx.refusal = (readSuper) => readSuper() ?? a;
+                  Cancelled? refused;
+                  try {
+                    ctx.start(ctx.child<void>((_) async {}));
+                  } on Cancelled catch (refusal) {
+                    refused = refusal;
+                  }
+                  // Accepts b on the way and still answers a.
+                  ctx.refusal = (_) {
+                    ctx.fall(b);
+                    return a;
+                  };
+                  throw refused!;
+                })
+                ..launch()
+                ..whenCancelled(heard.add);
+        }, (e, _) => zone.add(e));
+        async.flushMicrotasks();
+        expect(heard, [same(a)]);
+        expect(root.outcome, same(a));
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('a job whose pendingCancel throws is not asked when its body '
+        'throws', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        var reads = 0;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root = HookedJob<void>(
+            (ctx) async => throw const Cancelled('own'),
+            ownPending: () {
+              reads++;
+              throw StateError('legacy getter');
+            },
+          )..launch();
+        }, (e, _) => zone.add(e));
+        async.flushMicrotasks();
+        expect(root.outcome, isA<Cancelled>());
+        expect(reads, 0);
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('an empty group turned away gives the job its refusal', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        final doom = freshDoom();
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root = HookedJob<void>((ctx) async {
+            ctx.refusal = (_) => doom;
+            await ctx.runAll(<ChildJob<int>>[]);
+          })..launch();
+        }, (e, _) => zone.add(e));
+        async.flushMicrotasks();
+        expect(root.outcome, same(doom));
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('a body that lets out the first of two refusals ends with the '
+        'first', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        final a = freshDoom();
+        final b = freshDoom();
+        Cancelled? first;
+        Cancelled? second;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root = HookedJob<void>((ctx) async {
+            var answer = a;
+            ctx.refusal = (_) => answer;
+            try {
+              ctx.start(ctx.child<void>((_) async {}));
+            } on Cancelled catch (refusal) {
+              first = refusal;
+            }
+            answer = b;
+            try {
+              ctx.start(ctx.child<void>((_) async {}));
+            } on Cancelled catch (refusal) {
+              second = refusal;
+            }
+            throw first!;
+          })..launch();
+        }, (e, _) => zone.add(e));
+        async.flushMicrotasks();
+        expect(first, same(a));
+        expect(second, same(b));
+        expect(root.outcome, same(a));
         expect(zone, isEmpty);
       });
     });

@@ -1289,6 +1289,8 @@ abstract class JobContextBase implements JobContext {
       if (refusal case (final error, final stackTrace)) {
         Error.throwWithStackTrace(error, stackTrace);
       }
+      // Given here as well: a group with no branch turned none of them away.
+      _owner._giveRefusal(pending);
       throw pending;
     }
     if (branches.isEmpty) {
@@ -1381,7 +1383,9 @@ abstract class JobContextBase implements JobContext {
   /// the cancellation to throw into the body.
   Cancelled _refuseChild(JobBase<Object?> child, Cancelled pending) {
     child._refusedWith = pending;
-    _owner._cancelChild(child, pending);
+    _owner
+      .._giveRefusal(pending)
+      .._cancelChild(child, pending);
     return pending;
   }
 
