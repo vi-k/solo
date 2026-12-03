@@ -369,6 +369,9 @@ final class HookedJob<T> extends JobBase<T> implements ChildJob<T> {
   /// Thrown from [finish] once the outcome is in.
   final Object? finishError;
 
+  /// Thrown from [notifyError].
+  Object? reportError;
+
   var _adoptions = 0;
 
   void launch() => start();
@@ -386,6 +389,14 @@ final class HookedJob<T> extends JobBase<T> implements ChildJob<T> {
     if (finishError case final error?) {
       Error.throwWithStackTrace(error, StackTrace.current);
     }
+  }
+
+  @override
+  void notifyError(Object error, StackTrace stackTrace) {
+    if (reportError case final error?) {
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
+    super.notifyError(error, stackTrace);
   }
 
   @override
@@ -2477,6 +2488,106 @@ void main() {
         expectTurnedAway(refused, a);
         expect(root.outcome, isA<Cancelled>());
         expect(root.outcome, isNot(same(a)));
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('an engine whose notifyError throws does not leave a branch at the '
+        'barrier', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        var stopped = false;
+        var returned = false;
+        late ChildJob<void> first;
+        late ChildJob<void> second;
+        Object? error;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root = HookedJob<void>((ctx) async {
+            ctx
+              ..legacyPending = () {
+                if (stopped) {
+                  throw StateError('legacy getter');
+                }
+                return null;
+              }
+              ..rule = (child) {
+                if (identical(child, second)) {
+                  stopped = true;
+                  root.reportError = StateError('report failed');
+                  throw StateError('admission');
+                }
+              };
+            first = ctx.child((_) async {});
+            second = ctx.child((_) async {});
+            try {
+              ctx.runAll([first, second]).ignore();
+              returned = true;
+            } on Object catch (e) {
+              error = e;
+            }
+            await first.done;
+          });
+          root.launch();
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(days: 1));
+        expect(returned, isTrue);
+        expect(error, isNull);
+        expect(
+          (first.outcome! as Cancelled).reason,
+          isA<SiblingCancelReason>(),
+        );
+        expect((second.outcome! as Failed).error, isA<StateError>());
+        expect(root.outcome, isA<Done<void>>());
+        expect(zone, [
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'report failed',
+          ),
+        ]);
+      });
+    });
+
+    test('a stack that runs out in the report of the engine throws the group '
+        'out of its start', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        var stopped = false;
+        late ChildJob<void> first;
+        late ChildJob<void> second;
+        Object? error;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root = HookedJob<void>((ctx) async {
+            ctx
+              ..legacyPending = () {
+                if (stopped) {
+                  throw StateError('legacy getter');
+                }
+                return null;
+              }
+              ..rule = (child) {
+                if (identical(child, second)) {
+                  stopped = true;
+                  root.reportError = const StackOverflowError();
+                  throw StateError('admission');
+                }
+              };
+            first = ctx.child((_) async {});
+            second = ctx.child((_) async {});
+            try {
+              ctx.runAll([first, second]).ignore();
+            } on Object catch (e) {
+              error = e;
+            }
+          });
+          root.launch();
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(days: 1));
+        expect(error, isA<StackOverflowError>());
+        expect(first.outcome, isA<Cancelled>());
+        expect(root.outcome, isA<Done<void>>());
         expect(zone, isEmpty);
       });
     });

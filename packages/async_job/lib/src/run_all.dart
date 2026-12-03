@@ -337,7 +337,17 @@ final class _RunAllGroup<T> {
       if (thrown is StackOverflowError) {
         rethrow;
       }
-      _ctx._owner.notifyError(thrown, stackTrace);
+      // The answer is no whatever the report does: an engine whose
+      // `notifyError` throws would otherwise throw the group out of its
+      // start before it stops the branches already running.
+      try {
+        _ctx._owner.notifyError(thrown, stackTrace);
+      } on Object catch (error, trace) {
+        if (error is StackOverflowError) {
+          rethrow;
+        }
+        _ctx._owner._toZone(error, trace);
+      }
       return false;
     }
   }
