@@ -110,6 +110,10 @@
 - `enqueueJob` with `Policy.droppable` throws `StateError` for a job that the
   `==` or `hashCode` of its key took while the call looked the key up — started
   as a child or queued — instead of queueing a job already running or queued.
+- A child whose `canStart` ends the body of its parent while it answers,
+  completing what the body awaits with a `Completer.sync`, is refused with a
+  `StateError` and ends with it. It used to run past a parent that was over,
+  waited for by nobody.
 
 ## 2.1.1
 

@@ -32,6 +32,15 @@
   comes through its future and not out of the call, as it did, even when the
   domain ended every such branch in its start.
 
+### Fixed
+
+- A child that a rule of the domain, or an override of `childRefusal`, lets in
+  after ending the body of the parent while it answered is refused with the
+  `StateError` a start after the end of the body gets, and ends with it; so is
+  one let in after ending the parent. Such a rule completes what the body
+  awaits with a `Completer.sync`. The child used to run past a parent that was
+  over, waited for by nobody.
+
 ## 1.0.6
 
 ### Fixed

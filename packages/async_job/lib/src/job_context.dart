@@ -778,6 +778,10 @@ abstract class JobContextBase implements JobContext {
   /// A non-null result finishes the child with it, and belongs to that child
   /// alone, as [JobBase.finish] explains: it is built at every call. `solo`,
   /// for example, checks its start rules here.
+  ///
+  /// A rule that ends the body of this job, or the job, while it answers
+  /// refuses the child all the same: the child ends with the [StateError] a
+  /// start after the end of the body throws, and the call throws it.
   @visibleForOverriding
   Cancelled? beforeChildStart(JobBase<Object?> child) => null;
 
@@ -1451,6 +1455,18 @@ abstract class JobContextBase implements JobContext {
     return pending;
   }
 
+  /// Whether this job is still open to a child for [action], once the code
+  /// of the domain has answered for it. Off the fields and not the getters:
+  /// the getters are code of a domain too.
+  void _checkStillOpen(String action) {
+    if (_owner._finished) {
+      throw StateError('$_owner has already finished, cannot $action');
+    }
+    if (_owner._bodyEnded) {
+      throw StateError('$_owner has ended its body, cannot $action');
+    }
+  }
+
   /// Whether this job may start children right now, for [action].
   void _checkCanRun(String action) {
     throwIfUnattended(action);
@@ -1556,6 +1572,14 @@ abstract class JobContextBase implements JobContext {
       // field, not the getter: a domain may override that.
       markedWhileAsking = childRefusal ?? _owner._pendingCancel;
       if (markedWhileAsking == null) {
+        // The rule and the refusal may also have ended the body of this job,
+        // or the job, while answering: a rule that completes what the body
+        // awaits with a `Completer.sync` does. The parent has then walked its
+        // list of children without this one, and a child let in now would run
+        // past it, waited for by nobody. Refused as a start after the body
+        // has ended is, and inside the `try`: the child ends with the error,
+        // as one a rule throws at does.
+        _checkStillOpen('run a child');
         // Up before the child joins the list and down once its start has
         // returned, by a store both times.
         child._startInFlight = true;

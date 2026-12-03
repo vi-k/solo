@@ -382,6 +382,9 @@ final class HookedJob<T> extends JobBase<T> implements ChildJob<T> {
 
   void launch() => start();
 
+  /// Ends the job by hand.
+  void end(Outcome<T> outcome) => finish(outcome);
+
   @override
   void adoptedBy(JobContextBase parent) {
     if (adoptOnce && ++_adoptions > 1) {
@@ -1111,6 +1114,70 @@ void main() {
       ]);
     });
   });
+
+  for (final (how, ends, says) in [
+    ('start', 'body', 'has ended its body'),
+    ('runAll', 'body', 'has ended its body'),
+    ('start', 'job', 'has already finished'),
+  ]) {
+    test('a rule that ends the $ends of the parent turns away the child it '
+        'lets in through $how', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        // Sync: the rule ends the body while it answers, and the parent is
+        // over before the core reads anything again.
+        final resume = Completer<void>.sync();
+        final hold = Completer<void>();
+        late HookedContext rootCtx;
+        late ChildJob<void> child;
+        var ran = false;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root = HookedJob<void>((ctx) async {
+            rootCtx = ctx
+              ..rule = (c) {
+                if (identical(c, child)) {
+                  if (ends == 'body') {
+                    resume.complete();
+                  } else {
+                    root.end(const Done(null));
+                  }
+                }
+              };
+            child = ctx.child((_) async {
+              ran = true;
+              await hold.future;
+            });
+            await resume.future;
+          })..launch();
+        }, (e, _) => zone.add(e));
+        async.flushMicrotasks();
+        Object? error;
+        try {
+          if (how == 'start') {
+            rootCtx.start(child);
+          } else {
+            rootCtx.runAll([child]).ignore();
+          }
+        } on Object catch (e) {
+          error = e;
+        }
+        async.elapse(const Duration(days: 1));
+        expect(
+          error,
+          isA<StateError>().having((e) => e.message, 'message', contains(says)),
+        );
+        expect(ran, isFalse, reason: 'no child runs past its parent');
+        expect(
+          (child.outcome! as Failed).error,
+          same(error),
+          reason: 'ended, as a child a rule throws at is',
+        );
+        expect(root.outcome, isA<Done<void>>());
+        expect(zone, isEmpty);
+      });
+    });
+  }
 
   group('heldCancellation', () {
     test(

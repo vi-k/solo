@@ -124,6 +124,50 @@ void main() {
     });
   });
 
+  test('a canStart that ends the body of the parent turns its child away', () {
+    runSolo((solo, journal, async) {
+      // Sync: the rule ends the body while it answers.
+      final resume = Completer<void>.sync();
+      var childBodyRan = false;
+      late SoloJob<void> child;
+      late void Function() startLate;
+      final parent = solo.enqueue<TestState, void>(key: 'parent', (ctx) async {
+        child = solo.job<TestState, void>(
+          key: 'child',
+          canStart: (state) {
+            resume.complete();
+            return true;
+          },
+          (childCtx) async {
+            childBodyRan = true;
+            await Completer<void>().future;
+          },
+        );
+        startLate = () => ctx.run(child).ignore();
+        await resume.future;
+      });
+      async.flushMicrotasks();
+      Object? error;
+      try {
+        startLate();
+      } on Object catch (e) {
+        error = e;
+      }
+      async.flushTimers();
+      expect(
+        error,
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('has ended its body'),
+        ),
+      );
+      expect(childBodyRan, isFalse, reason: 'no child runs past its parent');
+      expect((child.outcome! as Failed).error, same(error));
+      expect(parent.outcome, isA<Done<void>>());
+    });
+  });
+
   test('the parent finishes only after an un-awaited child', () {
     runSolo((solo, journal, async) {
       final parent = solo.enqueue<TestState, void>(key: 'parent', (ctx) async {
