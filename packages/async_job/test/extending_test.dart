@@ -372,6 +372,12 @@ final class HookedJob<T> extends JobBase<T> implements ChildJob<T> {
   /// Thrown from [notifyError].
   Object? reportError;
 
+  /// Run first by every read of [isFinished]: an engine whose answer throws.
+  void Function()? readFinished;
+
+  /// Run first by every read of [isRunning]: an engine whose answer throws.
+  void Function()? readRunning;
+
   var _adoptions = 0;
 
   void launch() => start();
@@ -406,6 +412,18 @@ final class HookedJob<T> extends JobBase<T> implements ChildJob<T> {
   }
 
   @override
+  bool get isFinished {
+    readFinished?.call();
+    return super.isFinished;
+  }
+
+  @override
+  bool get isRunning {
+    readRunning?.call();
+    return super.isRunning;
+  }
+
+  @override
   Cancelled? get pendingCancel {
     final hook = ownPending;
     return hook == null ? super.pendingCancel : hook();
@@ -435,6 +453,15 @@ final class HookedContext extends JobContextBase {
 
   /// Run first by [startChild]: `true` takes the start over.
   bool Function(Job<Object?> child)? startHook;
+
+  /// Run first by [throwIfUnattended], with its action.
+  void Function(String action)? unattendedHook;
+
+  @override
+  void throwIfUnattended(String action) {
+    unattendedHook?.call(action);
+    super.throwIfUnattended(action);
+  }
 
   @override
   void startChild<T>(Job<T> child) {
@@ -3394,6 +3421,345 @@ void main() {
         expectTurnedAway(tail, refusals.last);
         expect(root.outcome, same(refusals.first));
         expect(zone, isEmpty);
+      });
+    });
+    for (final where in ['startChild', 'throwIfUnattended']) {
+      test('a start of the handle of the attempt the context makes from its '
+          '$where before the start of the group is a start of its own', () {
+        final zone = <Object>[];
+        fakeAsync((async) {
+          final a = freshDoom();
+          var refuse = false;
+          var armed = true;
+          late HookedContext rootCtx;
+          late ChildJob<void> second;
+          late ChildJob<void> tail;
+          Object? nested;
+          Object? error;
+          late HookedJob<void> root;
+          void startAgain() {
+            if (!armed) {
+              return;
+            }
+            armed = false;
+            refuse = true;
+            try {
+              rootCtx.start(second);
+            } on Object catch (e) {
+              nested = e;
+            } finally {
+              refuse = false;
+            }
+          }
+
+          runZonedGuarded(() {
+            root = HookedJob<void>((ctx) async {
+              final first = ctx.child((_) async {});
+              second = ctx.child((_) async {});
+              tail = ctx.child((_) async {});
+              rootCtx = ctx
+                ..refusal = (readSuper) => readSuper() ?? (refuse ? a : null);
+              if (where == 'startChild') {
+                ctx.startHook = (child) {
+                  if (identical(child, second)) {
+                    startAgain();
+                  }
+                  return false;
+                };
+              } else {
+                var starts = 0;
+                ctx.unattendedHook = (action) {
+                  if (action == 'run a child' && ++starts == 2) {
+                    startAgain();
+                  }
+                };
+              }
+              try {
+                await ctx.runAll([first, second, tail]);
+              } on Object catch (e) {
+                error = e;
+              }
+              throw nested! as Cancelled;
+            })..launch();
+          }, (e, _) => zone.add(e));
+          async.elapse(const Duration(days: 1));
+          expect(nested, same(a));
+          expect(error, isA<StateError>());
+          expect(tail.outcome, isNull, reason: 'not turned away with $a');
+          expect(root.outcome, same(a));
+          expect(zone, isEmpty);
+        });
+      });
+    }
+
+    test('a branch the rest of an old domain starts whose engine fails to say '
+        'it is over does not leave the first branch at the barrier', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        final d = freshDoom();
+        var inside = true;
+        // Armed by the body of the tail, and only while the group is
+        // starting it: the read that throws is one the group makes.
+        var armed = false;
+        late ChildJob<void> first;
+        late ChildJob<void> rejected;
+        late HookedJob<void> tail;
+        Object? error;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root = HookedJob<void>((ctx) async {
+            first = ctx.child((_) async {});
+            rejected = ctx.child((_) async {});
+            tail =
+                HookedJob<void>((_) async {
+                    armed = inside;
+                  })
+                  ..readFinished = () {
+                    if (armed) {
+                      armed = false;
+                      throw StateError('status unavailable');
+                    }
+                  };
+            ctx
+              ..rule = (child) {
+                if (identical(child, rejected)) {
+                  throw d;
+                }
+              }
+              ..legacyPending = () => d;
+            try {
+              final Future<void> group;
+              try {
+                group = ctx.runAll([first, rejected, tail]);
+              } finally {
+                inside = false;
+                armed = false;
+              }
+              await group;
+            } on Object catch (e) {
+              error = e;
+            }
+            await first.done;
+          })..launch();
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(days: 1));
+        expect(error, same(d));
+        expect(
+          (first.outcome! as Cancelled).reason,
+          isA<SiblingCancelReason>(),
+        );
+        expect((tail.outcome! as Cancelled).reason, isA<SiblingCancelReason>());
+        expect(root.outcome, isA<Done<void>>());
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('a branch whose engine fails to say it runs does not keep the group '
+        'from giving the refusal it throws or from stopping the branch', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        final a = freshDoom();
+        var refuse = false;
+        late HookedJob<void> first;
+        late ChildJob<void> second;
+        Object? error;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root = HookedJob<void>((ctx) async {
+            first = HookedJob<void>((c) async {
+              refuse = true;
+              await c.abandonable(() => Completer<void>().future);
+            });
+            second = ctx.child((_) async {})
+              ..whenFinished((_) {
+                var armed = true;
+                first.readRunning = () {
+                  if (armed) {
+                    armed = false;
+                    throw StateError('reading running');
+                  }
+                };
+              });
+            ctx.refusal = (readSuper) => readSuper() ?? (refuse ? a : null);
+            try {
+              await ctx.runAll([first, second]);
+            } on Object catch (e) {
+              error = e;
+            }
+            await first.done;
+            throw error! as Cancelled;
+          })..launch();
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(days: 1));
+        expect(error, same(a));
+        expect(
+          (first.outcome! as Cancelled).reason,
+          isA<SiblingCancelReason>(),
+        );
+        expect(root.outcome, same(a));
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('a group that the start of a refused branch runs before its own puts '
+        'back the attempt of the outer group', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        final a = freshDoom();
+        var refuse = false;
+        var hooking = false;
+        late HookedContext rootCtx;
+        late ChildJob<void> second;
+        late ChildJob<void> other;
+        late ChildJob<void> tail;
+        Object? error;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root = HookedJob<void>((ctx) async {
+            final first = ctx.child((_) async {
+              refuse = true;
+            });
+            second = ctx.child((_) async {});
+            other = ctx.child((_) async {});
+            tail = ctx.child((_) async {});
+            rootCtx = ctx
+              ..startHook = (child) {
+                if (identical(child, second)) {
+                  hooking = true;
+                  try {
+                    rootCtx.runAll([other]).ignore();
+                  } finally {
+                    hooking = false;
+                  }
+                }
+                return false;
+              }
+              ..refusal = (readSuper) =>
+                  hooking ? null : readSuper() ?? (refuse ? a : null);
+            try {
+              await ctx.runAll([first, second, tail]);
+            } on Object catch (e) {
+              error = e;
+            }
+            throw error! as Cancelled;
+          })..launch();
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(days: 1));
+        expect(other.outcome, isA<Done<void>>());
+        expect(error, same(a));
+        expectTurnedAway(second, a);
+        expectTurnedAway(tail, a);
+        expect(root.outcome, same(a));
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('a group whose rest an old domain started holds its error until the '
+        'branch of the rest has cleaned up', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        final d = freshDoom();
+        final cleanup = Completer<void>();
+        var cleaning = false;
+        var returned = false;
+        Object? caught;
+        late ChildJob<void> rejected;
+        late ChildJob<void> tail;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root = HookedJob<void>((ctx) async {
+            rejected = ctx.child((_) async {});
+            tail = ctx.child((c) async {
+              c.onDispose(() {
+                cleaning = true;
+                return cleanup.future;
+              });
+              await c.abandonable(() => Completer<void>().future);
+            });
+            ctx
+              ..rule = (child) {
+                if (identical(child, rejected)) {
+                  throw d;
+                }
+              }
+              ..legacyPending = () => d;
+            final Future<void> group;
+            try {
+              group = ctx.runAll([rejected, tail]);
+              returned = true;
+            } on Object catch (e) {
+              caught = e;
+              return;
+            }
+            try {
+              await group;
+            } on Object catch (e) {
+              caught = e;
+            }
+          })..launch();
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(days: 1));
+        expect(returned, isTrue);
+        expect(cleaning, isTrue);
+        expect(caught, isNull, reason: 'held until the cleanup is over');
+        expect(tail.outcome, isNull);
+        cleanup.complete();
+        async.elapse(const Duration(days: 1));
+        expect(caught, same(d));
+        expect((tail.outcome! as Cancelled).reason, isA<SiblingCancelReason>());
+        expect(root.outcome, isA<Done<void>>());
+        expect(zone, isEmpty);
+      });
+    });
+
+    test('a branch of the rest an old domain starts that fails while the rest '
+        'is starting stops its siblings at once, as any branch does', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        final d = freshDoom();
+        final late = StateError('late tail');
+        // Made in the zone of the job: an error crosses no boundary of the
+        // zones of errors on its way to the branch that waits for it.
+        late Completer<void> gate;
+        var stoppedDuringLast = false;
+        late ChildJob<void> first;
+        late ChildJob<void> rejected;
+        late HookedJob<void> pending;
+        Object? error;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          gate = Completer<void>.sync();
+          root = HookedJob<void>((ctx) async {
+            first = ctx.child((c) async {
+              await c.abandonable(() => Completer<void>().future);
+            });
+            rejected = ctx.child((_) async {});
+            pending = HookedJob<void>((_) => gate.future);
+            final last = ctx.child((_) async {
+              gate.completeError(late);
+              stoppedDuringLast = first.isCancelled;
+            });
+            ctx
+              ..rule = (child) {
+                if (identical(child, rejected)) {
+                  throw d;
+                }
+              }
+              ..legacyPending = () => d;
+            try {
+              await ctx.runAll([first, rejected, pending, last]);
+            } on Object catch (e) {
+              error = e;
+            }
+          })..launch();
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(days: 1));
+        expect(stoppedDuringLast, isTrue);
+        final reason = (first.outcome! as Cancelled).reason;
+        expect((reason as SiblingCancelReason).cause, same(late));
+        expect(error, same(d));
+        expect(root.outcome, isA<Done<void>>());
+        expect(zone, [same(late)]);
       });
     });
   });

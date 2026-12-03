@@ -558,7 +558,7 @@ abstract class JobContextBase implements JobContext {
       key: key,
       describe: describe ?? () => 'each',
     );
-    startChild(child);
+    _startOwn(child);
     return child;
   }
 
@@ -615,7 +615,10 @@ abstract class JobContextBase implements JobContext {
   ///
   /// [startChild] takes the attempt at its door: the start the group made is
   /// the one that finds its handle here, and any other start -- of the same
-  /// handle too, from the code that start runs -- is one of its own. A group
+  /// handle too, from the code that start runs -- is one of its own. A start
+  /// through [run], [start] or [each] hides the attempt for its length: the
+  /// code of a domain that runs before the group's start reaches the door may
+  /// start the same handle, and that start is not the group's. A group
   /// tells by the refusal that the error out of its start is its own: not one
   /// of another context the start went through, nor one given to another
   /// start. Saved and put back around each start, as [_turningAway] is, so
@@ -623,6 +626,20 @@ abstract class JobContextBase implements JobContext {
   /// outer one as it was.
   Job<Object?>? _attemptChild;
   Cancelled? _attemptRefusal;
+
+  /// Starts [child] through [startChild] as a start of its own, with the
+  /// attempt of any group hidden and put back after.
+  void _startOwn(Job<Object?> child) {
+    final (attempt, attemptRefusal) = (_attemptChild, _attemptRefusal);
+    _attemptChild = null;
+    _attemptRefusal = null;
+    try {
+      startChild(child);
+    } finally {
+      _attemptChild = attempt;
+      _attemptRefusal = attemptRefusal;
+    }
+  }
 
   /// Starts [child] as [startChild] does, and turns it away with [refusal]
   /// in place of asking [childRefusal].
@@ -1253,13 +1270,13 @@ abstract class JobContextBase implements JobContext {
     // Before the child starts: an admission error must leave nothing
     // running behind it.
     _oneCleanupOnly(dispose, discard);
-    startChild(child);
+    _startOwn(child);
 
     return _awaitChild(child, dispose: dispose, discard: discard);
   }
 
   @override
-  void start(ChildJob<Object?> child) => startChild(child);
+  void start(ChildJob<Object?> child) => _startOwn(child);
 
   @override
   Future<List<T>> runAll<T>(Iterable<ChildJob<T>> children) {

@@ -742,6 +742,13 @@ abstract class JobBase<T> implements Job<T> {
   @override
   bool get isFinished => _status == JobStatus.finished;
 
+  /// [isRunning] and [isFinished] as the core keeps them, for a group to
+  /// read: an engine may override those, and an answer that throws must not
+  /// stop a group half way through stopping its branches or registering
+  /// them.
+  bool get _running => _status == JobStatus.running;
+  bool get _finished => _status == JobStatus.finished;
+
   @override
   bool get isCancelled => _pendingCancel != null || _outcome is Cancelled;
 

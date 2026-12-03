@@ -185,7 +185,7 @@ final class _RunAllGroup<T> {
     // Not from a branch that is over: its outcome is all the group goes by, as
     // above.
     for (final branch in _branches) {
-      if (branch.bodyOutcome != null || branch.job.isFinished) {
+      if (branch.bodyOutcome != null || branch.job._finished) {
         continue;
       }
       if (branch.job._bodyOutcome case final outcome?) {
@@ -237,7 +237,7 @@ final class _RunAllGroup<T> {
     // by. A hold would carry word of a failure of the body that comes too
     // late, and keep the group reachable from the branch for good: the finish
     // that would let go of it has run already.
-    if (!branch.job.isFinished) {
+    if (!branch.job._finished) {
       branch.job._hold = _holdFor(branch);
     }
     _hear(branch);
@@ -304,7 +304,7 @@ final class _RunAllGroup<T> {
     _beginFailing(_refusal!.$1, null);
     // A branch the loop wrote down and did not get to listening for has
     // answered for itself if it is over.
-    _branches.removeWhere((branch) => !branch.heard && branch.job.isFinished);
+    _branches.removeWhere((branch) => !branch.heard && branch.job._finished);
     for (final branch in _branches) {
       if (!branch.heard) {
         _hear(branch);
@@ -480,19 +480,20 @@ final class _RunAllGroup<T> {
     for (final branch in _branches) {
       if (identical(branch, source) ||
           branch.askedToStop ||
-          branch.job.isFinished) {
+          branch.job._finished) {
         continue;
       }
-      final cancelled = Cancelled.by(
-        reason: reason,
-        started: branch.job.isRunning,
-        stackTrace: StackTrace.current,
-      );
       // Remembered before the call and not after it: `cancelWith` reaches
       // code that may come straight back here.
       branch.askedToStop = true;
       try {
-        branch.job.cancelWith(cancelled);
+        branch.job.cancelWith(
+          Cancelled.by(
+            reason: reason,
+            started: branch.job._running,
+            stackTrace: StackTrace.current,
+          ),
+        );
       } on Object catch (error, stackTrace) {
         // An engine threw while being asked to stop. That is not an outcome of
         // any branch, and above all it must not leave the rest of them standing
@@ -578,7 +579,7 @@ final class _RunAllGroup<T> {
       final branch = _branches[_atFirstBarrier];
       if (!branch.atFirstBarrier &&
           !branch.pastFirstBarrier.isCompleted &&
-          !branch.job.isFinished) {
+          !branch.job._finished) {
         return false;
       }
       _atFirstBarrier++;
@@ -589,7 +590,7 @@ final class _RunAllGroup<T> {
   bool _everyBranchIsAtSecondBarrier() {
     while (_atSecondBarrier < _branches.length) {
       final branch = _branches[_atSecondBarrier];
-      if (!branch.atSecondBarrier && !branch.job.isFinished) {
+      if (!branch.atSecondBarrier && !branch.job._finished) {
         return false;
       }
       _atSecondBarrier++;
