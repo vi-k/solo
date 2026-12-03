@@ -10,7 +10,10 @@
 > закрыты тестами, коммиты `cf5a1e5a` и `e4129d6e`; 1 и второй сценарий 5 —
 > решения 186 и 187 `docs/settled.md`. Повторное ревью охвата на Codex Astra
 > по `ad2974b5..5a3ed493` нашло 10 находок, все подтверждены моими зондами или
-> мутациями, ни одна не исправлена — ждут владельца. В `main` не влито.
+> мутациями. 1–6 исправлены в ядре по плану
+> `2026-12-03-core-refusal-marks-plan.md`, коммиты `7c3aee15`, `68431adc`,
+> `0539a472`, `18d1cba7`; 7–10 ждут владельца. Финальное ревью этой правки
+> на Codex Astra ещё не прошло. В `main` не влито.
 > **Что это:** отчёт об исполнении плана притязания вызова: что сделано
 > по задачам, отступления от плана, мутации и что они не ловят, сторожа,
 > числа зонда производительности; ревью Codex Astra, исполнение плана охвата
@@ -19,7 +22,10 @@
 > `2026-12-02-solo-call-claims-plan.md`,
 > `2026-12-02-solo-debug-line-nested-claims-report.md`,
 > `2026-12-02-solo-call-claims-reach-design.md`,
-> `2026-12-02-solo-call-claims-reach-plan.md`.
+> `2026-12-02-solo-call-claims-reach-plan.md`,
+> `2026-12-03-core-refusal-marks-design.md`,
+> `2026-12-03-core-refusal-marks-plan.md`,
+> `2026-12-03-core-refusal-marks-report.md`.
 
 # Притязание вызова — отчёт
 
@@ -1072,7 +1078,17 @@ tail=null`. На базе в моём зонде `tail=Cancelled(parent)`, но 
 старта. Рекомендую править: `_refuseChild` отмечает на самом ребёнке, каким
 экземпляром ему отказано, а группа сверяет ошибку с отметкой своей ветви.
 Вложенный старт отмечает своего ребёнка; ветвь, чьё правило бросило старый
-отказ, кончается `Failed` без отметки, и хвост не трогается.
+отказ, кончается `Failed` без отметки, и хвост не трогается. Итог: исправлено
+в ядре, как рекомендовано, задачей 1 плана
+`2026-12-03-core-refusal-marks-plan.md`, `7c3aee15`: отметка `_refusedWith`
+на ребёнке, ячейка `_lastRefusal` удалена. Оба сценария держат тесты группы
+`childRefusal` `extending_test.dart` «a rule that throws a refusal from an
+earlier start fails its branch and leaves the rest» и «a child the code of a
+refused branch starts does not hide the refusal of the branch»; сброс отметки
+и сверку по тождеству — «a handle whose earlier start failed to end is not
+taken for refused» и «a branch refused while its engine fails to end it leaves
+the group with the error of the engine». Подробности —
+`2026-12-03-core-refusal-marks-report.md`.
 
 ### 2. Important — второе исключение геттера оставляет уже запущенную ветвь на барьере
 
@@ -1111,7 +1127,14 @@ second=Failed(Bad state: read 1) first=null root=null`, на базе всё
 группы: взаимное ожидание. С отметкой отказа на ребёнке (находка 1)
 перечитывать геттер в группе незачем. Рекомендую править вместе с 1. Сторожа
 `start_depth_test.dart`, ради которых чтение оставлено (запись `Final: Ruling`
-журнала плана охвата), придётся пересмотреть той же правкой.
+журнала плана охвата), придётся пересмотреть той же правкой. Итог: исправлено
+той же правкой, `7c3aee15`: после отказа ветви группа геттер не перечитывает.
+Тест «a refusal that throws on the read after the rule ends the group and its
+branches». Сторожей `start_depth_test.dart` пересмотр не задел, поменялся их
+домен: `NoStackForGroupContext` переопределяет теперь `pendingCancel`,
+а не `childRefusal`. Обрыв стека пропускает дальше чтение `pendingCancel`
+контекста из находки 6, и без этого чтения оба сторожа краснеют. Подробности —
+`2026-12-03-core-refusal-marks-report.md`.
 
 ### 3. Important — корень пробрасывает выданный отказ, но теряет его экземпляр и трассу
 
@@ -1155,7 +1178,15 @@ that lets it out ends the running job with it» держится, пока от�
 Рекомендую править: ядро запоминает отказы, выданные этой задаче
 (`_refuseChild` отмечает их на владельце), и конец тела сверяет брошенное
 с ними, не спрашивая геттер. Решение 187 тогда держится и с секцией, а отмена,
-которую тело бросило само, идёт обычным путём с трассой.
+которую тело бросило само, идёт обычным путём с трассой. Итог: исправлено
+в ядре, как рекомендовано, задачей 2 плана, `68431adc`: задача помнит выданные
+ей отказы в наборе `_refusalsGiven`, конец тела сверяется с ним и геттер
+не спрашивает. Направление с секцией держит тест `solo` «a body that lets out
+the refusal of a child whose end opens a section of the root ends with it»
+в трёх очередях (`debug_reentry_test.dart`), обратное — тест ядра «a
+cancellation the body throws on its own ends the job with its own trace even
+when the domain answers it». Подробности —
+`2026-12-03-core-refusal-marks-report.md`.
 
 ### 4. Important — чтение `childRefusal` при выходе тела может перезаписать уже принятую отмену
 
@@ -1201,6 +1232,11 @@ legacy body reads=1 zone=[Bad state: legacy getter] outcome=Cancelled(body: own)
 `reads=1 zone=[Bad state: legacy getter]`, на базе `reads=0 zone=[]`. Оба —
 новое. Правка из находки 3 — конец тела сверяется с выданными отказами и домен
 не спрашивает — закрывает все три сценария. Рекомендую править вместе с 3.
+Итог: исправлено правкой находки 3, `68431adc`. Тесты «the end of the body does
+not ask the domain, and whenCancelled hears the outcome» и «a job whose
+pendingCancel throws is not asked when its body throws». Двойной обход каскада
+отдельным тестом не закреплён: конец тела больше не читает геттер, и обходить
+нечем. Подробности — `2026-12-03-core-refusal-marks-report.md`.
 
 ### 5. Important — проверка после правила пропускает ребёнка за завершившийся каскад
 
@@ -1235,7 +1271,11 @@ admission released root=Cancelled(body: B) child=Done(null)
 `cancelled=false`, оба `Done(null)`. Новое — второе чтение само открыло этот
 путь. Рекомендую править, как предлагает ревьюер: после ответа геттера
 перечитать принятую отмену владельца и отказать ребёнку ею, если она пришла
-по пути.
+по пути. Итог: исправлено, как предложено, задачей 3 плана, `0539a472`: после
+ответа геттера ядро смотрит `_pendingCancel` владельца. Тесты «a cancellation
+the domain accepts while it answers after the rule turns the child away» и «the
+second read does not ask a pendingCancel the job overrides». Подробности —
+`2026-12-03-core-refusal-marks-report.md`.
 
 ### 6. Important — старый домен с `pendingCancel` меняет поведение непустой группы
 
@@ -1272,7 +1312,13 @@ admission released root=Cancelled(body: B) child=Done(null)
 и прежним способом, по `pendingCancel` контекста (чтение под `try`, бросок —
 «нет»), и тест совместимости проверяет исход каждой ручки непустой группы.
 Отметка из находки 1 этого случая не покрывает: ветвь здесь `Failed`,
-а не отказана.
+а не отказана. Итог: исправлено, как рекомендовано, задачей 1 плана,
+`7c3aee15`: группа узнаёт отмену старого домена по `pendingCancel` контекста
+под `try`, бросок геттера идёт в `notifyError` и значит «нет», и остаток идёт
+через правила домена, как до хука. Тесты «an old domain gets the outcome of
+every branch back as before the hook» и «an old domain whose pendingCancel
+throws as the group asks leaves the group with its own error». Подробности —
+`2026-12-03-core-refusal-marks-report.md`.
 
 ### 7. Important — публичное описание исхода потомка неверно, когда его тело пробрасывает отказ
 
@@ -1406,13 +1452,10 @@ virtual n=5 error=Bad state: foreign outer=Cancelled(parent),Cancelled(parent) i
 
 ## Ждёт владельца
 
-Повторное ревью охвата на Codex Astra: все десять находок подтверждены, ни одна
-не исправлена — ждут слова владельца. Рекомендую одну правку ядра для 1–6:
-отметки отказа на ребёнке и на задаче вместо общей ячейки и перечитывания
-`childRefusal`, перечитать принятую отмену владельца после ответа геттера,
-узнавать отмену старого домена по `pendingCancel` контекста. Находки 7 и 8 —
-текст, 9 и 10 — тесты. Подробности — во введении и вердиктах раздела «Повторное
-ревью охвата на Codex Astra».
+Повторное ревью охвата на Codex Astra: все десять находок подтверждены. 1–6
+исправлены одной правкой ядра по плану `2026-12-03-core-refusal-marks-plan.md`,
+итог — в их вердиктах. Ждут слова владельца находки 7 и 8 — текст, 9 и 10 —
+тесты; подробности — в их вердиктах.
 
 Ревью охвата на Codex Astra закрыто по слову владельца «правь как рекомендуешь:
 2–7 и тесты 8–10, 1 и второй сценарий 5 — в settled»; итог каждой находки —
