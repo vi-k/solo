@@ -610,17 +610,37 @@ abstract class JobContextBase implements JobContext {
   Job<Object?>? _turningAway;
   Cancelled? _turningAwayWith;
 
+  /// The handle a group is about to start through this context, and the
+  /// refusal this context gave that start.
+  ///
+  /// [startChild] takes the attempt at its door: the start the group made is
+  /// the one that finds its handle here, and any other start -- of the same
+  /// handle too, from the code that start runs -- is one of its own. A group
+  /// tells by the refusal that the error out of its start is its own: not one
+  /// of another context the start went through, nor one given to another
+  /// start. Saved and put back around each start, as [_turningAway] is, so
+  /// a group started by the code a branch runs leaves the attempt of the
+  /// outer one as it was.
+  Job<Object?>? _attemptChild;
+  Cancelled? _attemptRefusal;
+
   /// Starts [child] as [startChild] does, and turns it away with [refusal]
   /// in place of asking [childRefusal].
+  ///
+  /// A start of a group: the group gives the refusal it throws out itself.
   void _turnAway(Job<Object?> child, Cancelled refusal) {
     final (turning, turningWith) = (_turningAway, _turningAwayWith);
+    final (attempt, attemptRefusal) = (_attemptChild, _attemptRefusal);
     _turningAway = child;
     _turningAwayWith = refusal;
+    _attemptChild = child;
     try {
       startChild(child);
     } finally {
       _turningAway = turning;
       _turningAwayWith = turningWith;
+      _attemptChild = attempt;
+      _attemptRefusal = attemptRefusal;
     }
   }
 
@@ -1293,7 +1313,8 @@ abstract class JobContextBase implements JobContext {
       if (refusal case (final error, final stackTrace)) {
         Error.throwWithStackTrace(error, stackTrace);
       }
-      // Given here as well: a group with no branch turned none of them away.
+      // Given here and not by the turning away: an engine refusing one of the
+      // branches throws its own error out instead.
       _owner._giveRefusal(pending);
       throw pending;
     }
@@ -1354,10 +1375,13 @@ abstract class JobContextBase implements JobContext {
     _checkCanRun('run a child');
     _checkChild(child, 'child');
     child as JobBase<T>;
-    // The mark is of this attempt: a handle whose earlier start failed may
-    // carry the mark of that one. The checks above throw no cancellation.
+    // Taken at the door, before any code of a domain runs: a start that code
+    // makes is not the one the group made.
+    final ofGroup = identical(child, _attemptChild);
+    if (ofGroup) {
+      _attemptChild = null;
+    }
     child
-      .._refusedWith = null
       ..adoptedBy(this)
       .._observer ??= _owner._observer
       .._parent = _owner
@@ -1378,18 +1402,31 @@ abstract class JobContextBase implements JobContext {
       }
     }
     if (pending != null) {
-      throw _refuseChild(child, pending);
+      throw _refuseChild(child, pending, ofGroup: ofGroup);
     }
-    _startAdopted(child);
+    _startAdopted(child, ofGroup: ofGroup);
   }
 
   /// Turns [child] away because this job is already giving up, and returns
   /// the cancellation to throw into the body.
-  Cancelled _refuseChild(JobBase<Object?> child, Cancelled pending) {
-    child._refusedWith = pending;
-    _owner
-      .._giveRefusal(pending)
-      .._cancelChild(child, pending);
+  ///
+  /// For a start [ofGroup], written down in the attempt before the child is
+  /// told anything, and not given to the job: the group gives the refusal it
+  /// throws out itself, and what it throws out may be another error. For any
+  /// other start, given once the child is told: an engine whose `finish`
+  /// throws gives the body its error instead.
+  Cancelled _refuseChild(
+    JobBase<Object?> child,
+    Cancelled pending, {
+    required bool ofGroup,
+  }) {
+    if (ofGroup) {
+      _attemptRefusal = pending;
+    }
+    _owner._cancelChild(child, pending);
+    if (!ofGroup) {
+      _owner._giveRefusal(pending);
+    }
     return pending;
   }
 
@@ -1464,7 +1501,7 @@ abstract class JobContextBase implements JobContext {
   }
 
   /// Asks the rule of the domain and starts [child], adopted already.
-  void _startAdopted<T>(JobBase<T> child) {
+  void _startAdopted<T>(JobBase<T> child, {required bool ofGroup}) {
     // Everything that can refuse the child happens before it joins the waiting
     // list, and a refusal that arrives as a throw — a rule of a domain, a
     // context that would not be built — ends the child rather than leaving it
@@ -1532,7 +1569,7 @@ abstract class JobContextBase implements JobContext {
       rethrow;
     }
     if (markedWhileAsking case final pending?) {
-      throw _refuseChild(child, pending);
+      throw _refuseChild(child, pending, ofGroup: ofGroup);
     }
   }
 

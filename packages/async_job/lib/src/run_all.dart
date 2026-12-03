@@ -101,6 +101,10 @@ final class _RunAllGroup<T> {
   /// the caller asked for a group that was never allowed to form.
   (Object, StackTrace)? _refusal;
 
+  /// A refusal the context gave one of the starts of this group. When it is
+  /// the error the group throws out, the group gives it to the job.
+  Cancelled? _ownRefusal;
+
   /// An error thrown by the code of the group itself — the check of the
   /// parent above all. It wins the same way.
   (Object, StackTrace)? _ownError;
@@ -142,9 +146,7 @@ final class _RunAllGroup<T> {
     owner._firstGroup = this;
     for (var index = 0; index < _children.length; index++) {
       final child = _children[index];
-      try {
-        _ctx.startChild(child);
-      } on Object catch (error, stackTrace) {
+      if (_attempt(child) case (final error, final stackTrace, final refused)) {
         // A child refused before adoption is left as it was. One refused
         // after it `startChild` has already finished with this very
         // error, or, when the stack ran out under its start, has left
@@ -153,12 +155,17 @@ final class _RunAllGroup<T> {
         // out of the group. The child does not join the branches, or the
         // group would report it a second time as a failure nobody chose.
         _refusal = (error, stackTrace);
-        // By the mark on the child and not by the answer of the domain: the
-        // answer is code of a domain, which throws and changes, and the
-        // child turned away has run code of its own by now. The mark speaks
-        // of the very attempt that was refused.
-        if (child is JobBase<T> && identical(error, child._refusedWith)) {
-          _turnAwayTheRest(index + 1, error as Cancelled);
+        // By the attempt and not by the answer of the domain: the answer is
+        // code of a domain, which throws and changes, and the child turned
+        // away has run code of its own by now -- it may have started this
+        // very handle again. A refused attempt turns the rest away whatever
+        // comes out of it: an engine whose `finish` throws gives its own
+        // error, and the job is giving up all the same.
+        if (refused != null) {
+          if (identical(error, refused)) {
+            _ownRefusal = refused;
+          }
+          _turnAwayTheRest(index + 1, refused);
         } else if (_isPendingOfContext(error)) {
           _startTheRest(index + 1);
         }
@@ -210,6 +217,10 @@ final class _RunAllGroup<T> {
       }
     }
     if (_refusal case final refusal?) {
+      if (_ownRefusal case final own? when identical(refusal.$1, own)) {
+        // Thrown into the body from here, by the throw or the failing.
+        _ctx._owner._giveRefusal(own);
+      }
       if (_branches.isEmpty) {
         // Nothing started and nobody to wait for: the refusal comes out
         // the way `run` gives one, synchronously.
@@ -339,13 +350,42 @@ final class _RunAllGroup<T> {
   void _startTheRest(int from) {
     final pending = _refusal?.$1;
     for (final child in _children.skip(from)) {
-      try {
-        _ctx.startChild(child);
-      } on Object catch (error, stackTrace) {
+      if (_attempt(child) case (final error, final stackTrace, final refused)) {
         if (!identical(error, pending) && identical(_refusal?.$1, pending)) {
           _refusal = (error, stackTrace);
         }
+        // The very cancellation of the context too: refused by the core, it
+        // is a refusal the group throws out.
+        if (refused != null &&
+            identical(error, refused) &&
+            identical(error, _refusal?.$1)) {
+          _ownRefusal = refused;
+        }
       }
+    }
+  }
+
+  /// Starts [child] through the context as a start of this group.
+  ///
+  /// `null` once the child has started; otherwise what came out of the start,
+  /// and the refusal the context gave this very start, if it gave one. The
+  /// attempt of an outer group -- one whose start runs the code that formed
+  /// this group -- is put back either way.
+  (Object, StackTrace, Cancelled?)? _attempt(Job<T> child) {
+    final outerChild = _ctx._attemptChild;
+    final outerRefusal = _ctx._attemptRefusal;
+    _ctx
+      .._attemptChild = child
+      .._attemptRefusal = null;
+    try {
+      _ctx.startChild(child);
+      return null;
+    } on Object catch (error, stackTrace) {
+      return (error, stackTrace, _ctx._attemptRefusal);
+    } finally {
+      _ctx
+        .._attemptChild = outerChild
+        .._attemptRefusal = outerRefusal;
     }
   }
 

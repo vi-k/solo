@@ -451,16 +451,6 @@ abstract class JobBase<T> implements Job<T> {
   /// finished it says nothing.
   bool _startInFlight = false;
 
-  /// The cancellation the parent turned this job away with, on the attempt
-  /// to start it that is under way or was made last.
-  ///
-  /// Written by the parent: cleared as each attempt begins, and set as the
-  /// attempt is refused, before the job is told anything. A group tells by
-  /// it that the error out of a start is the refusal of that very start. A
-  /// handle whose start failed is started again, so the mark speaks of one
-  /// attempt and not of the handle.
-  Cancelled? _refusedWith;
-
   /// The refusals the core has thrown into the body of this job, while the
   /// body runs: a body that throws one of them out ends the job with it.
   ///
