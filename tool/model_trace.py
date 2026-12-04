@@ -469,6 +469,8 @@ def log_config(log: dict, mut: str = "none") -> str:
         "  ACNS = {TRUE, FALSE}\n"
         "  MERGES = 0\n"
         f'  MUT = "{mut}"\n'
+        "  FRAMES = {}\n"
+        "  WINDOWS = FALSE\n"
         "INIT TraceInit\n"
         "NEXT TraceNext\n"
         "INVARIANT Unfinished\n"
