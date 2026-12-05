@@ -42,7 +42,8 @@ jobs:
       # Each item is a separate answer; one red item hides nothing else.
       fail-fast: false
       matrix:
-        item: [small, lane, two, pool, both, livefix, mutations, trace]
+        item: [small, lane, two, pool, both, livefix, frames, mutations,
+               trace]
     steps:
       - uses: actions/checkout@v7
 

@@ -31,8 +31,8 @@ invariant, by a trace of the length in the table. A part left empty by
 `tier` is what CI runs. `tier push` is the job `model` of `gate.yml`: `queue`
 in part 1 (or with no shard), then the push rows of the table in part K of N.
 `tier full` is one job of `model-full.yml`: ITEM is `small`, `lane`, `two`,
-`pool`, `both` or `livefix`, `mutations` for the full rows of the table, or
-`trace` for `trace full`.
+`pool`, `both`, `livefix` or `frames`, `mutations` for the full rows of the
+table, or `trace` for `trace full`.
 A configuration of a tier runs on J threads, by default on every core.
 `livep` is in no tier: it is run by hand.
 
@@ -70,7 +70,8 @@ MODEL_DIR = ROOT / "model" / "solo"
 SPEC = "SoloQueue.tla"
 DOWNLOAD_TIMEOUT = 60
 FULL_ITEMS = (
-    "small", "lane", "two", "pool", "both", "livefix", "mutations", "trace",
+    "small", "lane", "two", "pool", "both", "livefix", "frames",
+    "mutations", "trace",
 )
 
 JAR_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"

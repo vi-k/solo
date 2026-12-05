@@ -631,7 +631,8 @@ class Tier(unittest.TestCase):
         )
 
     def test_full_item_is_a_configuration(self):
-        for name in ("small", "lane", "two", "pool", "both", "livefix"):
+        for name in ("small", "lane", "two", "pool", "both", "livefix",
+                     "frames"):
             with self.subTest(name):
                 code, calls = self.call(["tier", "full", "--item", name])
                 self.assertEqual(calls, [("run", name, "auto")])
