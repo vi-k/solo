@@ -138,22 +138,24 @@ final class Journal {
   }
 
   /// A line of `Solo.debug` in the call under way, of [kind]; [done] and
-  /// [back] as for [window].
-  void line(
+  /// [back] as for [window]. Whether the log took it: a call may be nested
+  /// in it then.
+  bool line(
     String kind, {
     required List<String> done,
     required List<String> back,
   }) => _callWindow({'do': 'line', 'kind': kind}, done, back);
 
-  /// [job] finished in the call under way.
-  void fin(
+  /// [job] finished in the call under way; whether the log took it.
+  bool fin(
     String job, {
     required List<String> done,
     required List<String> back,
   }) => _callWindow({'do': 'fin', 'job': job}, done, back);
 
-  /// The running [job] heard a cancellation in the call under way.
-  void heard(
+  /// The running [job] heard a cancellation in the call under way; whether
+  /// the log took it.
+  bool heard(
     String job, {
     required List<String> done,
     required List<String> back,
@@ -161,14 +163,15 @@ final class Journal {
 
   /// A window of the call of the first level under way. Outside one, and in
   /// a call made in its window, there is nothing to write.
-  void _callWindow(
+  bool _callWindow(
     Map<String, Object?> event,
     List<String> done,
     List<String> back,
   ) {
-    if (_over || _call == null || _inner != null) return;
+    if (_over || _call == null || _inner != null) return false;
     _events.add({...event, 'done': done, 'back': back});
     _window = event['do']! as String;
+    return true;
   }
 
   /// The start of a flush or an elapse: [event] is `flush` or `elapse`.

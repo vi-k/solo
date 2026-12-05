@@ -47,6 +47,38 @@ Set<String> mutationNames() => {
       line.split(RegExp(r'\s+')).first,
 };
 
+/// The call of the first level of [log] that has a call nested in its
+/// windows, the one nested call it has whose event is [nested], and the
+/// window that call comes from.
+({Call call, Event nested, Event window}) nestOf(
+  Map<String, Object?> log,
+  String nested,
+) {
+  final events = eventsOf(log);
+  final call = callsOf(log).singleWhere((call) => call.nests);
+  final at = events.indexWhere(
+    (e) => e['do'] == nested && callWindows.contains(e['in']),
+    call.at,
+  );
+  expect(at, greaterThan(call.at));
+  final before = events
+      .sublist(call.at, at)
+      .lastWhere((e) => callWindows.contains(e['do']));
+  expect(before['do'], events[at]['in']);
+  return (call: call, nested: events[at], window: before);
+}
+
+/// The snapshot of the `ret` right after the nested call [nested] of [log].
+Map<String, Map<String, Object?>> afterNested(
+  Map<String, Object?> log,
+  Event nested,
+) {
+  final events = eventsOf(log);
+  final at = events.indexOf(nested);
+  expect(events[at + 1]['do'], 'ret');
+  return recordsOf(snapOf(events[at + 1]));
+}
+
 /// A cancel of a queued group of a pool with a job of its key queued right
 /// behind it, the pump due by the cancel only: what the job behind is.
 Object? unlinkedBehind(Map<String, Object?> log, int at) {
@@ -80,6 +112,15 @@ void main() {
         'noPumpOnUnlink',
         'noPumpOnDrainDrop',
         'dropStopsInterval',
+        'joinSealed',
+        'closeDropsAsItDrains',
+        'cancelAllLiveQueue',
+        'keepClearsAfterLine',
+        'restartForEnded',
+        'drainFlagAfterLine',
+        'claimVisible',
+        'claimDeferOff',
+        'letGoDropsRequests',
       ]),
     );
     expect(targetedNames, unorderedEquals(targetedMutant.keys));
@@ -236,5 +277,132 @@ void main() {
       events.sublist(started, quiet).where((e) => e['do'] == 'elapse'),
       isEmpty,
     );
+  });
+
+  // A close that cancels drops both waiting jobs before its first fin: a
+  // call from the fin of the first sees the second out of the queue.
+  test('closeDropsAsItDrains calls from the fin of the first dropped', () {
+    final log = runTargeted('closeDropsAsItDrains');
+    final nest = nestOf(log, 'cancel');
+    expect(nest.call.event, containsPair('mode', 'cancel'));
+    expect(nest.window, containsPair('do', 'fin'));
+    final records = afterNested(log, nest.nested);
+    expect(records[nest.window['job']]!['out'], 'cancelled');
+    final second = records.entries.singleWhere((e) => e.value['st'] == 'out');
+    expect(second.value['out'], 'none');
+  });
+
+  // A job enqueued from the line of a removal of cancelAll outlives it.
+  test('cancelAllLiveQueue enqueues from the line of a removal', () {
+    final log = runTargeted('cancelAllLiveQueue');
+    final nest = nestOf(log, 'enqueue');
+    expect(nest.call.event['do'], 'cancelAll');
+    expect(nest.window, containsPair('kind', 'remove'));
+    final job = nest.nested['job'];
+    expect(recordsOf(nest.call.after)[job]!['st'], 'queued');
+    expect(nest.call.shown.where((w) => w == 'line remove'), hasLength(2));
+  });
+
+  // A keepLatest of the key enqueued from the line of a replacement is not
+  // one the replacement collected.
+  test('keepClearsAfterLine enqueues a keepLatest from the line of a '
+      'replacement', () {
+    final log = runTargeted('keepClearsAfterLine');
+    final nest = nestOf(log, 'enqueue');
+    expect(nest.call.event, containsPair('pol', 'keep'));
+    expect(nest.nested, containsPair('pol', 'keep'));
+    expect(nest.nested['key'], nest.call.event['key']);
+    expect(nest.window, containsPair('kind', 'enqueue'));
+    expect(nest.call.shown, contains('line remove'));
+    expect(recordsOf(nest.call.after)[nest.nested['job']]!['st'], 'queued');
+  });
+
+  // A restart whose new job is cancelled from its line asks no root.
+  test('restartForEnded cancels the new job from the line of a restart', () {
+    final log = runTargeted('restartForEnded');
+    final nest = nestOf(log, 'cancel');
+    expect(nest.call.event, containsPair('pol', 'restart'));
+    expect(nest.nested['job'], nest.call.event['job']);
+    expect(nest.window, containsPair('kind', 'enqueue'));
+    expect(nest.call.shown, ['line enqueue']);
+    final records = recordsOf(nest.call.after);
+    final root = records.entries.singleWhere((e) => e.value['st'] == 'running');
+    expect(root.value['taken'], isFalse);
+  });
+
+  // A close that cancels from the line of a drain cancels the waiting job.
+  test('drainFlagAfterLine closes from the line of a drain', () {
+    final log = runTargeted('drainFlagAfterLine');
+    final nest = nestOf(log, 'close');
+    expect(nest.call.event, containsPair('mode', 'drain'));
+    expect(nest.nested, containsPair('mode', 'cancel'));
+    expect(nest.window, containsPair('kind', 'close'));
+    final after = nest.call.after;
+    expect(after['cl'], 'cancelling');
+    expect(
+      recordsOf(after).values.where((r) => r['why'] == 'closed'),
+      hasLength(1),
+    );
+  });
+
+  // A droppable job of the key of a job cancelAll took, from the line of a
+  // removal, finds the key free.
+  test('claimVisible enqueues a droppable from the line of a removal', () {
+    final log = runTargeted('claimVisible');
+    final nest = nestOf(log, 'enqueue');
+    expect(nest.call.event['do'], 'cancelAll');
+    expect(nest.nested, containsPair('pol', 'drop'));
+    expect(nest.window, containsPair('kind', 'remove'));
+    final records = recordsOf(nest.call.after);
+    final taken = records.entries.singleWhere((e) => e.value['taken'] == true);
+    expect(keysOf(log)[taken.key], nest.nested['key']);
+    expect(records[nest.nested['job']]!['st'], 'queued');
+  });
+
+  // A cancel of the job a replacement removes, from the line of the
+  // replacement, is left to it.
+  test('claimDeferOff cancels a replaced job from the line of the '
+      'replacement', () {
+    final log = runTargeted('claimDeferOff');
+    final nest = nestOf(log, 'cancel');
+    expect(nest.call.event, containsPair('pol', 'keep'));
+    expect(nest.window, containsPair('kind', 'enqueue'));
+    final job = nest.nested['job'];
+    expect(afterNested(log, nest.nested)[job]!['st'], 'queued');
+    expect(recordsOf(nest.call.after)[job]!['why'], 'replaced');
+  });
+
+  // A cancel of the root and then of the new job, from the line of a
+  // restart: the root is let go taken.
+  test('letGoDropsRequests cancels the root and the new job from the line '
+      'of a restart', () {
+    final log = runTargeted('letGoDropsRequests');
+    final nest = nestOf(log, 'cancel');
+    expect(nest.call.event, containsPair('pol', 'restart'));
+    expect(nest.window, containsPair('kind', 'enqueue'));
+    final root = nest.nested['job'];
+    expect(root, isNot(nest.call.event['job']));
+    expect(nest.call.nested.where((e) => e['do'] == 'cancel'), [
+      containsPair('job', root),
+      containsPair('job', nest.call.event['job']),
+    ]);
+    expect(recordsOf(nest.call.after)[root]!['taken'], isTrue);
+  });
+
+  // An event after the pause of a debounce group still queued behind a
+  // running job makes a group of its own: the sealed group takes no event.
+  test('joinSealed makes a new group after the pause of a queued one', () {
+    final log = runTargeted('joinSealed');
+    final adds = [
+      for (final call in callsOf(log))
+        if (call.event['do'] == 'add') call,
+    ];
+    expect(adds, hasLength(2));
+    final first = adds.first.ret!['job'];
+    expect(adds.last.ret, containsPair('got', 'new'));
+    expect(adds.last.ret!['job'], isNot(first));
+    expect(recordsOf(adds.last.after)[first]!['st'], 'queued');
+    final pause = eventsOf(log).indexWhere((e) => e['do'] == 'elapse');
+    expect(pause, inInclusiveRange(adds.first.at, adds.last.at));
   });
 }

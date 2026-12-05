@@ -41,7 +41,16 @@ const Map<String, String> targetedMutant = {
   'noPumpOnUnlink': 'noPumpOnUnlink',
   'noPumpOnDrainDrop': 'noPumpOnDrainDrop',
   'dropStopsInterval': 'dropStopsInterval',
+  'joinSealed': 'joinSealed',
   'closeIgnoresRefusal': 'closeIgnoresRefusal',
+  'closeDropsAsItDrains': 'closeDropsAsItDrains',
+  'cancelAllLiveQueue': 'cancelAllLiveQueue',
+  'keepClearsAfterLine': 'keepClearsAfterLine',
+  'restartForEnded': 'restartForEnded',
+  'drainFlagAfterLine': 'drainFlagAfterLine',
+  'claimVisible': 'claimVisible',
+  'claimDeferOff': 'claimDeferOff',
+  'letGoDropsRequests': 'letGoDropsRequests',
 };
 
 /// The names of the targeted scenarios, as [runTargeted] takes them.
@@ -72,8 +81,9 @@ typedef _Call = void Function(_Run run, String? from);
 
 /// A targeted scenario: the controller, its keys and its accumulator, the
 /// calls of the test in their order, and the calls nested in a line of
-/// `Solo.debug`. Every argument a seed would draw is written here, and
-/// the rules of a job nest nothing, so the scenario draws nothing.
+/// `Solo.debug` and in a window of a call. Every argument a seed would draw
+/// is written here, and the rules of a job nest nothing, so the scenario
+/// draws nothing.
 final class _Script {
   _Script({
     required this.cores,
@@ -82,6 +92,7 @@ final class _Script {
     this.acc,
     required this.calls,
     this.lines = const {},
+    this.windows = const {},
   });
 
   final List<String> cores;
@@ -90,8 +101,13 @@ final class _Script {
   final _AccSetup? acc;
   final List<_Call> calls;
 
-  /// A call nested in a line, by its number in the log from 1.
+  /// A call nested in the line of an empty step, by its number among those
+  /// lines of the log from 1.
   final Map<int, _Call> lines;
+
+  /// A call nested in a window of a call (`line`, `fin`, `heard`), by its
+  /// number among the windows of calls of the log from 1.
+  final Map<int, _Call> windows;
 }
 
 /// The scripts of [targetedMutant], by name.
@@ -168,6 +184,27 @@ final _scripts = <String, _Script>{
       _flushAll,
     ],
   ),
+  // A debounce group waits behind a running job until its pause passes and
+  // seals it. The next event makes a group of its own: a sealed group in the
+  // queue takes no event.
+  'joinSealed': _Script(
+    cores: ['L'],
+    acc: _AccSetup('L', null, 'debounce', 50, AccumulationPolicy.join, true),
+    calls: [
+      _enqueueIn('L'),
+      _flushAll,
+      _addTo(),
+      _flushAll,
+      _elapseFor(60),
+      _addTo(),
+      _endOf('j1'),
+      _flushAll,
+      _endOf('j2'),
+      _elapseFor(60),
+      _endOf('j3'),
+      _flushAll,
+    ],
+  ),
   // A close that cancels while a job with `cancellable: false` runs: the
   // close must not ask it, and it ends done once its body returns.
   'closeIgnoresRefusal': _Script(
@@ -179,6 +216,130 @@ final _scripts = <String, _Script>{
       _endOf('j1'),
       _flushAll,
     ],
+  ),
+  // A close that cancels while two jobs wait behind a running one; a call
+  // from the fin of the first sees the second already out of the queue:
+  // the close drops every waiting job before it says a line.
+  'closeDropsAsItDrains': _Script(
+    cores: ['L'],
+    calls: [
+      _enqueueIn('L'),
+      _flushAll,
+      _enqueueIn('L'),
+      _enqueueIn('L'),
+      _closeWith(drain: false),
+      _endOf('j1'),
+      _flushAll,
+    ],
+    windows: {5: _cancelOf('j2')},
+  ),
+  // A cancelAll over two waiting jobs; a job enqueued from the line of the
+  // first removal is not one the cancelAll read, and it outlives it.
+  'cancelAllLiveQueue': _Script(
+    cores: ['L'],
+    calls: [
+      _enqueueIn('L'),
+      _enqueueIn('L'),
+      _cancelAllWith(force: false),
+      _flushAll,
+      _endOf('j3'),
+      _flushAll,
+    ],
+    windows: {3: _enqueueIn('L')},
+  ),
+  // A keepLatest replaces a waiting job of its key; a keepLatest of the key
+  // enqueued from the line of the replacement comes after the list of the
+  // replacement, and the first replacement leaves it.
+  'keepClearsAfterLine': _Script(
+    cores: ['L'],
+    keys: ['k1'],
+    calls: [
+      _enqueueIn('L'),
+      _flushAll,
+      _enqueueIn('L', key: 'k1', policy: Policy.keepLatest),
+      _enqueueIn('L', key: 'k1', policy: Policy.keepLatest),
+      _endOf('j1'),
+      _flushAll,
+      _endOf('j4'),
+      _flushAll,
+    ],
+    windows: {3: _enqueueIn('L', key: 'k1', policy: Policy.keepLatest)},
+  ),
+  // A restart over a running root of its key; a cancel of the new job from
+  // its line ends it before the restart asks the root, and the root is not
+  // asked.
+  'restartForEnded': _Script(
+    cores: ['L'],
+    keys: ['k1'],
+    calls: [
+      _enqueueIn('L', key: 'k1', policy: Policy.restart),
+      _flushAll,
+      _enqueueIn('L', key: 'k1', policy: Policy.restart),
+      _endOf('j1'),
+      _flushAll,
+    ],
+    windows: {2: _cancelOf('j2')},
+  ),
+  // A close that drains while a job runs and another waits; a close that
+  // cancels from the line of the drain finds the controller draining, and
+  // cancels the waiting job.
+  'drainFlagAfterLine': _Script(
+    cores: ['L'],
+    calls: [
+      _enqueueIn('L'),
+      _flushAll,
+      _enqueueIn('L'),
+      _closeWith(drain: true),
+      _endOf('j1'),
+      _flushAll,
+    ],
+    windows: {3: _closeWith(drain: false)},
+  ),
+  // A cancelAll takes a running droppable job of its key and removes a
+  // waiting one; a droppable job of the key from the line of the removal
+  // finds the key held by the taken job, and is dropped as a duplicate.
+  'claimVisible': _Script(
+    cores: ['L'],
+    keys: ['k1'],
+    calls: [
+      _enqueueIn('L', key: 'k1', policy: Policy.droppable),
+      _flushAll,
+      _enqueueIn('L'),
+      _cancelAllWith(force: false),
+      _endOf('j1'),
+      _flushAll,
+    ],
+    windows: {3: _enqueueIn('L', key: 'k1', policy: Policy.droppable)},
+  ),
+  // A keepLatest takes the waiting job of its key it replaces; a cancel of
+  // that job from the line of the replacement finds it taken, and leaves
+  // it to the replacement.
+  'claimDeferOff': _Script(
+    cores: ['L'],
+    keys: ['k1'],
+    calls: [
+      _enqueueIn('L', key: 'k1', policy: Policy.keepLatest),
+      _enqueueIn('L', key: 'k1', policy: Policy.keepLatest),
+      _flushAll,
+      _endOf('j2'),
+      _flushAll,
+    ],
+    windows: {2: _cancelOf('j1')},
+  ),
+  // A restart over a running root of its key; from its line a cancel of the
+  // root and then one of the new job. The restart lets the root go with the
+  // cancel it was asked for.
+  'letGoDropsRequests': _Script(
+    cores: ['L'],
+    keys: ['k1'],
+    calls: [
+      _enqueueIn('L', key: 'k1', policy: Policy.restart),
+      _flushAll,
+      _enqueueIn('L', key: 'k1', policy: Policy.restart),
+      _endOf('j1'),
+      _flushAll,
+    ],
+    windows: {2: _both(_cancelOf('j1'), _cancelOf('j2'))},
   ),
 };
 
@@ -222,6 +383,15 @@ _Call _cancelOf(String job) =>
 
 _Call _endOf(String job) =>
     (run, from) => run._guard('end', () => run._end(run._named(job), from));
+
+_Call _cancelAllWith({required bool force}) =>
+    (run, from) => run._guard('cancelAll', () => run._cancelAll(force, from));
+
+/// Two calls nested in one callback, [first] and then [second].
+_Call _both(_Call first, _Call second) => (run, from) {
+  first(run, from);
+  second(run, from);
+};
 
 _Call _closeWith({required bool drain}) =>
     (run, from) => run._guard('close', () => run._close(drain, from));
@@ -386,6 +556,9 @@ final class _Run {
   /// nested call.
   var _inCallback = false;
 
+  /// The windows of calls the log has so far.
+  var _callWindows = 0;
+
   Map<String, Object?> go() {
     final script = this.script;
     var calls = 0;
@@ -508,7 +681,9 @@ final class _Run {
   _Move? _pick(String? from) {
     final nested = from != null;
     final early = _made < _quietUntil;
-    final making = _jobs.length < size.jobs;
+    // An add under way has a name reserved for its group: a call in its
+    // window makes no other job, which would take the next one.
+    final making = _jobs.length < size.jobs && _adding == null;
     final adding = _setup != null;
     // A group with a timing waits for its timer, which only an elapse runs.
     final timed = _setup?.timing != null;
@@ -685,16 +860,19 @@ final class _Run {
     _byJob[job] = entry;
     job.whenCancelled((_) {
       // A job dropped before its start ends first, and is no window here.
-      if (job.isRunning) {
-        journal.heard(entry.name, done: _done(), back: _back());
+      if (job.isRunning &&
+          journal.heard(entry.name, done: _done(), back: _back())) {
+        _inCallWindow('heard');
       }
     });
   }
 
   /// An event for the accumulator. What it got is read from the job `add`
   /// gave back: one the log knows is the group the event joined, a new one
-  /// a group of its own or, cancelled as closed, the refusal; [answer] is
-  /// what the `canStart` of a new one says, asked only for a new one.
+  /// a group of its own or, cancelled as closed by a controller closed
+  /// before the call, the refusal; a close nested in a window of the call
+  /// cancels a group it took. [answer] is what the `canStart` of a new one
+  /// says, asked only for a new one.
   ///
   /// The name of a new group is reserved before the call: the code may
   /// show the group before `add` returns it, in a `fin` or in the queue of
@@ -725,7 +903,9 @@ final class _Run {
     _know(entry, returned);
     final outcome = returned.outcome;
     final refused =
-        outcome is Cancelled && outcome.reason is ClosedCancelReason;
+        _addRefused &&
+        outcome is Cancelled &&
+        outcome.reason is ClosedCancelReason;
     journal.ret(
       _snap(),
       answer: {'got': refused ? 'refused' : 'new', 'job': name},
@@ -853,7 +1033,9 @@ final class _Run {
   void _line(String message) {
     if (!message.endsWith(_emptyStep)) {
       final kind = _kindOf(message);
-      if (kind != null) journal.line(kind, done: _done(), back: _back());
+      if (kind != null && journal.line(kind, done: _done(), back: _back())) {
+        _inCallWindow('line');
+      }
       return;
     }
     final core = message.substring(0, message.length - _emptyStep.length);
@@ -920,7 +1102,23 @@ final class _Run {
       journal.error('finished: ${error.message}');
       return;
     }
-    journal.fin(name, done: _done(), back: _back());
+    if (journal.fin(name, done: _done(), back: _back())) {
+      _inCallWindow('fin');
+    }
+  }
+
+  /// The log took a window of a call, of [kind]: a call may be nested in it,
+  /// by the script or by chance. The nested call is whole: the log takes
+  /// none of its windows, so nothing nests in it.
+  void _inCallWindow(String kind) {
+    _callWindows++;
+    if (journal.isOver) return;
+    final script = this.script;
+    if (script != null) {
+      script.windows[_callWindows]?.call(this, kind);
+    } else if (random.nextInt(4) == 0) {
+      _nest(kind);
+    }
   }
 
   /// The jobs with `end` in the log that are over now.

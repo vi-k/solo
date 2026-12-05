@@ -26,6 +26,13 @@ final class Call {
 
   final windows = <Event>[];
 
+  /// The calls nested in its windows, and their `ret`.
+  final nested = <Event>[];
+
+  /// Whether a call is nested in its windows: what the call shows is then
+  /// the work of the two.
+  bool get nests => nested.isNotEmpty;
+
   /// The `ret` of the call; null when the log ends inside it.
   Event? ret;
 
@@ -51,7 +58,9 @@ List<Call> callsOf(Map<String, Object?> log) {
   for (final (n, e) in events.indexed) {
     final kind = e['do'];
     final nested = callWindows.contains(e['in']);
-    if (open != null && !nested) {
+    if (open != null && nested) {
+      open.nested.add(e);
+    } else if (open != null) {
       if (callWindows.contains(kind)) open.windows.add(e);
       if (kind == 'ret') {
         open
@@ -73,33 +82,54 @@ Call callAt(Map<String, Object?> log, int at) =>
     callsOf(log).firstWhere((call) => call.at == at);
 
 /// The groups of [log] in the order `add` made them, each with its
-/// accumulator.
-Map<Object?, Object?> groupAccs(Map<String, Object?> log) => {
-  for (final call in callsOf(log))
-    if (call.event['do'] == 'add' && call.ret?['got'] == 'new')
-      call.ret!['job']: call.event['acc'],
-};
+/// accumulator: a call nested in a window of a call makes them too.
+Map<Object?, Object?> groupAccs(Map<String, Object?> log) {
+  final events = (log['events']! as List).cast<Event>();
+  final rets = retsOf(log);
+  return {
+    for (final (n, e) in events.indexed)
+      if (e['do'] == 'add' && rets[n]?['got'] == 'new')
+        rets[n]!['job']: e['acc'],
+  };
+}
+
+/// The `ret` of every call of [log] that has one, by the index of the
+/// call: a call nested in a window of a call has it right after it.
+Map<int, Event> retsOf(Map<String, Object?> log) {
+  final events = (log['events']! as List).cast<Event>();
+  return {
+    for (final call in callsOf(log)) call.at: ?call.ret,
+    for (final (n, e) in events.indexed)
+      if (callWindows.contains(e['in']) &&
+          e['do'] != 'ret' &&
+          n + 1 < events.length &&
+          events[n + 1]['do'] == 'ret')
+        n: events[n + 1],
+  };
+}
 
 /// What every job of [log] was made with: its core, its key and
-/// `cancellable`, a group with those of its accumulator.
+/// `cancellable`, a group with those of its accumulator. A job made by a
+/// call nested in a window of a call counts too.
 Map<Object?, ({Object? core, Object? key, bool cn})> madeOf(
   Map<String, Object?> log,
 ) {
   final accs = (log['accs']! as Map).cast<String, Map<String, Object?>>();
+  final events = (log['events']! as List).cast<Event>();
+  final rets = retsOf(log);
   final out = <Object?, ({Object? core, Object? key, bool cn})>{};
-  for (final call in callsOf(log)) {
-    final e = call.event;
+  for (final (n, e) in events.indexed) {
     if (e['do'] == 'enqueue') {
       out[e['job']] = (core: e['core'], key: e['key'], cn: e['cn']! as bool);
-    } else if (e['do'] == 'add' && call.ret?['got'] != 'merge') {
+    } else if (e['do'] == 'add') {
+      final ret = rets[n];
+      if (ret == null || ret['got'] == 'merge') continue;
       final acc = accs[e['acc']]!;
-      if (call.ret case final ret?) {
-        out[ret['job']] = (
-          core: acc['core'],
-          key: acc['key'],
-          cn: acc['cn']! as bool,
-        );
-      }
+      out[ret['job']] = (
+        core: acc['core'],
+        key: acc['key'],
+        cn: acc['cn']! as bool,
+      );
     }
   }
   return out;

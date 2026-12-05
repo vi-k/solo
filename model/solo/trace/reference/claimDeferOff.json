@@ -1,0 +1,26 @@
+{
+  "name": "claimDeferOff",
+  "cores": [{"id":"L","kind":"lane"}],
+  "jobs": ["j1","j2"],
+  "keys": ["k1"],
+  "accs": {},
+  "events": [
+    {"do":"enqueue","job":"j1","core":"L","key":"k1","pol":"keep","cn":true,"first":false},
+    {"do":"line","kind":"enqueue","done":[],"back":[]},
+    {"do":"ret","job":"j1","snap":{"cl":"open","queues":{"L":["j1"]},"jobs":{"j1":{"st":"queued","out":"none","why":null,"started":null,"taken":false}}}},
+    {"do":"enqueue","job":"j2","core":"L","key":"k1","pol":"keep","cn":true,"first":false},
+    {"do":"line","kind":"enqueue","done":[],"back":[]},
+    {"do":"cancel","job":"j1","in":"line"},
+    {"do":"ret","in":"line","snap":{"cl":"open","queues":{"L":["j1","j2"]},"jobs":{"j1":{"st":"queued","out":"none","why":null,"started":null,"taken":false},"j2":{"st":"queued","out":"none","why":null,"started":null,"taken":false}}}},
+    {"do":"line","kind":"remove","done":[],"back":[]},
+    {"do":"fin","job":"j1","done":[],"back":[]},
+    {"do":"ret","job":"j2","snap":{"cl":"open","queues":{"L":["j2"]},"jobs":{"j1":{"st":"done","out":"cancelled","why":"replaced","started":false,"taken":false},"j2":{"st":"queued","out":"none","why":null,"started":null,"taken":false}}}},
+    {"do":"flush"},
+    {"do":"window","job":"j2","core":"L","answer":true,"done":[],"back":[]},
+    {"do":"start","job":"j2"},
+    {"do":"quiet","snap":{"cl":"open","queues":{"L":[]},"jobs":{"j1":{"st":"done","out":"cancelled","why":"replaced","started":false,"taken":false},"j2":{"st":"running","out":"none","why":null,"started":null,"taken":false}}}},
+    {"do":"end","job":"j2"},
+    {"do":"flush"},
+    {"do":"quiet","snap":{"cl":"open","queues":{"L":[]},"jobs":{"j1":{"st":"done","out":"cancelled","why":"replaced","started":false,"taken":false},"j2":{"st":"done","out":"done","why":null,"started":null,"taken":false}}}}
+  ]
+}

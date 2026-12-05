@@ -115,14 +115,16 @@ void main() {
     for (final log in logs) {
       final jobs = (log['jobs']! as List).toSet();
       final created = <Object?>{};
-      for (final e in eventsOf(log)) {
+      final rets = retsOf(log);
+      for (final (n, e) in eventsOf(log).indexed) {
         for (final field in ['job', 'group']) {
           if (e[field] != null) expect(jobs, contains(e[field]));
         }
         if (e['do'] == 'enqueue') created.add(e['job']);
-        // The group of an add, new or refused, is named by its ret.
-        if (e['do'] == 'ret' && e['got'] != null && e['got'] != 'merge') {
-          created.add(e['job']);
+        // The group of an add, new or refused, is named by its ret, and a
+        // call nested in a window of the add sees it already.
+        if (e['do'] == 'add' && (rets[n]?['got'] ?? 'merge') != 'merge') {
+          created.add(rets[n]!['job']);
         }
         if (!e.containsKey('snap')) continue;
         final snap = snapOf(e);
@@ -216,27 +218,30 @@ void main() {
     expect(named, greaterThan(0));
   });
 
-  // The four logs of the first full run the old check rejected: a keep from
-  // a window dooms a job whose body has returned, and the code cancels
-  // nothing.
+  // The first full run had the old check reject four logs: a keep from a
+  // window dooms a job whose body has returned, and the code cancels
+  // nothing. Those seeds draw other logs now.
   test('a keep from a window spares a job the window names in back', () {
-    for (final seed in [15, 232, 233, 360]) {
+    var spared = 0;
+    for (var seed = 1; seed <= 400; seed++) {
       final log = runSeed(seed, size: ScenarioSize.full);
       final events = eventsOf(log);
-      var spared = 0;
       for (final call in callsOf(log)) {
         final e = call.event;
         if (e['do'] != 'keep' || e['in'] != 'window') continue;
         final back = events[call.at - 1]['back']! as List;
         final records = recordsOf(call.after);
+        // A job taken before the window stays taken.
+        final before = recordsOf(call.before);
         for (final job in (e['jobs']! as List).where(back.contains)) {
+          if (before[job]?['taken'] == true) continue;
           expect(records[job]!['taken'], isFalse, reason: 'seed-$seed $job');
           expect(records[job]!['out'], isNot('cancelled'));
           spared++;
         }
       }
-      expect(spared, greaterThan(0), reason: 'seed-$seed');
     }
+    expect(spared, greaterThan(0));
   });
 
   test('no keep after the controller is finished', () {
@@ -288,19 +293,19 @@ void main() {
     for (final log in logs) {
       // The core and the key of every job: a group of an accumulator has
       // those of its accumulator, and a duplicate may find it.
-      final enqueued = <Object?, Map<String, Object?>>{};
       final accs = (log['accs']! as Map).cast<String, Map<String, Object?>>();
+      final enqueued = <Object?, Map<String, Object?>>{
+        for (final MapEntry(:key, :value) in groupAccs(log).entries)
+          key: accs[value]!,
+        for (final e in eventsOf(log))
+          if (e['do'] == 'enqueue') e['job']: e,
+      };
       for (final call in callsOf(log)) {
         final e = call.event;
         final ret = call.ret;
-        if (ret == null) continue;
-        if (e['do'] == 'add' && ret['got'] == 'new') {
-          enqueued[ret['job']] = accs[e['acc']]!;
-        }
-        if (e['do'] != 'enqueue') continue;
+        if (ret == null || e['do'] != 'enqueue') continue;
         final records = recordsOf(call.after);
         final job = e['job'];
-        enqueued[job] = e;
         if (records[job]!['why'] != 'dup') {
           expect(ret['job'], job);
           continue;
@@ -338,28 +343,49 @@ void main() {
     expect(whys, {'rules', 'closed', 'dup', 'replaced', 'manual'});
   });
 
-  test('nested calls come from the rules and from the line only', () {
+  test('nested calls come from the callbacks of a pass and the windows of '
+      'a call', () {
     final from = <Object?>{};
-    for (final log in logs) {
-      Event? callback;
-      for (final e in eventsOf(log)) {
-        // A ret and the windows of a call belong to the call before them.
-        if (e['do'] == 'ret' || callWindows.contains(e['do'])) continue;
+    for (final log in wide) {
+      // The last callback that may have a call nested in it.
+      Object? callback;
+      for (final (n, e) in eventsOf(log).indexed) {
+        if (e['do'] == 'ret') continue;
+        final where = '${log['name']} event ${n + 1}';
         if (!e.containsKey('in')) {
-          callback = e;
+          if (const {'window', 'said', ...callWindows}.contains(e['do'])) {
+            callback = e['do'];
+          }
           continue;
         }
         from.add(e['in']);
-        expect(calls, contains(e['do']));
-        if (e['in'] == 'window') {
-          expect(callback?['do'], 'window');
-        } else {
-          expect(e['in'], 'said');
-          expect(callback?['do'], 'said');
+        expect(calls, contains(e['do']), reason: where);
+        expect(e['in'], callback, reason: where);
+      }
+    }
+    expect(from, {'window', 'said', 'line', 'fin', 'heard'});
+  });
+
+  test('a call nested in a window of a call is whole', () {
+    final nested = <Object?, int>{};
+    for (final log in wide) {
+      final events = eventsOf(log);
+      for (final (n, e) in events.indexed) {
+        if (e['do'] == 'ret' || !callWindows.contains(e['in'])) continue;
+        final where = '${log['name']} event ${n + 1}';
+        nested[e['in']] = (nested[e['in']] ?? 0) + 1;
+        // No window and no call in it: its ret comes right after it, from
+        // the same window; an end has none.
+        final next = n + 1 < events.length ? events[n + 1] : null;
+        if (e['do'] == 'end') {
+          expect(next?['in'], isNot(e['in']), reason: where);
+        } else if (next?['do'] != 'error') {
+          expect(next?['do'], 'ret', reason: where);
+          expect(next?['in'], e['in'], reason: where);
         }
       }
     }
-    expect(from, {'window', 'said'});
+    expect(nested.keys.toSet(), {'line', 'fin', 'heard'});
   });
 
   test('a nested keep comes from the rules only', () {
@@ -506,6 +532,9 @@ void main() {
         final e = call.event;
         if (e['do'] != 'enqueue' || e['pol'] != 'restart') continue;
         if (e.containsKey('in') || call.ret?['job'] != e['job']) continue;
+        // A call nested in its windows may take the root first, and a
+        // closed controller refuses the job before it asks the root.
+        if (call.nests || call.shown.contains('line refused')) continue;
         final records = recordsOf(call.before);
         final roots = [
           for (final MapEntry(:key, :value) in records.entries)

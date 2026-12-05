@@ -821,6 +821,7 @@ class Env:
             ("FULL_SEEDS", range(1, 6)),
             ("REFERENCE_SEEDS", (1001, 1002)),
             ("NESTED_MIN", {"window": 1, "said": 1}),
+            ("WINDOW_MIN", {}),
             ("REFERENCE_DIR", self.reference),
             ("KNOWN", self.known),
             ("TRACE_MUTATIONS", self.table),
@@ -1151,18 +1152,84 @@ class ErrorEvent(unittest.TestCase):
         self.assertNotIn("seed-2: rejected", out)
 
 
+def windowed_log(name):
+    """A valid log whose enqueue says a line with a cancel nested in it,
+    and whose cancel has a job finish with a cancel nested in its window."""
+    log = copy.deepcopy(GOOD)
+    log["name"] = name
+    log["events"] = [
+        enqueue("j1"),
+        line("enqueue"),
+        *call("cancel", snap(), job="j2", **{"in": "line"}),
+        ret(snap(queue=["j1"], j1="queued"), job="j1"),
+        {"do": "cancel", "job": "j1"},
+        line("remove"),
+        {"do": "fin", "job": "j1", "done": [], "back": []},
+        *call("cancel", snap(), job="j2", **{"in": "fin"}),
+        ret(snap(j1="done")),
+    ]
+    log["events"][-1]["snap"]["jobs"]["j1"]["out"] = "cancelled"
+    log["events"][-1]["snap"]["jobs"]["j1"]["why"] = "manual"
+    log["events"][-1]["snap"]["jobs"]["j1"]["started"] = False
+    return validate(log)
+
+
 class Nested(unittest.TestCase):
     def test_nested_counts(self):
         logs = [seed_log("a", window=2, said=0),
                 seed_log("b", window=1, said=3)]
-        self.assertEqual(nested_counts(logs), {"window": 3, "said": 3})
-        self.assertEqual(nested_counts([]), {"window": 0, "said": 0})
+        none = {"window": 0, "said": 0, "line": 0, "fin": 0, "heard": 0}
+        self.assertEqual(nested_counts(logs), {**none, "window": 3,
+                                               "said": 3})
+        self.assertEqual(nested_counts([]), none)
+
+    def test_nested_counts_count_the_windows_of_a_call(self):
+        counts = nested_counts([windowed_log("a"), windowed_log("b")])
+        self.assertEqual(counts["line"], 2)
+        self.assertEqual(counts["fin"], 2)
+        self.assertEqual(counts["heard"], 0)
 
     def test_nested_min_is_at_least_five(self):
-        self.assertEqual(set(model_trace.NESTED_MIN), {"window", "said"})
+        self.assertEqual(set(model_trace.NESTED_MIN),
+                         {"window", "said", "line", "fin", "heard"})
         for kind, least in model_trace.NESTED_MIN.items():
             with self.subTest(kind):
                 self.assertGreaterEqual(least, 5)
+
+    def test_window_counts(self):
+        counts = model_trace.window_counts([windowed_log("a"),
+                                            seed_log("b")])
+        self.assertEqual(set(counts), set(model_trace.WINDOW_MIN))
+        self.assertEqual(counts["line enqueue"], 1)
+        self.assertEqual(counts["line remove"], 1)
+        self.assertEqual(counts["fin"], 1)
+        self.assertEqual(counts["heard"], 0)
+        self.assertEqual(counts["line close"], 0)
+
+    def test_window_min_knows_every_window_of_a_call(self):
+        self.assertEqual(
+            set(model_trace.WINDOW_MIN),
+            {f"line {kind}" for kind in model_trace.LINE_KINDS}
+            | {"fin", "heard"},
+        )
+        for kind, least in model_trace.WINDOW_MIN.items():
+            with self.subTest(kind):
+                self.assertGreaterEqual(least, 1)
+
+    def test_windows_below_min_are_red(self):
+        problems = model_trace.window_problems(
+            {"fin": 0, "heard": 4}, {"fin": 1, "heard": 1})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("fin", problems[0])
+        self.assertIn("minimum 1", problems[0])
+        for command in ("fresh", "push"):
+            with self.subTest(command):
+                env = Env(self)
+                with mock.patch.object(model_trace, "WINDOW_MIN",
+                                       {"heard": 1}):
+                    code, out = env.run(command)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn("windows heard: 0, below the minimum 1", out)
 
     def test_nested_below_min_is_red(self):
         problems = model_trace.nested_problems({"window": 3, "said": 9},

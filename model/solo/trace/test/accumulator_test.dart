@@ -84,20 +84,32 @@ void main() {
     final outcomes = <Object?, int>{};
     for (final log in wide) {
       String? closed;
-      // The jobs made so far: a refused group takes the next name.
-      var made = 0;
+      final events = eventsOf(log);
+      final rets = retsOf(log);
+      var seen = 0;
       for (final call in callsOf(log)) {
         final e = call.event;
-        if (e['do'] == 'enqueue') made++;
-        if (e['do'] == 'close') {
+        // Every close before the add, a nested one too.
+        for (final before in events.sublist(seen, call.at + 1)) {
+          if (before['do'] != 'close') continue;
           // A close that cancels wins over a drain, before it or after.
-          closed = closed == 'cancel' ? 'cancel' : e['mode']! as String;
+          closed = closed == 'cancel' ? 'cancel' : before['mode']! as String;
         }
+        seen = call.at + 1;
         if (e['do'] != 'add') continue;
         final ret = call.ret;
         if (ret == null) continue;
         outcomes[ret['got']] = (outcomes[ret['got']] ?? 0) + 1;
-        if (ret['got'] != 'merge') made++;
+        // The jobs made before the call, nested calls too: a refused group
+        // takes the next name.
+        var made = 1;
+        for (final (n, before) in events.take(call.at).indexed) {
+          if (before['do'] == 'enqueue') made++;
+          if (before['do'] == 'add' &&
+              (rets[n]?['got'] ?? 'merge') != 'merge') {
+            made++;
+          }
+        }
         final where = '${log['name']} event ${call.at + 1}';
         if (closed == null) {
           expect(ret['got'], isNot('refused'), reason: where);
@@ -133,17 +145,18 @@ void main() {
     final pols = <Object?>{};
     for (final log in wide) {
       final acc = accsOf(log)['a1']!;
-      final groups = <Object?>{};
+      final groups = groupAccs(log).keys.toSet();
       for (final call in callsOf(log)) {
         final e = call.event;
         final ret = call.ret;
         if (e['do'] != 'add' || ret == null) continue;
         final where = '${log['name']} event ${call.at + 1}';
-        if (ret['got'] == 'new') groups.add(ret['job']);
         if (ret['got'] != 'merge') continue;
         expect(ret.containsKey('job'), isFalse, reason: where);
         final group = ret['group'];
         expect(groups, contains(group), reason: where);
+        // A call nested in its windows may take the group after the merge.
+        if (call.nests) continue;
         final after = call.after;
         expect(recordsOf(after)[group]!['st'], 'queued', reason: where);
         // Only a call of the test has the state before it in a snapshot.
@@ -151,10 +164,11 @@ void main() {
         final before = call.before;
         final queue = queueOf(before, acc['core']);
         expect(recordsOf(before)[group]!['st'], 'queued', reason: where);
+        final made = groups.where(recordsOf(before).containsKey).toSet();
         if (acc['pol'] == 'adjacent') {
           expect(queue.last, group, reason: where);
         } else {
-          expect(queue.lastWhere(groups.contains), group, reason: where);
+          expect(queue.lastWhere(made.contains), group, reason: where);
         }
         if (acc['pol'] == 'replace') {
           expect(queueOf(after, acc['core']), [

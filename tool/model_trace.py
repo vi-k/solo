@@ -36,8 +36,9 @@ rejected there.
 The corpora are written by the generator of `model/solo/trace/`. `fresh`
 writes one from its seeds (PUSH_SEEDS or FULL_SEEDS by size), checks it
 against the known discrepancies of `model/solo/trace/known.txt` and counts
-its nested calls against NESTED_MIN, which `--seeds` skips: the minimum is
-set for the corpora of the sizes. `push` is what the gate runs: before
+its nested calls against NESTED_MIN and the windows of its calls against
+WINDOW_MIN, which `--seeds` skips: the minima are set for the corpora of the
+sizes. `push` is what the gate runs: before
 any TLC it reads the table `model/solo/trace/mutations.txt`, `known.txt`
 (whose seeds its corpora must still have) and the reference corpus
 `model/solo/trace/reference/`, whose files beyond its seeds are exactly the
@@ -663,7 +664,15 @@ REFERENCE_SEEDS: tuple[int, ...] = tuple(range(1001, 1061))
 # callback they come from: a changed text of the line would switch them
 # off without a word. Half of what the first green run of PUSH_SEEDS
 # counted (window 31, said 18), at least 5.
-NESTED_MIN = {"window": 15, "said": 9}
+NESTED_MIN = {"window": 15, "said": 9, "line": 20, "fin": 10, "heard": 5}
+# The fewest windows of each kind the calls of a fresh corpus of size push
+# must say: a kind of line that a changed text no longer tells apart would
+# drop out of every log without a word.
+WINDOW_MIN = {
+    **{f"line {kind}": 1 for kind in sorted(LINE_KINDS)},
+    "fin": 1,
+    "heard": 1,
+}
 # TLC runs at once by default: the budget of the machine.
 MAX_JOBS = 6
 
@@ -832,8 +841,9 @@ def generate(
 
 
 def nested_counts(logs: list[dict]) -> dict[str, int]:
-    """The nested calls of the logs by the callback they come from."""
-    counts = {kind: 0 for kind in PASS_WINDOWS}
+    """The nested calls of the logs by the callback they come from: the
+    window or the line of a pass, or a window of a call."""
+    counts = {kind: 0 for kind in PASS_WINDOWS + CALL_WINDOWS}
     for log in logs:
         for e in log["events"]:
             if e["do"] != "ret" and e.get("in") in counts:
@@ -849,6 +859,34 @@ def nested_problems(
     return [
         f"nested calls in {kind}: {counts.get(kind, 0)}, below the minimum "
         f"{least}"
+        for kind, least in minimum.items()
+        if counts.get(kind, 0) < least
+    ]
+
+
+def window_counts(logs: list[dict]) -> dict[str, int]:
+    """The windows of the calls of the logs by kind: `line <kind>`, `fin`
+    and `heard`."""
+    counts = {kind: 0 for kind in WINDOW_MIN}
+    for log in logs:
+        for e in log["events"]:
+            if e["do"] == "line":
+                kind = f"line {e['kind']}"
+            elif e["do"] in ("fin", "heard"):
+                kind = e["do"]
+            else:
+                continue
+            counts[kind] = counts.get(kind, 0) + 1
+    return counts
+
+
+def window_problems(
+    counts: dict[str, int], minimum: dict[str, int] | None = None
+) -> list[str]:
+    """A line for every kind of window below its minimum."""
+    minimum = WINDOW_MIN if minimum is None else minimum
+    return [
+        f"windows {kind}: {counts.get(kind, 0)}, below the minimum {least}"
         for kind, least in minimum.items()
         if counts.get(kind, 0) < least
     ]
@@ -1289,13 +1327,16 @@ class _Tally:
         return results
 
     def nested(self, corpus: str, results: list[Result]) -> None:
-        counts = nested_counts(
-            [r.log for r in results
-             if r.task.corpus == corpus and r.log is not None]
-        )
+        logs = [r.log for r in results
+                if r.task.corpus == corpus and r.log is not None]
+        counts = nested_counts(logs)
         print(f"nested calls in {corpus}: "
               + ", ".join(f"{k} {n}" for k, n in counts.items()))
         self.problems += nested_problems(counts)
+        windows = window_counts(logs)
+        print(f"windows in {corpus}: "
+              + ", ".join(f"{k} {n}" for k, n in windows.items()))
+        self.problems += window_problems(windows)
 
     def finish(self, root: pathlib.Path) -> int:
         for corpus, (good, total) in self.counts.items():

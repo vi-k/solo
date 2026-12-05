@@ -824,10 +824,18 @@ MoveDrop(y) ==
        /\ wq' = <<>>
        /\ UNCHANGED <<st, out, rs, mk, due, open, deb>>
 
+\* The orders the code may ask the running jobs of S in: core by core, and
+\* in a pool in the order they started, which the model does not keep.
+RunOrders(S) ==
+  LET n == Cardinality(S)
+  IN {s \in [1..n -> S] :
+        /\ \A i, k \in 1..n : i # k => s[i] # s[k]
+        /\ \A i \in 1..n - 1 : CoreIdx(co[s[i]]) <= CoreIdx(co[s[i + 1]])}
+
 \* cancelAll and close: the running jobs are read again, each to be asked.
 MoveRun ==
-  /\ todo' = Each("cancel", InOrder({y \in own : st[y] = "running"}))
-             \o Tail(todo)
+  /\ \E s \in RunOrders({y \in own : st[y] = "running"}) :
+       todo' = Each("cancel", s) \o Tail(todo)
   /\ thr' = ThrA
   /\ wq' = <<>>
   /\ UNCHANGED <<st, out, rs, mk, due, open, deb, own, dq>>
