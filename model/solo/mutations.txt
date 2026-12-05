@@ -36,6 +36,14 @@ closeKeepsTimers     inv   small  pool  all               TimersDown            
 noPumpOnDebounce     inv   small  pool  all               NoIdleStall             6   push
 noPumpOnThrottle     inv   small  pool  all               NoIdleStall             6   push
 lineKeepsStepping    inv   small  pool  all               NoIdleStall             7   push
+closeDropsAsItDrains inv   small  pool  all               CloseDrainsFirst        7   push
+cancelAllLiveQueue   inv   queue  pool  all               NewOutlives             6   push
+keepClearsAfterLine  inv   small  pool  all               NewOutlives             5   push
+restartForEnded      inv   small  pool  all               RestartForLive          8   push
+drainFlagAfterLine   inv   small  pool  all               CancelBeatsDrain        5   push
+claimVisible         inv   small  pool  all               ClaimHolds              4   push
+claimDeferOff        inv   small  pool  all               ClaimHolds              4   push
+letGoDropsRequests   inv   small  pool  all               AskedTaken              9   push
 noPumpOnUnlink       live  livep  pool  debounce/replace  NoStarve                -   full
 noPumpOnDrainDrop    live  livep  pool  debounce/join     CloseEnds               -   full
 noPumpOnDebounce     live  livep  pool  debounce/join     CloseEnds               -   full

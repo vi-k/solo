@@ -361,7 +361,7 @@ class MutationTable(unittest.TestCase):
         rows = model_check.load_mutations(
             model_check.MODEL_DIR / "mutations.txt"
         )
-        self.assertEqual(len(rows), 33)
+        self.assertEqual(len(rows), 41)
         for m in rows:
             text = (model_check.MODEL_DIR / f"{m.base}.cfg").read_text()
             model_check.check_config(model_check.mutation_config(text, m))
@@ -535,7 +535,7 @@ class MutationPool(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(order[0], "jar")
         self.assertEqual(order.count("jar"), 1)
-        self.assertEqual(len(order), 1 + 9)
+        self.assertEqual(len(order), 1 + 12)
 
     def test_a_refused_jar_runs_nothing(self):
         with mock.patch.object(

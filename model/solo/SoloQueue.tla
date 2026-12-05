@@ -53,7 +53,8 @@ VARIABLES
            \* 2 counting from an earlier one
   thr,     \* the interval timer of the accumulator runs
   ev,      \* the events joined to groups, counted only when MERGES > 0
-  cl,      \* "open", "draining", "cancelling", "closed"
+  cl,      \* "open", "draining", "cancelling", "closed"; "closing" (closed,
+           \* not yet draining) only under MUT = "drainFlagAfterLine"
   due,     \* a pump is scheduled
   pass,    \* the cores the running pass has yet to step, the head in its step
   drained, \* cores this pass found drained
@@ -64,8 +65,6 @@ VARIABLES
   kob,     \* ghost: a job of a pool was taken while one of its key queued
            \* before it
   fob,     \* ghost: a job was taken while a ready one queued before it
-  klb,     \* ghost: a keepLatest or restart job left an older one queued
-  rcb,     \* ghost: a restart job left the running job of its key unasked
   stopped, \* ghost: a close that cancels came
   ths,     \* ghost: the interval the last start of a group began is not over
   seb,     \* ghost: an event joined a sealed group
@@ -73,7 +72,19 @@ VARIABLES
   tsb,     \* ghost: a throttle group started in the interval of the last one
   dwb,     \* ghost: a debounce group went out before a pause after its last
            \* event
-  frk,     \* the kind of the call under way with moves left, or "none"
+  old,     \* ghost: the cancellable jobs of its key a keepLatest or restart
+           \* call found queued or in the window of the rules; not in View
+  nw,      \* ghost: the jobs queued from a window of the call under way; not
+           \* in View
+  cdb,     \* ghost: a drop of a close left a job in a queue
+  nob,     \* ghost: a move of a call ended or asked a job queued from one of
+           \* its windows
+  rqb,     \* ghost: a restart left a cancellable running job of its key
+           \* neither asked nor holding the request
+  rfb,     \* ghost: a restart move asked the running job for a new job that
+           \* is over
+  frk,     \* the kind of the call under way with moves left, or "none";
+           \* "drain" only under MUT = "drainFlagAfterLine"
   todo,    \* the moves left to it, in the order of the code
   own,     \* the jobs it took: no other call ends them
   dq,      \* of every job, the first request another call made of it while
@@ -84,11 +95,12 @@ VARIABLES
            \* only when WINDOWS
 
 vars == <<st, co, ky, pl, cn, pos, lo, hi, mk, out, rs, ac, af, open, deb,
-          thr, ev, cl, due, pass, drained, lch, win, said, kob, fob, klb, rcb,
-          stopped, ths, seb, atb, tsb, dwb, frk, todo, own, dq, cond, wq>>
+          thr, ev, cl, due, pass, drained, lch, win, said, kob, fob, stopped,
+          ths, seb, atb, tsb, dwb, old, nw, cdb, nob, rqb, rfb, frk, todo,
+          own, dq, cond, wq>>
 
 \* What no job action touches.
-pump == <<cl, pass, drained, lch, win, said, kob, fob, klb, rcb, stopped>>
+pump == <<cl, pass, drained, lch, win, said, kob, fob, stopped>>
 jobFix == <<co, ky, pl, cn, pos, lo, hi>>
 \* What only an event of an accumulator touches.
 grpFix == <<ac, af, ev, seb, atb>>
@@ -96,6 +108,8 @@ grpFix == <<ac, af, ev, seb, atb>>
 tim == <<thr, ths, tsb, dwb>>
 \* What only a call with moves, or one made within it, touches.
 frame == <<frk, todo, own, dq, cond>>
+\* The ghosts of the properties of a call.
+gh == <<old, nw, cdb, nob, rqb, rfb>>
 
 -----------------------------------------------------------------------------
 Live(j) == st[j] \in {"queued", "window", "running"}
@@ -104,6 +118,9 @@ Queued(c) == {j \in JOBS : st[j] = "queued" /\ co[j] = c}
 Running(c) == {j \in JOBS : st[j] = "running" /\ co[j] = c}
 Busy(c) == {j \in JOBS : st[j] \in {"window", "running"} /\ co[j] = c}
 Draining == cl = "draining"
+\* What the call under way took the searches of a call made in its windows
+\* do not see; MUT = "claimVisible" shows it to them.
+Hid == IF MUT = "claimVisible" THEN {} ELSE own
 \* The pool knows it is in its step until the step returns, but no longer
 \* while the step says its line; MUT = "lineKeepsStepping" is the code before
 \* that fix, where the pool knew it was in its step then too.
@@ -184,7 +201,7 @@ ThrAfterDrop(D) == ThrAfterDropOf(thr, D)
 \* `a` in the queue. With none the event makes a group of its own. A group a
 \* call took is that call's to end: an event never joins it, and one at the
 \* tail leaves `adjacent` no group to join.
-Joinable(a, y) == ac[y] = a /\ (open[y] \/ MUT = "joinSealed") /\ y \notin own
+Joinable(a, y) == ac[y] = a /\ (open[y] \/ MUT = "joinSealed") /\ y \notin Hid
 Candidates(a) ==
   LET c == af[a].core IN
   IF af[a].pol = "adjacent" /\ MUT # "adjacentAsJoin"
@@ -266,10 +283,12 @@ Init ==
   /\ ev = 0
   /\ cl = "open" /\ due = FALSE /\ pass = <<>> /\ drained = 0 /\ lch = FALSE
   /\ win = "none" /\ said = FALSE
-  /\ kob = FALSE /\ fob = FALSE /\ klb = FALSE /\ rcb = FALSE
+  /\ kob = FALSE /\ fob = FALSE
   /\ stopped = FALSE
   /\ ths = [a \in ACCS |-> FALSE]
   /\ seb = FALSE /\ atb = FALSE /\ tsb = FALSE /\ dwb = FALSE
+  /\ old = {} /\ nw = {}
+  /\ cdb = FALSE /\ nob = FALSE /\ rqb = FALSE /\ rfb = FALSE
   /\ frk = "none" /\ todo = <<>> /\ own = {}
   /\ dq = [j \in JOBS |-> "none"]
   /\ cond = [a \in ACCS |-> "none"]
@@ -293,15 +312,14 @@ Refused(j, why) ==
        /\ UNCHANGED <<frk, todo, own, dq>>
 
 \* An accepted enqueue that removes nothing: its line is its last window.
-Plain(j, np, f, kb) ==
+Plain(j, np, f) ==
   /\ st' = [st EXCEPT ![j] = "queued"]
   /\ pos' = [pos EXCEPT ![j] = np]
   /\ lo' = IF f THEN np ELSE lo
   /\ hi' = IF f THEN hi ELSE np
   /\ due' = TRUE
-  /\ klb' = kb
   /\ Wq(<<Win("enqueue", j)>>)
-  /\ UNCHANGED <<out, rs, mk, rcb, open, deb, thr, frk, todo, own, dq>>
+  /\ UNCHANGED <<out, rs, mk, rqb, open, deb, thr, frk, todo, own, dq>>
 
 \* keepLatest and restart: the jobs of the key queued or in the window of the
 \* rules, the one in the window first, and for restart the running job of
@@ -309,35 +327,40 @@ Plain(j, np, f, kb) ==
 \* removes them one by one, a `cancellable: false` one turning it down; the
 \* running one, taken if it may be cancelled, is asked last, if the new job
 \* still lives. Made whole, the call removes and asks at once; a request
-\* to a job another call took waits for that call.
+\* to a job another call took waits for that call. Either way the call marks
+\* the cancellable jobs of its key it finds queued or in the window: they
+\* are the ones it must end. MUT = "keepClearsAfterLine" collects its list
+\* only after its line, from the queue as it is then.
 Replace(j, c, k, p, np, f) ==
   LET w == {y \in JOBS : st[y] = "window" /\ co[y] = c /\ ky[y] = k}
       qd == {y \in Queued(c) : ky[y] = k}
-      Lst == IF MUT = "keepSparesQueue" THEN {} ELSE (w \cup qd) \ own
+      Lst == IF MUT = "keepSparesQueue" THEN {} ELSE (w \cup qd) \ Hid
       R == IF p = "restart" THEN {h \in Running(c) : ky[h] = k} ELSE {}
+      late == MUT = "keepClearsAfterLine"
   IN
-  IF frk = "none" /\ "keep" \in FRAMES
-  THEN
-    LET T == {y \in Lst : cn[y]} \cup {h \in R : cn[h] /\ mk[h] = "no"}
-        mv == Moves(InOrder(Lst), T)
-              \o (IF R = {} THEN <<>>
-                  ELSE <<Mv("restart", CHOOSE h \in R : TRUE, j)>>)
-        kb == klb \/ \E y \in (w \cup qd) \ Lst : cn[y]
-    IN IF mv = <<>>
-       THEN Plain(j, np, f, kb)
-       ELSE /\ st' = [st EXCEPT ![j] = "queued"]
-            /\ pos' = [pos EXCEPT ![j] = np]
-            /\ lo' = IF f THEN np ELSE lo
-            /\ hi' = IF f THEN hi ELSE np
-            /\ klb' = kb
-            /\ frk' = "keep" /\ todo' = mv /\ own' = T
-            /\ MoveWq(<<Win("enqueue", j)>>)
-            /\ UNCHANGED <<out, rs, mk, due, rcb, open, deb, thr, dq>>
-  ELSE
+  /\ old' = old \cup {y \in w \cup qd : cn[y]}
+  /\ IF frk = "none" /\ "keep" \in FRAMES
+     THEN
+       LET T == {h \in R : cn[h] /\ mk[h] = "no"}
+                \cup (IF late THEN {} ELSE {y \in Lst : cn[y]})
+           rst == IF R = {} THEN <<>>
+                  ELSE <<Mv("restart", CHOOSE h \in R : TRUE, j)>>
+           mv == IF late THEN <<Mv("collect", j, "none")>> \o rst
+                 ELSE Moves(InOrder(Lst), T) \o rst
+       IN IF mv = <<>>
+          THEN Plain(j, np, f)
+          ELSE /\ st' = [st EXCEPT ![j] = "queued"]
+               /\ pos' = [pos EXCEPT ![j] = np]
+               /\ lo' = IF f THEN np ELSE lo
+               /\ hi' = IF f THEN hi ELSE np
+               /\ frk' = "keep" /\ todo' = mv /\ own' = T
+               /\ MoveWq(<<Win("enqueue", j)>>)
+               /\ UNCHANGED <<out, rs, mk, due, rqb, open, deb, thr, dq>>
+     ELSE
     LET Rm == {y \in Lst : cn[y]}
         Tg == IF p = "restart" /\ MUT # "restartNoCancel"
               THEN {h \in R : cn[h] /\ mk[h] = "no"} ELSE {}
-        Now == Tg \ own
+        Now == Tg \ Hid
     IN /\ st' = [y \in JOBS |->
                    IF y = j THEN "queued"
                    ELSE IF y \in Rm THEN "done" ELSE st[y]]
@@ -348,18 +371,12 @@ Replace(j, c, k, p, np, f) ==
        /\ rs' = [y \in JOBS |->
                    IF y \in Rm \cup Now THEN "replaced" ELSE rs[y]]
        /\ mk' = [y \in JOBS |-> IF y \in Now THEN "request" ELSE mk[y]]
-       /\ dq' = Defer(Tg \cap own, "replaced")
+       /\ dq' = Defer(Tg \cap Hid, "replaced")
        /\ due' = TRUE
        /\ Released(Rm)
        /\ thr' = ThrAfterDrop(Rm)
-       \* Checked here: a job queued later comes after this one.
-       /\ klb' = (klb \/ \E y \in JOBS \ ({j} \cup own) :
-                           /\ st'[y] \in {"queued", "window"}
-                           /\ co[y] = c /\ ky[y] = k /\ cn[y])
-       /\ rcb' = (rcb \/ /\ p = "restart"
-                         /\ \E h \in Running(c) :
-                              /\ ky[h] = k /\ cn[h] /\ mk'[h] = "no"
-                              /\ dq'[h] = "none")
+       /\ rqb' = (rqb \/ \E h \in R : /\ cn[h] /\ mk[h] = "no"
+                                    /\ mk'[h] = "no" /\ dq'[h] = "none")
        \* Whole at the top only without frames, where no window is kept.
        /\ wq' = <<>>
        /\ UNCHANGED <<frk, todo, own>>
@@ -380,7 +397,7 @@ Enqueue(j) ==
        /\ cn' = [cn EXCEPT ![j] = b]
        /\ LET closed == cl # "open"
               twin(o) == /\ co[o] = c /\ ky[o] = k /\ GoingOn(o)
-                         /\ o \notin own
+                         /\ o \notin Hid
                          /\ (MUT = "dupQueueOnly" => st[o] = "queued")
               dup == /\ ~closed \/ Draining
                      /\ p = "drop"
@@ -388,12 +405,13 @@ Enqueue(j) ==
               np == IF f THEN lo - 1 ELSE hi + 1
           IN IF closed \/ dup
              THEN /\ Refused(j, IF dup THEN "dup" ELSE "closedEnq")
-                  /\ UNCHANGED <<pos, lo, hi, mk, klb, rcb, open, deb, thr>>
-             ELSE IF p \in {"keep", "restart"}
-             THEN Replace(j, c, k, p, np, f)
-             ELSE Plain(j, np, f, klb)
+                  /\ UNCHANGED <<pos, lo, hi, mk, old, nw, rqb, open, deb, thr>>
+             ELSE /\ nw' = IF frk = "none" THEN nw ELSE nw \cup {j}
+                  /\ IF p \in {"keep", "restart"}
+                     THEN Replace(j, c, k, p, np, f)
+                     ELSE Plain(j, np, f) /\ UNCHANGED old
   /\ UNCHANGED <<grpFix, cl, pass, drained, lch, win, said, kob, fob, stopped,
-                 ths, tsb, dwb, cond>>
+                 ths, tsb, dwb, cdb, nob, rfb, cond>>
 
 \* add() of an accumulator with no group to join: a new group goes to the
 \* tail as a sequential job of the accumulator's key; a debounce starts its
@@ -422,9 +440,10 @@ AddNew(j, a) ==
        /\ cond' = IF f.time = "late" /\ ~runs /\ qs # {} /\ qs \subseteq own
                   THEN [cond EXCEPT ![a] = j] ELSE cond
   /\ due' = TRUE
+  /\ nw' = IF frk = "none" THEN nw ELSE nw \cup {j}
   /\ Wq(<<Win("enqueue", j)>>)
   /\ UNCHANGED <<pl, lo, mk, out, rs, af, ev, seb, atb, pump, ths, tsb, dwb,
-                 frk, todo, own, dq>>
+                 frk, todo, own, dq, old, cdb, nob, rqb, rfb>>
 
 \* add() that joins a group: the group keeps its job, `replace` moves it to
 \* the tail, and a debounce counts its pause again from this event.
@@ -450,15 +469,16 @@ Merge(a) ==
                   ELSE deb
   /\ ev' = IF MERGES = 0 THEN ev ELSE ev + 1
   /\ UNCHANGED <<st, co, ky, pl, cn, lo, mk, out, rs, ac, af, open, thr,
-                 pump, ths, tsb, dwb, frame>>
+                 pump, ths, tsb, dwb, frame, gh>>
 
 \* cancel() of one job: a queued one, or the one in the window, ends; a
 \* running one takes it; `cancellable: false` refuses either way. A queued
 \* one says its line before it ends, in a frame when FRAMES has "remove".
-\* One a call took takes the request when that call lets go of it.
+\* One a call took takes the request when that call lets go of it;
+\* MUT = "claimDeferOff" makes it at once.
 CancelJob(j) ==
   /\ cn[j]
-  /\ IF j \in own
+  /\ IF j \in own /\ MUT # "claimDeferOff"
      THEN /\ Live(j)
           /\ dq' = Defer({j}, "manual")
           /\ wq' = <<>>
@@ -490,7 +510,7 @@ CancelJob(j) ==
           /\ rs' = [rs EXCEPT ![j] = "manual"]
           /\ Wq(<<Win("heard", j)>>)
           /\ UNCHANGED <<st, out, due, open, deb, thr, frk, todo, dq>>
-  /\ UNCHANGED <<jobFix, grpFix, pump, ths, tsb, dwb, own, cond>>
+  /\ UNCHANGED <<jobFix, grpFix, pump, ths, tsb, dwb, own, cond, gh>>
 
 \* cancel() of a queued job, or of the one in the window, that is not
 \* cancellable: it says so and stays. Only a log needs the step.
@@ -499,7 +519,7 @@ DenyCancel(j) ==
   /\ ~cn[j] /\ st[j] \in {"queued", "window"} /\ j \notin own
   /\ Wq(<<Win("refusal", j)>>)
   /\ UNCHANGED <<st, jobFix, mk, out, rs, grpFix, open, deb, tim, due, pump,
-                 frame>>
+                 frame, gh>>
 
 \* A write of the state, by another job or by externalSetState, whose
 \* keepWhile this running job refuses: the rules go past `cancellable: false`.
@@ -508,7 +528,7 @@ DenyCancel(j) ==
 \* no step here. The check of a log knows which bodies have returned.
 RuleCancel(j) ==
   /\ st[j] = "running" /\ mk[j] = "no"
-  /\ IF j \in own
+  /\ IF j \in own /\ MUT # "claimDeferOff"
      THEN /\ dq' = Defer({j}, "keep")
           /\ wq' = <<>>
           /\ UNCHANGED <<mk, rs>>
@@ -517,16 +537,16 @@ RuleCancel(j) ==
           /\ Wq(<<Win("heard", j)>>)
           /\ UNCHANGED dq
   /\ UNCHANGED <<st, out, due, jobFix, grpFix, open, deb, tim, pump, frk,
-                 todo, own, cond>>
+                 todo, own, cond, gh>>
 
 \* cancelAll made whole: every queue with the window, then every running
 \* job; `force` goes past `cancellable: false` in the queues only. What a
 \* call took is left to it, a request to a running one waits.
 CancelAllWith(force) ==
-  LET D == {y \in JOBS \ own : /\ st[y] \in {"queued", "window"}
+  LET D == {y \in JOBS \ Hid : /\ st[y] \in {"queued", "window"}
                                /\ (force \/ cn[y])}
-      R == {y \in JOBS \ own : st[y] = "running" /\ cn[y] /\ mk[y] = "no"}
-      Q == {y \in own : /\ st[y] = "running" /\ cn[y] /\ mk[y] = "no"
+      R == {y \in JOBS \ Hid : st[y] = "running" /\ cn[y] /\ mk[y] = "no"}
+      Q == {y \in Hid : /\ st[y] = "running" /\ cn[y] /\ mk[y] = "no"
                         /\ dq[y] = "none"}
   IN /\ D \cup R \cup Q # {}
      /\ st' = [y \in JOBS |-> IF y \in D THEN "done" ELSE st[y]]
@@ -540,7 +560,7 @@ CancelAllWith(force) ==
      \* Whole at the top only without frames, where no window is kept.
      /\ wq' = <<>>
      /\ UNCHANGED <<jobFix, grpFix, pump, ths, tsb, dwb, frk, todo, own,
-                    cond>>
+                    cond, gh>>
 
 \* cancelAll in a frame: it takes a snapshot of every queue with the window
 \* and the running jobs, removes the snapshot core by core, then reads the
@@ -554,7 +574,7 @@ CancelAllCall(force) ==
      /\ todo' = Moves(InOrder(S), T) \o <<Mv("run", "none", "none")>>
      /\ wq' = <<>>
      /\ UNCHANGED <<st, jobFix, mk, out, rs, grpFix, open, deb, tim, due,
-                    pump, dq, cond>>
+                    pump, dq, cond, gh>>
 
 CancelAll ==
   \E force \in BOOLEAN :
@@ -567,13 +587,13 @@ CancelAll ==
 \* queued one it takes out without ending, a request to one in the window
 \* or running waits.
 StopWork ==
-  LET D == {y \in JOBS \ own :
+  LET D == {y \in JOBS \ Hid :
               /\ st[y] \in {"queued", "window"}
               /\ (MUT = "closeKeepsQueue" => st[y] = "window")}
-      O == {y \in own : st[y] = "queued" /\ MUT # "closeKeepsQueue"}
-      R == {y \in JOBS \ own : st[y] = "running" /\ mk[y] = "no"
+      O == {y \in Hid : st[y] = "queued" /\ MUT # "closeKeepsQueue"}
+      R == {y \in JOBS \ Hid : st[y] = "running" /\ mk[y] = "no"
                                /\ (cn[y] \/ MUT = "closeIgnoresRefusal")}
-      Q == {y \in own : \/ st[y] = "window"
+      Q == {y \in Hid : \/ st[y] = "window"
                         \/ /\ st[y] = "running" /\ mk[y] = "no"
                            /\ (cn[y] \/ MUT = "closeIgnoresRefusal")}
       keep == MUT = "closeKeepsTimers"
@@ -592,7 +612,7 @@ StopWork ==
      \* Whole at the top only without frames, where no window is kept.
      /\ wq' = <<>>
      /\ UNCHANGED <<jobFix, grpFix, due, pass, drained, lch, win, said, kob,
-                    fob, klb, rcb, tsb, dwb, frk, todo, own, cond>>
+                    fob, tsb, dwb, frk, todo, own, cond, gh>>
 
 \* close() and close() over a drain in a frame: the call takes the window,
 \* the queues and the running jobs, says its line, then takes the timers
@@ -610,29 +630,46 @@ CloseCall ==
                   Mv("run", "none", "none")>>
      /\ MoveWq(<<Win("close", "none")>>)
      /\ UNCHANGED <<st, jobFix, mk, out, rs, grpFix, open, deb, tim, due,
-                    pass, drained, lch, win, said, kob, fob, klb, rcb, dq,
-                    cond>>
+                    pass, drained, lch, win, said, kob, fob, dq, cond,
+                    gh>>
 
 \* close(mode: drain): no new root job, the queues run, the pump is due.
+\* MUT = "drainFlagAfterLine" says the line while closed and not yet
+\* draining, and drains only after it.
 Drain ==
   /\ cl = "open"
-  /\ cl' = "draining"
-  /\ due' = TRUE
-  /\ IF MUT = "drainDropsQueue"
-     THEN LET D == {y \in JOBS \ own : st[y] = "queued"}
-          IN /\ st' = [y \in JOBS |-> IF y \in D THEN "done" ELSE st[y]]
-             /\ out' = [y \in JOBS |-> IF y \in D THEN "cancelled" ELSE out[y]]
-             /\ rs' = [y \in JOBS |-> IF y \in D THEN "closed" ELSE rs[y]]
-             /\ Released(D)
-     ELSE UNCHANGED <<st, out, rs, open, deb>>
-  /\ Wq(<<Win("close", "none")>>)
+  /\ IF MUT = "drainFlagAfterLine" /\ frk = "none"
+     THEN /\ cl' = "closing"
+          /\ frk' = "drain" /\ todo' = <<Mv("flag", "none", "none")>>
+          /\ MoveWq(<<Win("close", "none")>>)
+          /\ UNCHANGED <<st, out, rs, open, deb, due, own, dq, cond>>
+     ELSE
+       /\ cl' = "draining"
+       /\ due' = TRUE
+       /\ IF MUT = "drainDropsQueue"
+          THEN LET D == {y \in JOBS \ own : st[y] = "queued"}
+               IN /\ st' = [y \in JOBS |-> IF y \in D THEN "done" ELSE st[y]]
+                  /\ out' = [y \in JOBS |->
+                               IF y \in D THEN "cancelled" ELSE out[y]]
+                  /\ rs' = [y \in JOBS |-> IF y \in D THEN "closed" ELSE rs[y]]
+                  /\ Released(D)
+          ELSE UNCHANGED <<st, out, rs, open, deb>>
+       /\ Wq(<<Win("close", "none")>>)
+       /\ UNCHANGED frame
   /\ UNCHANGED <<jobFix, grpFix, mk, tim, pass, drained, lch, win, said, kob,
-                 fob, klb, rcb, stopped, frame>>
+                 fob, stopped, gh>>
 
+\* Under MUT = "drainFlagAfterLine" a close that cancels, made while the
+\* drain is closed and not yet draining, does nothing.
 Close ==
   \/ Drain
   \/ /\ cl \in {"open", "draining"}
      /\ IF frk = "none" /\ "close" \in FRAMES THEN CloseCall ELSE StopWork
+  \/ /\ cl = "closing"
+     /\ stopped' = TRUE
+     /\ wq' = <<>>
+     /\ UNCHANGED <<st, jobFix, mk, out, rs, grpFix, open, deb, tim, due, cl,
+                    pass, drained, lch, win, said, kob, fob, frame, gh>>
 
 -----------------------------------------------------------------------------
 \* The moves of a frame. Each is the code between two windows; whatever the
@@ -707,9 +744,10 @@ MoveCancel(y) ==
 
 \* The running job of the key is asked for the new job n, if n still lives;
 \* the line says what came of it even when it is not cancellable or asked
-\* already. Not asked, the job takes what waited for it.
+\* already. Not asked, the job takes what waited for it. MUT =
+\* "restartForEnded" asks it for an n that is over too.
 MoveRestart(r, n) ==
-  LET acts == Live(n)
+  LET acts == Live(n) \/ MUT = "restartForEnded"
       asks == /\ acts /\ r \in own /\ st[r] = "running" /\ mk[r] = "no"
               /\ MUT # "restartNoCancel"
       later == ~asks /\ Applies(r)
@@ -719,7 +757,8 @@ MoveRestart(r, n) ==
               ELSE IF later THEN [rs EXCEPT ![r] = dq[r]] ELSE rs
      /\ own' = own \ {r}
      /\ dq' = [dq EXCEPT ![r] = "none"]
-     /\ rcb' = (rcb \/ (acts /\ cn[r] /\ mk'[r] = "no"))
+     /\ rqb' = (rqb \/ (Live(n) /\ r \in own /\ mk'[r] = "no"))
+     /\ rfb' = (rfb \/ (~Live(n) /\ mk'[r] # mk[r]))
      /\ thr' = ThrA
      /\ MoveWq(IF ~acts THEN <<>>
                ELSE IF asks THEN <<Win("heard", r), Win("restart", r)>>
@@ -743,13 +782,15 @@ MoveDown ==
      /\ UNCHANGED <<mk, due>>
 
 \* close: every queue is emptied at once, and what it held is dropped one by
-\* one after.
+\* one after. MUT = "closeDropsAsItDrains" leaves the queues as they are,
+\* and each drop takes its job out itself.
 MoveDrain ==
   LET D == IF MUT = "closeKeepsQueue" THEN {}
            ELSE {y \in JOBS : st[y] = "queued"}
-  IN /\ st' = [y \in JOBS |-> IF y \in D THEN "out" ELSE st[y]]
-     /\ rs' = [y \in JOBS |-> IF y \in D THEN "closed" ELSE rs[y]]
-     /\ Released(D)
+      E == IF MUT = "closeDropsAsItDrains" THEN {} ELSE D
+  IN /\ st' = [y \in JOBS |-> IF y \in E THEN "out" ELSE st[y]]
+     /\ rs' = [y \in JOBS |-> IF y \in E THEN "closed" ELSE rs[y]]
+     /\ Released(E)
      /\ thr' = ThrA
      /\ todo' = Each("drop", InOrder(D)) \o Tail(todo)
      /\ wq' = <<>>
@@ -766,6 +807,17 @@ MoveDrop(y) ==
        /\ thr' = ThrA
        /\ MoveWq(<<Win("fin", y)>>)
        /\ UNCHANGED <<rs, mk, open, deb>>
+  ELSE IF st[y] = "queued" /\ MUT = "closeDropsAsItDrains"
+  THEN /\ st' = [st EXCEPT ![y] = "done"]
+       /\ out' = [out EXCEPT ![y] = "cancelled"]
+       /\ rs' = [rs EXCEPT ![y] = "closed"]
+       /\ due' = (due \/ WakeDrain({y}))
+       /\ Released({y})
+       /\ own' = own \ {y}
+       /\ dq' = [dq EXCEPT ![y] = "none"]
+       /\ thr' = ThrA
+       /\ MoveWq(<<Win("fin", y)>>)
+       /\ UNCHANGED mk
   ELSE /\ own' = own \ {y}
        /\ dq' = [dq EXCEPT ![y] = "none"]
        /\ thr' = ThrA
@@ -780,31 +832,71 @@ MoveRun ==
   /\ wq' = <<>>
   /\ UNCHANGED <<st, out, rs, mk, due, open, deb, own, dq>>
 
+\* MUT = "keepClearsAfterLine": the replacement collects the jobs of the key
+\* queued or in the window only now, after its line.
+MoveCollect(j) ==
+  LET L == {y \in JOBS \ ({j} \cup own) :
+              /\ st[y] \in {"queued", "window"}
+              /\ co[y] = co[j] /\ ky[y] = ky[j]}
+      T == {y \in L : cn[y]}
+  IN /\ own' = own \cup T
+     /\ todo' = Moves(InOrder(L), T) \o Tail(todo)
+     /\ thr' = ThrA
+     /\ wq' = <<>>
+     /\ UNCHANGED <<st, out, rs, mk, due, open, deb, dq>>
+
+\* MUT = "drainFlagAfterLine": the drain begins after its line.
+MoveFlag ==
+  /\ cl' = "draining"
+  /\ due' = TRUE
+  /\ thr' = ThrA
+  /\ wq' = <<>>
+  /\ UNCHANGED <<st, out, rs, mk, open, deb, own, dq>>
+
+\* MUT = "cancelAllLiveQueue": cancelAll reads the queues again before each
+\* removal and takes what came to them meanwhile.
+Fresh == {y \in JOBS : st[y] = "queued" /\ cn[y] /\ y \notin own}
+NeedRescan ==
+  /\ MUT = "cancelAllLiveQueue" /\ frk = "all" /\ Fresh # {}
+  /\ \E i \in 1..Len(todo) : todo[i].m = "run"
+Rescan ==
+  /\ own' = own \cup Fresh
+  /\ todo' = Moves(InOrder(Fresh), Fresh) \o todo
+  /\ wq' = <<>>
+  /\ UNCHANGED <<st, jobFix, mk, out, rs, grpFix, open, deb, tim, due, pump,
+                 frk, dq, cond, cdb, rqb, rfb>>
+
 \* The end of the new job of a restart is decided before the restart asked
 \* the running job of the key: the restart lets go of it at once, and what
 \* waited for it is made then. A call made in a window that wanted it and
-\* ended the new job itself sees it so as if it were its own.
+\* ended the new job itself sees it so as if it were its own. MUT =
+\* "restartForEnded" never lets go; MUT = "letGoDropsRequests" lets go
+\* without making what waited and leaves it waiting.
 NeedLetGo ==
-  /\ frk = "keep"
+  /\ frk = "keep" /\ MUT # "restartForEnded"
   /\ \E i \in 1..Len(todo) :
        todo[i].m = "restart" /\ st[todo[i].n] \in {"out", "done"}
 LetGo ==
   LET i == CHOOSE i \in 1..Len(todo) : todo[i].m = "restart"
       r == todo[i].j
+      makes == Applies(r) /\ MUT # "letGoDropsRequests"
   IN /\ todo' = SelectSeq(todo, LAMBDA x : x.m # "restart")
      /\ own' = own \ {r}
-     /\ mk' = IF Applies(r) THEN [mk EXCEPT ![r] = AskOf(r)] ELSE mk
-     /\ rs' = IF Applies(r) THEN [rs EXCEPT ![r] = dq[r]] ELSE rs
-     /\ dq' = [dq EXCEPT ![r] = "none"]
+     /\ mk' = IF makes THEN [mk EXCEPT ![r] = AskOf(r)] ELSE mk
+     /\ rs' = IF makes THEN [rs EXCEPT ![r] = dq[r]] ELSE rs
+     /\ dq' = IF MUT = "letGoDropsRequests" THEN dq
+              ELSE [dq EXCEPT ![r] = "none"]
      /\ wq' = <<>>
      /\ UNCHANGED <<st, jobFix, out, grpFix, open, deb, tim, due, pump, frk,
-                    cond>>
+                    cond, cdb, rqb, rfb>>
 
 \* The next move of the call under way.
 CallStep ==
   /\ frk # "none"
   /\ IF NeedLetGo
      THEN LetGo
+     ELSE IF NeedRescan
+     THEN Rescan
      ELSE
        /\ todo # <<>>
        /\ LET m == Head(todo) IN
@@ -818,11 +910,18 @@ CallStep ==
                [] m.m = "drop" -> MoveDrop(m.j) /\ todo' = Tail(todo)
                [] m.m = "drain" -> MoveDrain
                [] m.m = "run" -> MoveRun
-          /\ (m.m # "restart" => rcb' = rcb)
+               [] m.m = "collect" -> MoveCollect(m.j)
+               [] m.m = "flag" -> MoveFlag /\ todo' = Tail(todo)
+          /\ (m.m # "restart" => rqb' = rqb /\ rfb' = rfb)
           /\ (m.m # "down" => ths' = ths)
+          /\ (m.m # "flag" => cl' = cl)
+          /\ cdb' = (cdb \/ (m.m = "drop"
+                                /\ \E z \in JOBS : st'[z] = "queued"))
        /\ cond' = CondA
-       /\ UNCHANGED <<jobFix, grpFix, tsb, dwb, cl, pass, drained, lch, win,
-                      said, kob, fob, klb, stopped, frk>>
+       /\ UNCHANGED <<jobFix, grpFix, tsb, dwb, pass, drained, lch, win,
+                      said, kob, fob, stopped, frk>>
+  /\ nob' = (nob \/ \E y \in nw : st'[y] # st[y] \/ mk'[y] # mk[y])
+  /\ UNCHANGED <<old, nw>>
 
 \* The call with no move left returns; a replacement schedules the pump.
 CallEnd ==
@@ -831,9 +930,10 @@ CallEnd ==
   /\ thr' = ThrA
   /\ cond' = [a \in ACCS |-> "none"]
   /\ due' = (due \/ frk = "keep")
+  /\ nw' = {}
   /\ wq' = <<>>
   /\ UNCHANGED <<st, jobFix, mk, out, rs, grpFix, open, deb, ths, tsb, dwb,
-                 pump, todo, own, dq>>
+                 pump, todo, own, dq, old, cdb, nob, rqb, rfb>>
 
 -----------------------------------------------------------------------------
 \* The timers fire in their own turn of the event loop, never in a pass or
@@ -846,7 +946,8 @@ DebounceFires(j) ==
   /\ dwb' = (dwb \/ deb[j] = 2)
   /\ due' = IF MUT = "noPumpOnDebounce" THEN due ELSE TRUE
   /\ wq' = <<>>
-  /\ UNCHANGED <<st, jobFix, mk, out, rs, grpFix, thr, ths, tsb, pump, frame>>
+  /\ UNCHANGED <<st, jobFix, mk, out, rs, grpFix, thr, ths, tsb, pump, frame,
+                 gh>>
 
 \* The interval ends; the pump comes back if the core has a free place and
 \* a group of the accumulator waits in its queue.
@@ -859,7 +960,7 @@ ThrottleFires(a) ==
                     /\ \E y \in JOBS : ac[y] = a /\ st[y] = "queued")
   /\ wq' = <<>>
   /\ UNCHANGED <<st, jobFix, mk, out, rs, grpFix, open, deb, tsb, dwb, pump,
-                 frame>>
+                 frame, gh>>
 
 -----------------------------------------------------------------------------
 \* The pump: a microtask, one pass over the cores in their order. A call
@@ -869,7 +970,7 @@ PassStart ==
   /\ due' = FALSE /\ pass' = Order /\ drained' = 0 /\ lch' = FALSE
   /\ wq' = <<>>
   /\ UNCHANGED <<st, jobFix, mk, out, rs, grpFix, open, deb, tim, cl, win,
-                 said, kob, fob, klb, rcb, stopped, frame>>
+                 said, kob, fob, stopped, frame, gh>>
 
 \* The step of the head core is over: on to the next core; the pass that found
 \* every core drained ends the drain and takes the timers left down.
@@ -920,7 +1021,7 @@ Step ==
             /\ UNCHANGED <<st, pass, drained, lch, cl, win, kob, fob, open,
                            deb, tim>>
   /\ wq' = <<>>
-  /\ UNCHANGED <<jobFix, mk, out, rs, grpFix, due, klb, rcb, stopped, frame>>
+  /\ UNCHANGED <<jobFix, mk, out, rs, grpFix, due, stopped, frame, gh>>
 
 \* The empty step has said its line, and the caller's code in Solo.debug has
 \* done whatever it did: the step returns.
@@ -930,7 +1031,7 @@ LineSaid ==
   /\ Advance(0)
   /\ wq' = <<>>
   /\ UNCHANGED <<st, jobFix, mk, out, rs, grpFix, open, deb, due, win, kob,
-                 fob, klb, rcb, stopped, tsb, dwb, frame>>
+                 fob, stopped, tsb, dwb, frame, gh>>
 
 \* The rules of the job in the window answer: it starts, or it is turned down.
 \* The start of a throttle group begins the interval of its accumulator
@@ -954,8 +1055,8 @@ Decide ==
         /\ UNCHANGED <<lch, thr, ths, tsb>>
   /\ win' = "none"
   /\ wq' = <<>>
-  /\ UNCHANGED <<jobFix, mk, grpFix, cl, pass, drained, said, kob, fob, klb,
-                 rcb, stopped, dwb, frame>>
+  /\ UNCHANGED <<jobFix, mk, grpFix, cl, pass, drained, said, kob, fob,
+                 stopped, dwb, frame, gh>>
 
 \* The rules ended their own job, by a cancel, cancelAll or close made from
 \* in there: the step goes on without launching it.
@@ -964,7 +1065,7 @@ WindowEnded ==
   /\ win' = "none"
   /\ wq' = <<>>
   /\ UNCHANGED <<st, jobFix, mk, out, rs, grpFix, open, deb, tim, cl, due,
-                 pass, drained, lch, said, kob, fob, klb, rcb, stopped, frame>>
+                 pass, drained, lch, said, kob, fob, stopped, frame, gh>>
 
 \* A running job ends, never in the synchronous code of a pass or a call; a
 \* taken cancellation decides its outcome. Its end brings the pump back.
@@ -977,7 +1078,7 @@ BodyEnd(j) ==
   /\ due' = IF MUT = "noPumpOnEnd" THEN due ELSE TRUE
   /\ Released({j})
   /\ wq' = <<>>
-  /\ UNCHANGED <<jobFix, mk, rs, grpFix, tim, pump, frame>>
+  /\ UNCHANGED <<jobFix, mk, rs, grpFix, tim, pump, frame, gh>>
 
 \* A close that cancels finishes once the last running job is over.
 FinishClose ==
@@ -986,7 +1087,7 @@ FinishClose ==
   /\ cl' = "closed"
   /\ wq' = <<>>
   /\ UNCHANGED <<st, jobFix, mk, out, rs, grpFix, open, deb, tim, due, pass,
-                 drained, lch, win, said, kob, fob, klb, rcb, stopped, frame>>
+                 drained, lch, win, said, kob, fob, stopped, frame, gh>>
 
 \* A call made in a window that ended the new job of a restart lets go of the
 \* running job at once, before anything else happens.
@@ -1052,13 +1153,19 @@ DroppableAlone ==
       Cardinality({j \in JOBS : co[j] = c /\ ky[j] = k /\ pl[j] = "drop"
                                 /\ GoingOn(j)}) <= 1
 
-\* After a `keepLatest` or `restart` job was queued, no cancellable job of its
-\* key queued before it still waits.
-KeepLatest == ~klb
+\* A `keepLatest` or `restart` call ends every cancellable job of its key it
+\* found queued or in the window of the rules: once the calls have returned
+\* none of them waits, wherever `first: true` put the new job.
+KeepLatest ==
+  frk = "none" => \A j \in old : st[j] \notin {"queued", "window"}
 
-\* A cancellable job of the key that ran when a `restart` job was queued has
-\* been asked to cancel.
-RestartCancels == ~rcb
+\* A restart, by its move or made whole, leaves no cancellable running job
+\* of its key unasked while the new job lives: the call asks one it holds,
+\* and one another call took holds the request until that call lets go.
+RestartCancels == ~rqb
+
+\* The restart move asks the running job for a new job that lives only.
+RestartForLive == ~rfb
 
 \* After a close that cancels has returned nothing waits in a queue or a
 \* window.
@@ -1118,8 +1225,31 @@ TimersDown ==
 CallsEnd ==
   frk = "none" =>
     /\ own = {} /\ todo = <<>>
-    /\ \A j \in JOBS : st[j] # "out" /\ dq[j] = "none"
+    /\ \A j \in JOBS : st[j] # "out"
     /\ \A a \in ACCS : cond[a] = "none"
+
+\* A close empties every queue before it ends the first job it dropped.
+CloseDrainsFirst == ~cdb
+
+\* A job queued from a window of a call is no job of that call: no move of
+\* the call ends or asks it.
+NewOutlives == ~nob
+
+\* A close that cancels wins over a drain: once one was called and the
+\* calls have returned, the controller cancels or is closed.
+CancelBeatsDrain ==
+  stopped /\ frk = "none" => cl \in {"cancelling", "closed"}
+
+\* The job a call took is ended or asked by that call alone, for the reason
+\* of the call.
+ClaimHolds ==
+  \A j \in own : st[j] = "done" \/ mk[j] # "no" => rs[j] = FrameWhy
+
+\* A request made of a taken job is not lost: once the calls have returned,
+\* a running job a request waits for has taken one.
+AskedTaken ==
+  frk = "none" =>
+    \A j \in JOBS : st[j] = "running" /\ dq[j] # "none" => mk[j] # "no"
 
 \* A call under way can always make its next move or return.
 FrameMoves == frk # "none" => ENABLED CallStep \/ ENABLED CallEnd
@@ -1134,7 +1264,9 @@ Sym == Permutations(JOBS) \cup Permutations(KEYS) \cup Permutations(ACCS)
 \* outcome, whether it took a cancellation and whether a close cancelled it;
 \* the places of the live ones only by their order in their core, since a new
 \* place is always before or after all of them. The windows of the last step
-\* are not state: the check of a log reads them, a run of TLC does not.
+\* are not state: the check of a log reads them, a run of TLC does not. Nor
+\* are the jobs the ghosts of the properties mark: a state counts once
+\* however it marks them.
 Rank(j) ==
   Cardinality({y \in JOBS : Live(y) /\ co[y] = co[j] /\ pos[y] < pos[j]})
 JobView(j) ==
@@ -1145,6 +1277,6 @@ JobView(j) ==
     [] OTHER -> <<st[j], co[j], ky[j], pl[j], cn[j], Rank(j), mk[j],
                   rs[j] = "closed", ac[j], open[j], deb[j]>>
 View == <<[j \in JOBS |-> JobView(j)], af, thr, ev, cl, due, pass, drained,
-          lch, win, said, kob, fob, klb, rcb, stopped, ths, seb, atb, tsb,
-          dwb, frk, todo, own, dq, cond>>
+          lch, win, said, kob, fob, stopped, ths, seb, atb, tsb, dwb, cdb,
+          nob, rqb, rfb, frk, todo, own, dq, cond>>
 =============================================================================

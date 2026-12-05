@@ -43,3 +43,13 @@ closeKeepsTimers     missed  a timer left up brings a pass that stops at once
 noPumpOnDebounce     caught  by seed-1015 at 8
 noPumpOnThrottle     caught  by seed-1008 at 8
 lineKeepsStepping    caught  by lineKeepsStepping at 6
+# These act only in the moves of a call frame, and own is empty outside one;
+# the reference logs record every call as one step, with no window.
+closeDropsAsItDrains missed  a close drops in its frame, the logs have none
+cancelAllLiveQueue   missed  a cancelAll rescans in its frame only
+keepClearsAfterLine  missed  a replacement collects in its frame only
+restartForEnded      missed  the restart move is a move of a frame
+drainFlagAfterLine   caught  by seed-1009 at 47
+claimVisible         missed  own is empty outside a frame
+claimDeferOff        missed  own is empty outside a frame
+letGoDropsRequests   missed  the root is let go only at the end of a frame

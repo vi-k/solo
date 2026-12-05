@@ -93,7 +93,7 @@ void main() {
       ]),
     );
     expect(targetedNames, unorderedEquals(targetedMutant.keys));
-    expect(mutationNames(), hasLength(28));
+    expect(mutationNames(), hasLength(36));
     expect(mutationNames(), containsAll(targetedMutant.values));
   });
 

@@ -1276,8 +1276,8 @@ class MutationOutcome(unittest.TestCase):
                 with self.subTest(text), self.assertRaises(ValueError):
                     load_trace_mutations(path, names)
 
-    def test_there_are_28_names(self):
-        self.assertEqual(len(MUTATION_NAMES), 28)
+    def test_there_are_36_names(self):
+        self.assertEqual(len(MUTATION_NAMES), 36)
 
     def test_catch_counts_only_clean_logs(self):
         clean = {"A": v("rejected", 3), "B": v("passed")}
