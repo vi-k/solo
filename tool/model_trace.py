@@ -551,6 +551,9 @@ def log_config(log: dict, mut: str = "none") -> str:
         f'  MUT = "{mut}"\n'
         '  FRAMES = {"keep", "all", "close", "remove", "refuse"}\n'
         "  WINDOWS = TRUE\n"
+        # TLC computes every constant definition before the search, and
+        # Sym of sixteen jobs takes half an hour; a log has no symmetry.
+        "  Sym = {}\n"
         "INIT TraceInit\n"
         "NEXT TraceNext\n"
         "INVARIANT Unfinished\n"

@@ -373,6 +373,12 @@ class Config(unittest.TestCase):
                       '"refuse"}\n', cfg)
         self.assertIn("  WINDOWS = TRUE\n", cfg)
 
+    def test_the_log_skips_the_permutations_of_its_jobs(self):
+        # TLC evaluates every constant definition before the search, Sym
+        # too: the permutations of sixteen jobs took half an hour a log.
+        cfg = log_config(validate(copy.deepcopy(GOOD)))
+        self.assertIn("  Sym = {}\n", cfg)
+
 
 class Grammar(unittest.TestCase):
     def test_good_log(self):
