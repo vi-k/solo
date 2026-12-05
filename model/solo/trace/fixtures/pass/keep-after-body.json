@@ -5,30 +5,22 @@
   "keys": ["k1"],
   "accs": {},
   "events": [
-    {"do": "enqueue", "job": "j1", "core": "P", "key": "k1", "pol": "seq", "cn": true, "first": false, "ret": "j1",
-     "snap": {"cl": "open", "queues": {"P": ["j1"]}, "jobs": {
-       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "enqueue", "job": "j1", "core": "P", "key": "k1", "pol": "seq", "cn": true, "first": false},
+    {"do": "line", "kind": "enqueue", "done": [], "back": []},
+    {"do": "ret", "snap": {"cl": "open", "queues": {"P": ["j1"]}, "jobs": {"j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}, "job": "j1"},
     {"do": "flush"},
     {"do": "window", "job": "j1", "core": "P", "answer": true, "done": [], "back": []},
     {"do": "start", "job": "j1"},
-    {"do": "quiet",
-     "snap": {"cl": "open", "queues": {"P": []}, "jobs": {
-       "j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "quiet", "snap": {"cl": "open", "queues": {"P": []}, "jobs": {"j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false}}}},
     {"do": "end", "job": "j1"},
-    {"do": "enqueue", "job": "j2", "core": "P", "key": "nokey", "pol": "seq", "cn": true, "first": false, "ret": "j2",
-     "snap": {"cl": "open", "queues": {"P": ["j2"]}, "jobs": {
-       "j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false},
-       "j2": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "enqueue", "job": "j2", "core": "P", "key": "nokey", "pol": "seq", "cn": true, "first": false},
+    {"do": "line", "kind": "enqueue", "done": [], "back": []},
+    {"do": "ret", "snap": {"cl": "open", "queues": {"P": ["j2"]}, "jobs": {"j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false}, "j2": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}, "job": "j2"},
     {"do": "flush"},
     {"do": "window", "job": "j2", "core": "P", "answer": true, "done": [], "back": ["j1"]},
-    {"do": "keep", "job": "j1", "jobs": ["j1"], "in": "window",
-     "snap": {"cl": "open", "queues": {"P": []}, "jobs": {
-       "j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false},
-       "j2": {"st": "window", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "keep", "job": "j1", "jobs": ["j1"], "in": "window"},
+    {"do": "ret", "snap": {"cl": "open", "queues": {"P": []}, "jobs": {"j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false}, "j2": {"st": "window", "out": "none", "why": null, "started": null, "taken": false}}}, "in": "window"},
     {"do": "start", "job": "j2"},
-    {"do": "quiet",
-     "snap": {"cl": "open", "queues": {"P": []}, "jobs": {
-       "j1": {"st": "done", "out": "done", "why": null, "started": null, "taken": false},
-       "j2": {"st": "running", "out": "none", "why": null, "started": null, "taken": false}}}}
+    {"do": "quiet", "snap": {"cl": "open", "queues": {"P": []}, "jobs": {"j1": {"st": "done", "out": "done", "why": null, "started": null, "taken": false}, "j2": {"st": "running", "out": "none", "why": null, "started": null, "taken": false}}}}
   ]
 }

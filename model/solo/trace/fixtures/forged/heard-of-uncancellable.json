@@ -1,0 +1,20 @@
+{
+  "name": "heard-of-uncancellable",
+  "expect": {"rejected_at": 9},
+  "cores": [{"id": "L", "kind": "lane"}],
+  "jobs": ["j1"],
+  "keys": [],
+  "accs": {},
+  "events": [
+    {"do": "enqueue", "job": "j1", "core": "L", "key": "nokey", "pol": "seq", "cn": false, "first": false},
+    {"do": "line", "kind": "enqueue", "done": [], "back": []},
+    {"do": "ret", "job": "j1", "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {"j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "flush"},
+    {"do": "window", "job": "j1", "core": "L", "answer": true, "done": [], "back": []},
+    {"do": "start", "job": "j1"},
+    {"do": "quiet", "snap": {"cl": "open", "queues": {"L": []}, "jobs": {"j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "cancel", "job": "j1"},
+    {"do": "heard", "job": "j1", "done": [], "back": []},
+    {"do": "ret", "snap": {"cl": "open", "queues": {"L": []}, "jobs": {"j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false}}}}
+  ]
+}

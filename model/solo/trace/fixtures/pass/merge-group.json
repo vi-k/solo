@@ -5,20 +5,16 @@
   "keys": [],
   "accs": {"a1": {"core": "L", "key": "nokey", "time": "none", "pol": "join", "cn": true}},
   "events": [
-    {"do": "add", "job": "j1", "acc": "a1", "got": "new",
-     "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {
-       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
-    {"do": "add", "job": null, "acc": "a1", "got": "merge", "group": "j1",
-     "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {
-       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
-    {"do": "add", "job": null, "acc": "a1", "got": "merge", "group": "j1",
-     "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {
-       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "add", "acc": "a1"},
+    {"do": "line", "kind": "enqueue", "done": [], "back": []},
+    {"do": "ret", "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {"j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}, "got": "new", "job": "j1"},
+    {"do": "add", "acc": "a1"},
+    {"do": "ret", "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {"j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}, "got": "merge", "group": "j1"},
+    {"do": "add", "acc": "a1"},
+    {"do": "ret", "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {"j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}, "got": "merge", "group": "j1"},
     {"do": "flush"},
     {"do": "window", "job": "j1", "core": "L", "answer": true, "done": [], "back": []},
     {"do": "start", "job": "j1"},
-    {"do": "quiet",
-     "snap": {"cl": "open", "queues": {"L": []}, "jobs": {
-       "j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false}}}}
+    {"do": "quiet", "snap": {"cl": "open", "queues": {"L": []}, "jobs": {"j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false}}}}
   ]
 }

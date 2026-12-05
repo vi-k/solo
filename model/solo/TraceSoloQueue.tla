@@ -6,27 +6,46 @@
    the model shows what the code showed. The log is passed once the model
    explained its last event: the invariant Unfinished breaks there.
 
+   A call of the first level, of the test or of a callback of a pass, is
+   its entry into the model: it opens a frame or is made whole. Its windows
+   of foreign code are the windows the model gave, in their order: each one
+   takes the head of `wq`. The moves of a frame are steps of their own,
+   between the windows; the `ret` of the call comes once the model has no
+   window left and the frame is over. A call made in a window of a call is
+   made whole: its own windows the log does not have.
+
    The runner writes the module TraceLog next to this one: Log, the events
-   of the log, and LogAccs, its accumulators. Every value of a log is a
-   string, NOKEY is the string "nokey" among them.                         *)
+   of the log, each call with `upto`, the number of its `ret`, and LogAccs,
+   its accumulators. Every value of a log is a string, NOKEY is the string
+   "nokey" among them.                                                     *)
 EXTENDS SoloQueue, TraceLog
 
 VARIABLES
   i,      \* the events of the log explained so far
   ended,  \* the jobs whose `end` came: their bodies may end now
-  back,   \* the jobs of `ended` the callback under way says are not over
+  back,   \* the jobs of `ended` the window under way says are not over
           \* and have their body returned: their rules cancel them no more
   phase,  \* "call", or "flush" or "elapse" until its `quiet`
-  kept,   \* the targets of the `keep` under way already taken
   ans,    \* the answer of the rules in the window: "none", TRUE, FALSE
-  cb      \* the callback of the caller under way: "none", "window", "said"
+  cb,     \* the callback of the pass under way: "none", "window", "said"
+  inCall, \* the event of the call of the first level under way, or 0
+  cw,     \* its window under way: "none", "line", "fin", "heard"
+  inner,  \* the event of the call made in that window, until its `ret`, or 0
+  nfk,    \* the frame there was when that call came
+  saved   \* the windows of the outer call still to come when it came
 
-trace == <<i, ended, back, phase, kept, ans, cb>>
+trace == <<i, ended, back, phase, ans, cb, inCall, cw, inner, nfk, saved>>
+
+\* What every model step of the check keeps but `wq`.
+noWq == <<st, mk, out, rs, open, deb, due, jobFix, grpFix, tim, pump, frame,
+          gh>>
 
 \* The event to explain next.
 e == Log[i + 1]
 Has(f) == f \in DOMAIN e
 Elems(s) == {s[n] : n \in DOMAIN s}
+
+CallWins == {"line", "fin", "heard"}
 
 \* No microtask is left: no pass, no pump due, no body whose `end` came
 \* still running and no close left to finish. The bodies without `end` and
@@ -64,160 +83,202 @@ SnapAfter(s) ==
        /\ Queued(c)' = Elems(q)
        /\ \A n \in 1..(Len(q) - 1) : pos'[q[n]] < pos'[q[n + 1]]
 
-\* A call of the test, or one nested in the callback it names.
-Call == IF Has("in") THEN phase # "call" /\ cb = e.in
-        ELSE phase = "call" /\ cb = "none"
+\* A call of the first level: of the test, or of the callback of a pass it
+\* names.
+Top == /\ inCall = 0
+       /\ IF Has("in") THEN phase # "call" /\ cb = e.in
+          ELSE phase = "call" /\ cb = "none"
 
-\* The event is explained, and every other variable of the check stays.
-Explained == i' = i + 1 /\ UNCHANGED <<ended, back, phase, kept, ans, cb>>
-
-Stop == cl \in {"open", "draining"} /\ StopWork
+\* A call made in the window of the call under way that it names.
+InWin == /\ Has("in") /\ e.in \in CallWins
+         /\ inCall # 0 /\ inner = 0 /\ cw = e.in
 
 -----------------------------------------------------------------------------
+\* The step of the model for the call e; R is its `ret`.
+
 \* enqueue: the core, key, policy, cancellable and place of the log; the
 \* job it returns is the one queued, or for a refused duplicate the live
 \* job of the key.
-DoEnqueue ==
+ActEnqueue(R) ==
   LET j == e.job IN
-  /\ Call
   /\ Enqueue(j)
   /\ co'[j] = e.core /\ ky'[j] = e.key /\ pl'[j] = e.pol /\ cn'[j] = e.cn
   /\ st'[j] = "queued" => pos'[j] = (IF e.first THEN lo - 1 ELSE hi + 1)
   /\ IF rs'[j] = "dup"
-     THEN /\ e.ret # j /\ co[e.ret] = e.core /\ ky[e.ret] = e.key
-          /\ GoingOn(e.ret)
-     ELSE e.ret = j
-  /\ SnapAfter(e.snap)
-  /\ Explained
+     THEN /\ R.job # j /\ co[R.job] = e.core /\ ky[R.job] = e.key
+          /\ GoingOn(R.job)
+     ELSE R.job = j
 
-\* add: a new group, an event joined to the group the log names, or an event
-\* refused after a close, a refused job of the accumulator's core and key.
-DoAdd ==
+\* add: a new group of the name the `ret` gives, an event joined to the group
+\* it names, or an event refused after a close, a refused job of the
+\* accumulator's core and key.
+ActAdd(R) ==
   LET a == e.acc IN
-  /\ Call
-  /\ CASE e.got = "new" -> AddNew(e.job, a)
-       [] e.got = "merge" ->
-            Merge(a) /\ (CHOOSE y \in Candidates(a) : TRUE) = e.group
-       [] OTHER ->
-            LET j == e.job IN
-            /\ Enqueue(j)
-            /\ co'[j] = af[a].core /\ ky'[j] = af[a].key
-            /\ cn'[j] = af[a].cn /\ pl'[j] = "seq" /\ st'[j] = "done"
-  /\ SnapAfter(e.snap)
-  /\ Explained
+  CASE R.got = "new" -> AddNew(R.job, a)
+    [] R.got = "merge" ->
+         Merge(a) /\ (CHOOSE y \in Candidates(a) : TRUE) = R.group
+    [] OTHER ->
+         LET j == R.job IN
+         /\ Enqueue(j)
+         /\ co'[j] = af[a].core /\ ky'[j] = af[a].key
+         /\ cn'[j] = af[a].cn /\ pl'[j] = "seq" /\ rs'[j] = "closedEnq"
 
 \* A call the model has no move for changes nothing; the snapshot says
-\* whether it should have.
-DoCancel ==
-  /\ Call
-  /\ IF ENABLED CancelJob(e.job) THEN CancelJob(e.job) ELSE UNCHANGED vars
-  /\ SnapAfter(e.snap)
-  /\ Explained
+\* whether it should have. A cancel of a job that may not be cancelled says
+\* so.
+ActCancel ==
+  IF ENABLED CancelJob(e.job) THEN CancelJob(e.job)
+  ELSE IF ENABLED DenyCancel(e.job) THEN DenyCancel(e.job)
+  ELSE UNCHANGED vars
 
 \* `force` comes from the log: the model must not pick the one that moves.
-DoCancelAll ==
-  /\ Call
-  /\ IF ENABLED CancelAllWith(e.force)
-     THEN CancelAllWith(e.force)
-     ELSE UNCHANGED vars
-  /\ SnapAfter(e.snap)
-  /\ Explained
+AllOf(force) == IF frk = "none" /\ "all" \in FRAMES
+                THEN CancelAllCall(force) ELSE CancelAllWith(force)
+ActCancelAll ==
+  IF ENABLED AllOf(e.force) THEN AllOf(e.force) ELSE UNCHANGED vars
 
-DoClose ==
-  /\ Call
-  /\ IF e.mode = "drain"
-     THEN IF ENABLED Drain THEN Drain ELSE UNCHANGED vars
-     ELSE IF ENABLED Stop THEN Stop ELSE UNCHANGED vars
-  /\ SnapAfter(e.snap)
-  /\ Explained
+\* A close that cancels: every way of Close but the drain.
+Stop == Close /\ (cl' = "cancelling" \/ cl = "closing")
+ActClose ==
+  IF e.mode = "drain"
+  THEN IF ENABLED Drain THEN Drain ELSE UNCHANGED vars
+  ELSE IF ENABLED Stop THEN Stop ELSE UNCHANGED vars
 
 \* keep: the doomed job or the doomed accumulator, and the running jobs it
-\* names, checked against the model before the first of them; then one
-\* step for each of them, the snapshot after the last. A job the callback
-\* names in `back` takes no step: the code asks its rules no more.
-KeepJobs == Elems(e.jobs)
+\* names, checked against the model when it comes; its rules cancel them
+\* one by one after, each a step of its own.
+KeepJobs(c) == Elems(c.jobs)
 KeepEntry ==
   /\ cl # "closed"
   /\ IF Has("acc")
-     THEN KeepJobs = {y \in JOBS : ac[y] = e.acc /\ st[y] = "running"}
-     ELSE /\ KeepJobs = {e.job}
+     THEN KeepJobs(e) = {y \in JOBS : ac[y] = e.acc /\ st[y] = "running"}
+     ELSE /\ KeepJobs(e) = {e.job}
           /\ ac[e.job] = "none" /\ st[e.job] = "running"
 
-DoKeep ==
-  /\ Call
-  /\ kept = {} => KeepEntry
-  /\ IF KeepJobs = {}
-     THEN UNCHANGED vars /\ SnapAfter(e.snap) /\ Explained
-     ELSE \E j \in KeepJobs \ kept :
-            LET nk == kept \cup {j} IN
-            /\ IF j \notin back /\ ENABLED RuleCancel(j)
-               THEN RuleCancel(j) ELSE UNCHANGED vars
-            /\ IF nk = KeepJobs
-               THEN /\ SnapAfter(e.snap)
-                    /\ i' = i + 1 /\ kept' = {}
-                    /\ UNCHANGED <<ended, back, phase, ans, cb>>
-               ELSE /\ i' = i /\ kept' = nk
-                    /\ UNCHANGED <<ended, back, phase, ans, cb>>
+Act(R) ==
+  CASE e.do = "enqueue" -> ActEnqueue(R)
+    [] e.do = "add" -> ActAdd(R)
+    [] e.do = "cancel" -> ActCancel
+    [] e.do = "cancelAll" -> ActCancelAll
+    [] e.do = "close" -> ActClose
+    [] e.do = "keep" -> KeepEntry /\ UNCHANGED vars
+
+\* A job a keep is done with: its rules took it, may not take it, or wait
+\* for the call that took it. A job the window names in `back` takes no
+\* step: the code asks its rules no more.
+Kept(j) == \/ ~ENABLED RuleCancel(j)
+           \/ j \in own /\ MUT # "claimDeferOff" /\ dq[j] # "none"
+KeepStep(J) == \E j \in J \ back : ~Kept(j) /\ RuleCancel(j)
+KeepDone(c) == c.do = "keep" => \A j \in KeepJobs(c) \ back : Kept(j)
+
+-----------------------------------------------------------------------------
+\* A call of the first level: the model takes its entry.
+DoCall ==
+  /\ Top
+  /\ Act(Log[e.upto])
+  /\ i' = i + 1 /\ inCall' = i + 1 /\ cw' = "none"
+  /\ UNCHANGED <<ended, back, phase, ans, cb, inner, nfk, saved>>
+
+\* A call in a window of a call: made whole before its `ret`. What windows
+\* of the outer call were still to come wait for that `ret`.
+DoNested ==
+  /\ InWin
+  /\ Act(Log[e.upto])
+  /\ i' = i + 1 /\ inner' = i + 1 /\ nfk' = frk /\ saved' = wq
+  /\ UNCHANGED <<ended, back, phase, ans, cb, inCall, cw>>
+
+\* ret: the call is over and the model shows what the code showed. A
+\* nested call has made its frame whole, if it opened one; the call of the
+\* first level has no window left and no frame.
+DoRet ==
+  IF inner # 0
+  THEN /\ frk = nfk /\ ~NeedLetGo /\ KeepDone(Log[inner])
+       /\ wq' = saved
+       /\ UNCHANGED noWq
+       /\ SnapAfter(e.snap)
+       /\ i' = i + 1 /\ inner' = 0 /\ nfk' = "none" /\ saved' = <<>>
+       /\ UNCHANGED <<ended, back, phase, ans, cb, inCall, cw>>
+  ELSE /\ inCall # 0
+       /\ wq = <<>> /\ frk = "none" /\ KeepDone(Log[inCall])
+       /\ UNCHANGED vars
+       /\ SnapAfter(e.snap)
+       /\ i' = i + 1 /\ inCall' = 0 /\ cw' = "none"
+       /\ UNCHANGED <<ended, back, phase, ans, cb, inner, nfk, saved>>
+
+\* A window of the call under way: the next window the model gave. A line
+\* has the kind of that window, `fin` and `heard` its job, and the job of
+\* `fin` is over. Which bodies are over and which have returned the window
+\* says, as a window of the pass does.
+DoWin ==
+  /\ inCall # 0 /\ inner = 0
+  /\ wq # <<>>
+  /\ CASE e.do = "line" -> Head(wq).k = e.kind
+       [] e.do = "fin" -> Head(wq) = Win("fin", e.job) /\ st[e.job] = "done"
+       [] OTHER -> Head(wq) = Win("heard", e.job)
+  /\ Finished = Elems(e.done)
+  /\ wq' = Tail(wq)
+  /\ UNCHANGED noWq
+  /\ i' = i + 1 /\ cw' = e.do /\ back' = Elems(e.back)
+  /\ UNCHANGED <<ended, phase, ans, cb, inCall, inner, nfk, saved>>
 
 \* end: a body that started may end from now on, once.
 DoEnd ==
-  /\ Call
+  /\ IF Has("in") /\ e.in \in CallWins THEN InWin ELSE Top
   /\ st[e.job] = "running" /\ e.job \notin ended
   /\ UNCHANGED vars
   /\ i' = i + 1 /\ ended' = ended \cup {e.job}
-  /\ UNCHANGED <<back, phase, kept, ans, cb>>
+  /\ UNCHANGED <<back, phase, ans, cb, inCall, cw, inner, nfk, saved>>
 
 \* flush and elapse: the microtasks and the timers run until `quiet`.
 DoRun ==
-  /\ Call
+  /\ Top
   /\ UNCHANGED vars
   /\ i' = i + 1 /\ phase' = e.do
-  /\ UNCHANGED <<ended, back, kept, ans, cb>>
+  /\ UNCHANGED <<ended, back, ans, cb, inCall, cw, inner, nfk, saved>>
 
 DoQuiet ==
-  /\ phase # "call" /\ cb = "none" /\ Settled
+  /\ inCall = 0 /\ phase # "call" /\ cb = "none" /\ Settled
   /\ UNCHANGED vars
   /\ SnapAfter(e.snap)
   /\ i' = i + 1 /\ phase' = "call" /\ back' = {}
-  /\ UNCHANGED <<ended, kept, ans, cb>>
+  /\ UNCHANGED <<ended, ans, cb, inCall, cw, inner, nfk, saved>>
 
 \* The pump takes a job into the window of its rules, once the bodies the
 \* log says are over are over. Which bodies have returned the log says too:
 \* when a body returns against a pass is the code's microtasks, not a step
 \* of the model.
 DoWindow ==
-  /\ phase # "call" /\ cb = "none" /\ Finished = Elems(e.done)
+  /\ inCall = 0 /\ phase # "call" /\ cb = "none"
+  /\ Finished = Elems(e.done)
   /\ Step /\ win' = e.job /\ Head(pass) = e.core
   /\ i' = i + 1 /\ ans' = e.answer /\ cb' = "window"
   /\ back' = Elems(e.back)
-  /\ UNCHANGED <<ended, phase, kept>>
+  /\ UNCHANGED <<ended, phase, inCall, cw, inner, nfk, saved>>
 
 DoStart ==
-  /\ cb = "window" /\ ans = TRUE
+  /\ inCall = 0 /\ cb = "window" /\ ans = TRUE
   /\ Decide /\ win = e.job /\ st'[e.job] = "running"
   /\ i' = i + 1 /\ ans' = "none" /\ cb' = "none"
-  /\ UNCHANGED <<ended, back, phase, kept>>
+  /\ UNCHANGED <<ended, back, phase, inCall, cw, inner, nfk, saved>>
 
 \* A line is the model's empty step of its core. After a close that
 \* cancels the model ends the pass without one, and a line there is
 \* never explained.
 DoSaid ==
-  /\ phase # "call" /\ cb = "none" /\ Finished = Elems(e.done)
+  /\ inCall = 0 /\ phase # "call" /\ cb = "none"
+  /\ Finished = Elems(e.done)
   /\ Step /\ said' /\ Head(pass) = e.core
   /\ i' = i + 1 /\ cb' = "said" /\ back' = Elems(e.back)
-  /\ UNCHANGED <<ended, phase, kept, ans>>
+  /\ UNCHANGED <<ended, phase, ans, inCall, cw, inner, nfk, saved>>
 
 \* The next event of the log; one with no case here is never explained.
 Event ==
   /\ i < Len(Log)
-  /\ e.do = "keep" \/ kept = {}
-  /\ CASE e.do = "enqueue" -> DoEnqueue
-       [] e.do = "add" -> DoAdd
-       [] e.do = "cancel" -> DoCancel
-       [] e.do = "cancelAll" -> DoCancelAll
-       [] e.do = "close" -> DoClose
-       [] e.do = "keep" -> DoKeep
-       [] e.do = "end" -> DoEnd
+  /\ CASE e.do = "end" -> DoEnd
+       [] e.do \in {"enqueue", "add", "cancel", "cancelAll", "close",
+                    "keep"} -> DoCall \/ DoNested
+       [] e.do = "ret" -> DoRet
+       [] e.do \in CallWins -> DoWin
        [] e.do \in {"flush", "elapse"} -> DoRun
        [] e.do = "quiet" -> DoQuiet
        [] e.do = "window" -> DoWindow
@@ -225,40 +286,59 @@ Event ==
        [] e.do = "said" -> DoSaid
        [] OTHER -> FALSE
 
-\* What runs inside a flush or an elapse without an event of its own: the
-\* pump, the bodies whose `end` came, the end of a close, and inside an
-\* elapse the timers, once nothing else is left; in a callback only its
-\* way out.
+\* The next event is a window of the call under way or its `ret`: the moves
+\* of the call may come first, never past a window the model must explain.
+CallNext == i < Len(Log) /\ e.do \in CallWins \cup {"ret"} /\ wq = <<>>
+
+\* What runs without an event of its own. In a call: a move of its frame or
+\* the cancel of a job by the rules of a keep; in a call made in a window,
+\* its whole frame, or its keep, and the let-go of a restart whose new job
+\* it ended. Outside a call, inside a flush or an elapse: the pump, the
+\* bodies whose `end` came, the end of a close, and inside an elapse the
+\* timers, once nothing else is left; in a callback only its way out.
 Inner ==
-  /\ phase # "call" /\ kept = {}
-  /\ CASE cb = "none" ->
-            /\ \/ PassStart
-               \/ Step /\ win' = "none"
-               \/ LineSaid
-               \/ \E j \in ended : BodyEnd(j)
-               \/ FinishClose
-               \/ phase = "elapse" /\ Settled
-                  /\ \E j \in JOBS : DebounceFires(j)
-               \/ phase = "elapse" /\ Settled
-                  /\ \E a \in ACCS : ThrottleFires(a)
-            /\ UNCHANGED trace
-       [] cb = "window" ->
-            /\ \/ ans = FALSE /\ Decide /\ st'[win] = "done"
-               \/ WindowEnded
-            /\ ans' = "none" /\ cb' = "none"
-            /\ UNCHANGED <<i, ended, back, phase, kept>>
-       [] OTHER ->
-            /\ LineSaid
-            /\ cb' = "none"
-            /\ UNCHANGED <<i, ended, back, phase, kept, ans>>
+  CASE inner # 0 ->
+         /\ \/ NeedLetGo /\ CallStep
+            \/ nfk = "none" /\ frk # "none" /\ (CallStep \/ CallEnd)
+            \/ Log[inner].do = "keep" /\ KeepStep(KeepJobs(Log[inner]))
+         /\ UNCHANGED trace
+    [] inCall # 0 ->
+         /\ CallNext
+         /\ \/ CallStep
+            \/ CallEnd
+            \/ Log[inCall].do = "keep" /\ KeepStep(KeepJobs(Log[inCall]))
+         /\ UNCHANGED trace
+    [] phase = "call" -> FALSE
+    [] cb = "none" ->
+         /\ \/ PassStart
+            \/ Step /\ win' = "none"
+            \/ LineSaid
+            \/ \E j \in ended : BodyEnd(j)
+            \/ FinishClose
+            \/ phase = "elapse" /\ Settled
+               /\ \E j \in JOBS : DebounceFires(j)
+            \/ phase = "elapse" /\ Settled
+               /\ \E a \in ACCS : ThrottleFires(a)
+         /\ UNCHANGED trace
+    [] cb = "window" ->
+         /\ \/ ans = FALSE /\ Decide /\ st'[win] = "done"
+            \/ WindowEnded
+         /\ ans' = "none" /\ cb' = "none"
+         /\ UNCHANGED <<i, ended, back, phase, inCall, cw, inner, nfk, saved>>
+    [] OTHER ->
+         /\ LineSaid
+         /\ cb' = "none"
+         /\ UNCHANGED <<i, ended, back, phase, ans, inCall, cw, inner, nfk,
+                        saved>>
 
 -----------------------------------------------------------------------------
 \* Register 1 needs a value before Reach reads it.
 TraceInit ==
   /\ Init
   /\ af = LogAccs
-  /\ i = 0 /\ ended = {} /\ back = {} /\ phase = "call" /\ kept = {}
+  /\ i = 0 /\ ended = {} /\ back = {} /\ phase = "call"
   /\ ans = "none" /\ cb = "none"
+  /\ inCall = 0 /\ cw = "none" /\ inner = 0 /\ nfk = "none" /\ saved = <<>>
   /\ TLCSet(1, 0)
 
 TraceNext == Event \/ Inner

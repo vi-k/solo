@@ -86,14 +86,18 @@ RESERVED = {"none", "nokey"}
 
 KINDS = {
     # do: (required fields, optional fields, snapshot, may be nested)
-    "enqueue": ({"job", "core", "key", "pol", "cn", "first", "ret"}, set(),
-                True, True),
-    "add": ({"job", "acc", "got"}, {"group"}, True, True),
-    "cancel": ({"job"}, set(), True, True),
-    "keep": ({"jobs"}, {"job", "acc"}, True, True),
+    "enqueue": ({"job", "core", "key", "pol", "cn", "first"}, set(), False,
+                True),
+    "add": ({"acc"}, set(), False, True),
+    "cancel": ({"job"}, set(), False, True),
+    "keep": ({"jobs"}, {"job", "acc"}, False, True),
     "end": ({"job"}, set(), False, True),
-    "cancelAll": ({"force"}, set(), True, True),
-    "close": ({"mode"}, set(), True, True),
+    "cancelAll": ({"force"}, set(), False, True),
+    "close": ({"mode"}, set(), False, True),
+    "ret": (set(), {"job", "got", "group"}, True, True),
+    "line": ({"kind", "done", "back"}, set(), False, False),
+    "fin": ({"job", "done", "back"}, set(), False, False),
+    "heard": ({"job", "done", "back"}, set(), False, False),
     "flush": (set(), set(), False, False),
     "elapse": ({"ms"}, set(), False, False),
     "quiet": (set(), set(), True, False),
@@ -107,7 +111,14 @@ POLS = {"seq", "drop", "keep", "restart"}
 TIMES = {"none", "debounce", "throttle", "late"}
 APOLS = {"join", "replace", "adjacent"}
 CL = {"open", "draining", "cancelling", "closed"}
-STAGES = {"queued", "window", "running", "done"}
+STAGES = {"queued", "window", "running", "out", "done"}
+# The calls: each one but `end` is closed by its `ret`.
+CALLS = {"enqueue", "add", "cancel", "keep", "end", "cancelAll", "close"}
+# The callbacks of a pass a call may come from, and the windows of a call.
+PASS_WINDOWS = ("window", "said")
+CALL_WINDOWS = ("line", "fin", "heard")
+LINE_KINDS = {"enqueue", "refused", "remove", "refusal", "restart", "close",
+              "move"}
 OUTS = {"none", "done", "cancelled"}
 WHYS = {"rules", "closed", "dup", "replaced", "manual"}
 
@@ -253,7 +264,6 @@ def _fields(e: dict, log: dict, started: set[str],
 
     if do == "enqueue":
         job("job")
-        job("ret")
         core()
         _need(e["key"] == "nokey" or _in(e["key"], keys),
               f"unknown key {e['key']!r}")
@@ -262,17 +272,13 @@ def _fields(e: dict, log: dict, started: set[str],
         flag("first")
     elif do == "add":
         _need(_in(e["acc"], log["accs"]), f"unknown acc {e['acc']!r}")
-        _need(_in(e["got"], ("new", "merge", "refused")),
-              f"unknown got {e['got']!r}")
-        if e["got"] == "merge":
-            _need(e["job"] is None, "a merge returns no job of its own")
-            _need("group" in e, "a merge names its group")
-            job("group")
-        else:
-            _need("group" not in e, "only a merge names a group")
-            job("job")
-    elif do in ("cancel", "start"):
+    elif do in ("cancel", "start", "fin", "heard"):
         job("job")
+        if do in ("fin", "heard"):
+            done()
+    elif do == "line":
+        _need(_in(e["kind"], LINE_KINDS), f"unknown kind {e['kind']!r}")
+        done()
     elif do == "keep":
         _need(("job" in e) != ("acc" in e), "keep names a job or an acc")
         _names(e["jobs"], "keep: jobs")
@@ -306,6 +312,36 @@ def _fields(e: dict, log: dict, started: set[str],
         _need(isinstance(e["message"], str), "message is not a string")
 
 
+def _ret(e: dict, call: dict, log: dict) -> None:
+    """The fields of the `ret` of `call`: what the call gave back."""
+    do = call["do"]
+    _need(e.get("in") == call.get("in"),
+          f"a ret in {e.get('in')!r} of a call in {call.get('in')!r}")
+
+    def job(field: str) -> None:
+        _need(_in(e[field], log["jobs"]),
+              f"{field}: unknown job {e[field]!r}")
+
+    given = set(e) & {"job", "got", "group"}
+    if do == "enqueue":
+        _need(given == {"job"}, "the ret of an enqueue names its job")
+        job("job")
+    elif do == "add":
+        _need("got" in e, "the ret of an add says what it got")
+        _need(_in(e["got"], ("new", "merge", "refused")),
+              f"unknown got {e['got']!r}")
+        if e["got"] == "merge":
+            _need(given == {"got", "group"},
+                  "the ret of a merge names its group and no job")
+            job("group")
+        else:
+            _need(given == {"got", "job"},
+                  "the ret of a new or refused add names its job")
+            job("job")
+    else:
+        _need(not given, f"the ret of a {do} names no job")
+
+
 def validate(log: dict) -> dict:
     """Checks the format and the grammar of a log; returns the log.
 
@@ -320,6 +356,9 @@ def validate(log: dict) -> dict:
         ) from None
     phase = "call"  # "call", "flush" or "elapse"
     callback = None  # the callback a nested call may come from
+    outer = None  # the open call of the first level: from a pass or none
+    window = None  # the window of `outer` a nested call may come from
+    inner = None  # the open nested call, closed by the next event
     started: set[str] = set()
     ended: list[str] = []
     events = log["events"]
@@ -344,14 +383,36 @@ def validate(log: dict) -> dict:
                 _snapshot(e["snap"], log)
             if do == "error":
                 _need(n == len(events), "error is the last event")
+            elif inner is not None:
+                _need(do == "ret", f"{do} where a nested call returns")
+                _ret(e, inner, log)
+                inner = None
+            elif do == "ret":
+                _need(outer is not None, "a ret with no call open")
+                _ret(e, outer, log)
+                outer = window = None
+            elif do in CALL_WINDOWS:
+                _need(outer is not None, f"{do} with no call open")
+                window = do
+            elif "in" in e and _in(e["in"], CALL_WINDOWS):
+                _need(outer is not None and window == e["in"],
+                      f"a call in {e['in']!r} with no such window open")
+                if do != "end":
+                    inner = e
+            elif outer is not None:
+                _need(False, f"{do} inside an open call")
             elif "in" in e:
-                _need(_in(e["in"], ("window", "said")) and phase != "call"
+                _need(_in(e["in"], PASS_WINDOWS) and phase != "call"
                       and callback == e["in"],
                       f"a call in {e['in']!r} with no such callback open")
+                if do != "end":
+                    outer = e
             elif nestable or do in ("flush", "elapse"):
                 _need(phase == "call", f"{do} inside a {phase}")
                 if do in ("flush", "elapse"):
                     phase = do
+                elif do != "end":
+                    outer = e
             else:
                 _need(phase != "call", f"{do} outside a flush or elapse")
                 if do == "window":
@@ -373,6 +434,8 @@ def validate(log: dict) -> dict:
                 f"event {n}: a value of the wrong type ({error})"
             ) from None
     last = events[-1]["do"]
+    _need(outer is None or last == "error",
+          "the log ends inside a call with no ret")
     _need(phase == "call" or last == "error",
           f"the log ends inside a {phase} with no quiet")
     return log
@@ -430,9 +493,25 @@ def tla_value(v: object) -> str:
     raise ValueError(f"no TLA+ value for {v!r}")
 
 
+def _with_upto(events: list[dict]) -> list[dict]:
+    """The events, each call but `end` with `upto`: the number of its `ret`,
+    counted from 1, or 0 in a log that ends before it."""
+    out = [dict(e) for e in events]
+    open_calls: list[int] = []
+    for n, e in enumerate(out):
+        if e["do"] == "ret":
+            out[open_calls.pop()]["upto"] = n + 1
+        elif e["do"] in CALLS and e["do"] != "end":
+            e["upto"] = 0
+            open_calls.append(n)
+    return out
+
+
 def log_module(log: dict) -> str:
-    """The module TraceLog: `Log`, the events, and `LogAccs`."""
-    events = ",\n".join("  " + tla_value(e) for e in log["events"])
+    """The module TraceLog: `Log`, the events with `upto` on each call, and
+    `LogAccs`."""
+    events = ",\n".join(
+        "  " + tla_value(e) for e in _with_upto(log["events"]))
     return (
         "------------------------------ MODULE TraceLog "
         "------------------------------\n"
@@ -469,8 +548,8 @@ def log_config(log: dict, mut: str = "none") -> str:
         "  ACNS = {TRUE, FALSE}\n"
         "  MERGES = 0\n"
         f'  MUT = "{mut}"\n'
-        "  FRAMES = {}\n"
-        "  WINDOWS = FALSE\n"
+        '  FRAMES = {"keep", "all", "close", "remove", "refuse"}\n'
+        "  WINDOWS = TRUE\n"
         "INIT TraceInit\n"
         "NEXT TraceNext\n"
         "INVARIANT Unfinished\n"
@@ -754,10 +833,10 @@ def generate(
 
 def nested_counts(logs: list[dict]) -> dict[str, int]:
     """The nested calls of the logs by the callback they come from."""
-    counts = {kind: 0 for kind in ("window", "said")}
+    counts = {kind: 0 for kind in PASS_WINDOWS}
     for log in logs:
         for e in log["events"]:
-            if e.get("in") in counts:
+            if e["do"] != "ret" and e.get("in") in counts:
                 counts[e["in"]] += 1
     return counts
 

@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:solo_trace/solo_trace.dart';
 import 'package:test/test.dart';
 
+import 'calls.dart';
+
 typedef Event = Map<String, Object?>;
 
 /// The calls of the test: without `in` outside a flush, with it nested.
@@ -114,10 +116,12 @@ void main() {
       final jobs = (log['jobs']! as List).toSet();
       final created = <Object?>{};
       for (final e in eventsOf(log)) {
-        for (final field in ['job', 'ret', 'group']) {
+        for (final field in ['job', 'group']) {
           if (e[field] != null) expect(jobs, contains(e[field]));
         }
-        if (e['do'] == 'enqueue' || (e['do'] == 'add' && e['job'] != null)) {
+        if (e['do'] == 'enqueue') created.add(e['job']);
+        // The group of an add, new or refused, is named by its ret.
+        if (e['do'] == 'ret' && e['got'] != null && e['got'] != 'merge') {
           created.add(e['job']);
         }
         if (!e.containsKey('snap')) continue;
@@ -217,13 +221,14 @@ void main() {
   // nothing.
   test('a keep from a window spares a job the window names in back', () {
     for (final seed in [15, 232, 233, 360]) {
-      final events = eventsOf(runSeed(seed, size: ScenarioSize.full));
+      final log = runSeed(seed, size: ScenarioSize.full);
+      final events = eventsOf(log);
       var spared = 0;
-      List<Object?> back = const [];
-      for (final e in events) {
-        if (e['do'] == 'window') back = e['back']! as List;
+      for (final call in callsOf(log)) {
+        final e = call.event;
         if (e['do'] != 'keep' || e['in'] != 'window') continue;
-        final records = recordsOf(snapOf(e));
+        final back = events[call.at - 1]['back']! as List;
+        final records = recordsOf(call.after);
         for (final job in (e['jobs']! as List).where(back.contains)) {
           expect(records[job]!['taken'], isFalse, reason: 'seed-$seed $job');
           expect(records[job]!['out'], isNot('cancelled'));
@@ -285,25 +290,28 @@ void main() {
       // those of its accumulator, and a duplicate may find it.
       final enqueued = <Object?, Map<String, Object?>>{};
       final accs = (log['accs']! as Map).cast<String, Map<String, Object?>>();
-      for (final e in eventsOf(log)) {
-        if (e['do'] == 'add' && e['got'] == 'new') {
-          enqueued[e['job']] = accs[e['acc']]!;
+      for (final call in callsOf(log)) {
+        final e = call.event;
+        final ret = call.ret;
+        if (ret == null) continue;
+        if (e['do'] == 'add' && ret['got'] == 'new') {
+          enqueued[ret['job']] = accs[e['acc']]!;
         }
         if (e['do'] != 'enqueue') continue;
-        final records = recordsOf(snapOf(e));
+        final records = recordsOf(call.after);
         final job = e['job'];
         enqueued[job] = e;
         if (records[job]!['why'] != 'dup') {
-          expect(e['ret'], job);
+          expect(ret['job'], job);
           continue;
         }
         duplicates++;
         expect(e['pol'], 'drop');
-        final older = enqueued[e['ret']]!;
-        expect(e['ret'], isNot(job));
+        final older = enqueued[ret['job']]!;
+        expect(ret['job'], isNot(job));
         expect(older['core'], e['core']);
         expect(older['key'], e['key']);
-        expect(records[e['ret']]!['out'], 'none');
+        expect(records[ret['job']]!['out'], 'none');
       }
     }
     expect(duplicates, greaterThan(0));
@@ -335,6 +343,8 @@ void main() {
     for (final log in logs) {
       Event? callback;
       for (final e in eventsOf(log)) {
+        // A ret and the windows of a call belong to the call before them.
+        if (e['do'] == 'ret' || callWindows.contains(e['do'])) continue;
         if (!e.containsKey('in')) {
           callback = e;
           continue;
@@ -356,6 +366,7 @@ void main() {
     final from = <Object?, int>{};
     for (final log in wide) {
       for (final e in eventsOf(log)) {
+        if (e['do'] == 'ret') continue;
         if (e.containsKey('in')) from[e['in']] = (from[e['in']] ?? 0) + 1;
         if (e['in'] == 'said') expect(e['do'], isNot('keep'));
       }
@@ -381,14 +392,12 @@ void main() {
     var inside = 0;
     for (final log in wide) {
       final events = eventsOf(log);
-      for (final (n, e) in events.indexed) {
-        if (e['do'] != 'window' || n + 1 == events.length) continue;
-        final next = events[n + 1];
-        if (next['in'] != 'window' || !next.containsKey('snap')) continue;
-        final where = '${log['name']} event ${n + 2}';
-        final job = e['job'];
+      for (final call in callsOf(log)) {
+        if (call.event['in'] != 'window' || call.ret == null) continue;
+        final where = '${log['name']} event ${call.at + 1}';
+        final job = events[call.at - 1]['job'];
         inside++;
-        final snap = snapOf(next);
+        final snap = call.after;
         expect(
           recordsOf(snap)[job]!['st'],
           isIn(['window', 'done']),
@@ -431,10 +440,15 @@ void main() {
       expect(errors, hasLength(1));
       expect(events.last['do'], 'error');
       expect(events.last['message'], contains('keepWhile'));
-      // Thrown in the keepWhile of that very job, right after its window.
+      // Thrown in the keepWhile of that very job, right after its window:
+      // in a call from the window, its windows and returns included.
       expect(
         events.sublist(window + 1, events.length - 1),
-        everyElement(contains('in')),
+        everyElement(
+          predicate<Event>(
+            (e) => e.containsKey('in') || callWindows.contains(e['do']),
+          ),
+        ),
       );
     }
     expect(thrown, greaterThan(0));
@@ -444,13 +458,176 @@ void main() {
     final nested = <Object?, int>{};
     for (var seed = 1; seed <= 20; seed++) {
       for (final e in eventsOf(runSeed(seed))) {
-        if (e.containsKey('in')) {
+        if (e.containsKey('in') && e['do'] != 'ret') {
           nested[e['in']] = (nested[e['in']] ?? 0) + 1;
         }
       }
     }
     expect(nested['window'], greaterThan(0));
     expect(nested['said'], greaterThan(0));
+  });
+
+  test('a keepLatest over two waiting jobs of its key removes each', () {
+    var seen = 0;
+    for (final log in wide) {
+      final made = madeOf(log);
+      for (final call in callsOf(log)) {
+        final e = call.event;
+        if (e['do'] != 'enqueue' || e['pol'] != 'keep') continue;
+        if (e.containsKey('in') || call.ret?['job'] != e['job']) continue;
+        final queue = (call.before['queues']! as Map)[e['core']] as List? ?? [];
+        final same = [
+          for (final job in queue)
+            if (made[job]!.key == e['key']) job,
+        ];
+        if (same.length != 2 || !same.every((job) => made[job]!.cn)) {
+          continue;
+        }
+        seen++;
+        expect(call.shown, [
+          'line enqueue',
+          'line remove',
+          'fin ${same[0]}',
+          'line remove',
+          'fin ${same[1]}',
+        ], reason: '${log['name']} event ${call.at + 1}');
+      }
+    }
+    expect(seen, greaterThan(0));
+  });
+
+  test('a restart asks its running root before its line, '
+      'unless the root refuses', () {
+    var asked = 0;
+    var refused = 0;
+    for (final log in wide) {
+      final made = madeOf(log);
+      for (final call in callsOf(log)) {
+        final e = call.event;
+        if (e['do'] != 'enqueue' || e['pol'] != 'restart') continue;
+        if (e.containsKey('in') || call.ret?['job'] != e['job']) continue;
+        final records = recordsOf(call.before);
+        final roots = [
+          for (final MapEntry(:key, :value) in records.entries)
+            if (value['st'] == 'running' &&
+                made[key]!.core == e['core'] &&
+                made[key]!.key == e['key'])
+              key,
+        ];
+        if (roots.length != 1) continue;
+        final root = roots.single;
+        final where = '${log['name']} event ${call.at + 1}';
+        expect(call.shown.last, 'line restart', reason: where);
+        if (!made[root]!.cn) {
+          refused++;
+          expect(call.shown, isNot(contains('heard $root')), reason: where);
+        } else if (records[root]!['taken'] == false) {
+          asked++;
+          final shown = call.shown;
+          expect(shown[shown.length - 2], 'heard $root', reason: where);
+        }
+      }
+    }
+    expect(asked, greaterThan(0));
+    expect(refused, greaterThan(0));
+  });
+
+  test('a cancelAll asks every running cancellable job', () {
+    var asked = 0;
+    for (final log in wide) {
+      final made = madeOf(log);
+      for (final call in callsOf(log)) {
+        if (call.event['do'] != 'cancelAll' || call.ret == null) continue;
+        if (call.event.containsKey('in')) continue;
+        for (final MapEntry(:key, :value) in recordsOf(call.before).entries) {
+          if (value['st'] != 'running' || value['taken'] == true) continue;
+          if (!made[key]!.cn) continue;
+          asked++;
+          expect(
+            call.shown,
+            contains('heard $key'),
+            reason: '${log['name']} event ${call.at + 1}',
+          );
+        }
+      }
+    }
+    expect(asked, greaterThan(0));
+  });
+
+  test('a cancel of a waiting job that may not be cancelled says so', () {
+    var refused = 0;
+    for (final log in wide) {
+      final made = madeOf(log);
+      for (final call in callsOf(log)) {
+        final e = call.event;
+        if (e['do'] != 'cancel' || call.ret == null) continue;
+        if (e.containsKey('in')) continue;
+        if (made[e['job']]!.cn) continue;
+        if (recordsOf(call.before)[e['job']]!['st'] != 'queued') continue;
+        refused++;
+        expect(call.shown, [
+          'line refusal',
+        ], reason: '${log['name']} event ${call.at + 1}');
+      }
+    }
+    expect(refused, greaterThan(0));
+  });
+
+  test('a close of an open controller says its line first', () {
+    final modes = <Object?>{};
+    for (final log in wide) {
+      for (final call in callsOf(log)) {
+        if (call.event['do'] != 'close' || call.ret == null) continue;
+        if (call.event.containsKey('in')) continue;
+        if (call.before['cl'] != 'open') continue;
+        modes.add(call.event['mode']);
+        expect(
+          call.shown.first,
+          'line close',
+          reason: '${log['name']} event ${call.at + 1}',
+        );
+      }
+    }
+    expect(modes, {'drain', 'cancel'});
+  });
+
+  test('a line comes only inside a call, of a kind the check knows', () {
+    final kinds = <Object?>{};
+    for (final log in wide) {
+      final inside = {
+        for (final call in callsOf(log))
+          for (final w in call.windows) identityHashCode(w),
+      };
+      for (final e in eventsOf(log)) {
+        if (!callWindows.contains(e['do'])) continue;
+        expect(inside, contains(identityHashCode(e)), reason: '${log['name']}');
+        if (e['do'] == 'line') kinds.add(e['kind']);
+      }
+    }
+    expect(kinds, {
+      'enqueue',
+      'refused',
+      'remove',
+      'refusal',
+      'restart',
+      'close',
+      'move',
+    });
+  });
+
+  test('every call of the test but end returns with a snapshot', () {
+    for (final log in logs) {
+      final events = eventsOf(log);
+      for (final call in callsOf(log)) {
+        expect(call.event.containsKey('snap'), isFalse);
+        if (call.ret == null) {
+          expect(events.last['do'], 'error', reason: '${log['name']}');
+          continue;
+        }
+        expect(call.ret!['in'], call.event['in']);
+        expect(call.ret!.containsKey('snap'), isTrue);
+      }
+    }
   });
 
   test('targeted scenarios are named by the mutations they catch', () {

@@ -1,0 +1,20 @@
+{
+  "name": "remove-in-window",
+  "expect": {"rejected_at": 7},
+  "cores": [{"id": "L", "kind": "lane"}],
+  "jobs": ["j1"],
+  "keys": [],
+  "accs": {},
+  "events": [
+    {"do": "enqueue", "job": "j1", "core": "L", "key": "nokey", "pol": "seq", "cn": true, "first": false},
+    {"do": "line", "kind": "enqueue", "done": [], "back": []},
+    {"do": "ret", "job": "j1", "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {"j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "flush"},
+    {"do": "window", "job": "j1", "core": "L", "answer": true, "done": [], "back": []},
+    {"do": "cancel", "job": "j1", "in": "window"},
+    {"do": "line", "kind": "remove", "done": [], "back": []},
+    {"do": "fin", "job": "j1", "done": [], "back": []},
+    {"do": "ret", "in": "window", "snap": {"cl": "open", "queues": {"L": []}, "jobs": {"j1": {"st": "done", "out": "cancelled", "why": "manual", "started": false, "taken": false}}}},
+    {"do": "quiet", "snap": {"cl": "open", "queues": {"L": []}, "jobs": {"j1": {"st": "done", "out": "cancelled", "why": "manual", "started": false, "taken": false}}}}
+  ]
+}

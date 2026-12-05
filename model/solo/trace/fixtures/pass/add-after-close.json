@@ -1,0 +1,18 @@
+{
+  "name": "add-after-close",
+  "cores": [{"id": "L", "kind": "lane"}],
+  "jobs": ["j1"],
+  "keys": [],
+  "accs": {"a1": {"core": "L", "key": "nokey", "time": "none", "pol": "join", "cn": true}},
+  "events": [
+    {"do": "close", "mode": "cancel"},
+    {"do": "line", "kind": "close", "done": [], "back": []},
+    {"do": "ret", "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {}}},
+    {"do": "flush"},
+    {"do": "quiet", "snap": {"cl": "closed", "queues": {"L": []}, "jobs": {}}},
+    {"do": "add", "acc": "a1"},
+    {"do": "line", "kind": "refused", "done": [], "back": []},
+    {"do": "fin", "job": "j1", "done": [], "back": []},
+    {"do": "ret", "got": "refused", "job": "j1", "snap": {"cl": "closed", "queues": {"L": []}, "jobs": {"j1": {"st": "done", "out": "cancelled", "why": "closed", "started": false, "taken": false}}}}
+  ]
+}

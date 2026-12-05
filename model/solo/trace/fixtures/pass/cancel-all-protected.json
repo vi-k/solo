@@ -5,11 +5,11 @@
   "keys": [],
   "accs": {},
   "events": [
-    {"do": "enqueue", "job": "j1", "core": "L", "key": "nokey", "pol": "seq", "cn": false, "first": false, "ret": "j1",
-     "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {
-       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
-    {"do": "cancelAll", "force": false,
-     "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {
-       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}}
+    {"do": "enqueue", "job": "j1", "core": "L", "key": "nokey", "pol": "seq", "cn": false, "first": false},
+    {"do": "line", "kind": "enqueue", "done": [], "back": []},
+    {"do": "ret", "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {"j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}, "job": "j1"},
+    {"do": "cancelAll", "force": false},
+    {"do": "line", "kind": "refusal", "done": [], "back": []},
+    {"do": "ret", "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {"j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}}
   ]
 }

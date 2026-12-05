@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:solo_trace/solo_trace.dart';
 import 'package:test/test.dart';
 
-typedef Event = Map<String, Object?>;
+import 'calls.dart';
 
 List<Event> eventsOf(Map<String, Object?> log) =>
     (log['events']! as List).cast<Event>();
@@ -33,22 +33,12 @@ int quietAfter(List<Event> events, int at) {
 }
 
 /// The groups of the accumulators of [log], in the order `add` made them.
-Set<Object?> groupsOf(Map<String, Object?> log) => {
-  for (final e in eventsOf(log))
-    if (e['do'] == 'add' && e['got'] == 'new') e['job'],
-};
+Set<Object?> groupsOf(Map<String, Object?> log) => groupAccs(log).keys.toSet();
 
 /// The key of every job of [log]: its own or that of its accumulator.
-Map<Object?, Object?> keysOf(Map<String, Object?> log) {
-  final accs = (log['accs']! as Map).cast<String, Map<String, Object?>>();
-  return {
-    for (final e in eventsOf(log))
-      if (e['do'] == 'enqueue')
-        e['job']: e['key']
-      else if (e['do'] == 'add' && e['got'] != 'merge')
-        e['job']: accs[e['acc']]!['key'],
-  };
-}
+Map<Object?, Object?> keysOf(Map<String, Object?> log) => {
+  for (final MapEntry(:key, :value) in madeOf(log).entries) key: value.key,
+};
 
 /// The distinct names of the mutations of the model.
 Set<String> mutationNames() => {
@@ -75,7 +65,7 @@ Object? unlinkedBehind(Map<String, Object?> log, int at) {
         (job) => keys[job] == keys[group],
         orElse: () => fail('no job of the key of $group queued behind it'),
       );
-  final after = recordsOf(snapOf(cancel));
+  final after = recordsOf(callAt(log, at).after);
   expect(after[group]!['out'], 'cancelled');
   expect(after[behind]!['st'], 'queued');
   return behind;
@@ -140,7 +130,7 @@ void main() {
     expect(at, greaterThan(0));
     expect(events[at - 1]['do'], 'quiet', reason: 'the pump stands');
     final behind = unlinkedBehind(log, at);
-    expect(events[at + 1]['do'], 'flush');
+    expect(events[callAt(log, at).retAt! + 1]['do'], 'flush');
     final quiet = quietAfter(events, at);
     expect(events.sublist(at, quiet).where((e) => e['do'] == 'window'), [
       containsPair('job', behind),
@@ -164,8 +154,9 @@ void main() {
     final waiting = [for (final q in queuesOf(before).values) ...q];
     expect(waiting, [events[at]['job']]);
     expect(groupsOf(log), contains(events[at]['job']));
-    expect(snapOf(events[at])['cl'], 'draining');
-    expect(events[at + 1]['do'], 'flush');
+    final call = callAt(log, at);
+    expect(call.after['cl'], 'draining');
+    expect(events[call.retAt! + 1]['do'], 'flush');
     final quiet = quietAfter(events, at);
     expect(
       events.sublist(at, quiet).where((e) => e['do'] == 'window'),
@@ -193,7 +184,7 @@ void main() {
         if (before[job]!['st'] == 'running') job,
     ];
     expect(running, isNotEmpty);
-    final after = snapOf(events[at]);
+    final after = callAt(log, at).after;
     expect(after['cl'], 'cancelling');
     for (final job in running) {
       expect(recordsOf(after)[job]!['taken'], isFalse);
@@ -226,12 +217,14 @@ void main() {
     final dropped = events[at]['job'];
     expect(groups, contains(dropped));
     expect(recordsOf(snapBefore(events, at))[dropped]!['st'], 'queued');
-    final added = events.indexWhere(
-      (e) => e['do'] == 'add' && e['got'] == 'new',
-      at,
+    final add = callsOf(log).firstWhere(
+      (call) =>
+          call.at > at &&
+          call.event['do'] == 'add' &&
+          call.ret?['got'] == 'new',
     );
-    expect(added, greaterThan(at));
-    final third = events[added]['job'];
+    final added = add.retAt!;
+    final third = add.ret!['job'];
     expect(events[added + 1]['do'], 'flush');
     final quiet = quietAfter(events, added);
     final pass = events.sublist(added + 1, quiet);

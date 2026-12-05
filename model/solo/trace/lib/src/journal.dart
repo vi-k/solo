@@ -1,23 +1,42 @@
 import 'dart:convert';
 
-/// The log of one scenario: the calls of the test, what the pump did with
-/// the caller's code inside a flush or an elapse, and a snapshot of the code
-/// after every call.
+/// The log of one scenario: the calls of the test, the windows of foreign
+/// code inside a call, what the pump did with the caller's code inside a
+/// flush or an elapse, and a snapshot of the code when a call returns.
 ///
 /// The log keeps the grammar `tool/model_trace.py` checks: a call without
-/// `in` only outside a flush, a nested call only in the callback it names,
-/// `window`, `start` and `said` only inside a flush. An event that would
-/// break it ends the log with `error` instead: it is a fact about the code
-/// or the generator, not a log the model should see. After `error` the log
-/// takes nothing more.
+/// `in` only outside a flush, a call from a callback only in the callback it
+/// names, a call and its `ret` as a pair, the windows of a call only inside
+/// a call of the first level, `window`, `start` and `said` only inside a
+/// flush and outside a call. An event that would break it ends the log with
+/// `error` instead: it is a fact about the code or the generator, not a log
+/// the model should see. After `error` the log takes nothing more.
+///
+/// The callbacks are a stack of two: the window or the line of a pass, and
+/// the window of a call. A call of the first level, of the test or from the
+/// callback of a pass, writes its windows; a call from a window of a call is
+/// whole, and what its own code says the log does not take.
 final class Journal {
   final _events = <Map<String, Object?>>[];
 
   /// `call`, or `flush` or `elapse` until its `quiet`.
   var _phase = 'call';
 
-  /// The callback a nested call may come from: `window`, `said` or none.
-  String? _callback;
+  /// The callback of the pass a call may come from: `window`, `said` or
+  /// none.
+  String? _pass;
+
+  /// The call of the first level under way, until its `ret`.
+  String? _call;
+
+  /// The callback of the pass that call came from, or null for the test.
+  String? _callFrom;
+
+  /// The window of that call under way: `line`, `fin`, `heard` or none.
+  String? _window;
+
+  /// The call made in that window, until its `ret`.
+  String? _inner;
 
   final _started = <String>{};
   final _ended = <String>[];
@@ -35,32 +54,133 @@ final class Journal {
   /// The jobs whose `end` the log has, in the order of their `end`.
   List<String> get ended => List.unmodifiable(_ended);
 
-  /// A call of the test, or one nested in the callback [from] names; the
-  /// snapshot after it when the kind of call has one.
-  void call(
-    Map<String, Object?> event, {
+  /// The window of the call under way that a call may come from: `line`,
+  /// `fin` or `heard`; null outside a window of a call, and inside a call
+  /// made in one.
+  String? get callWindow => _inner == null ? _window : null;
+
+  /// Whether a call made in a window of a call is under way: its own code
+  /// says nothing to the log.
+  bool get inNested => _inner != null;
+
+  /// A call of the test, or one made in the callback [from] names: of a pass
+  /// (`window`, `said`) or of a call (`line`, `fin`, `heard`). Every call but
+  /// `end` stays open until its [ret].
+  void call(Map<String, Object?> event, {String? from}) {
+    if (_over) return;
+    final kind = event['do']! as String;
+    final String? problem;
+    if (from == null) {
+      problem = _phase != 'call'
+          ? 'inside a $_phase'
+          : _call != null
+          ? 'inside $_call'
+          : null;
+    } else if (from == 'window' || from == 'said') {
+      problem = _pass != from
+          ? 'from $from with no such callback open'
+          : _call != null
+          ? 'from $from inside $_call'
+          : null;
+    } else {
+      problem = _call == null || _window != from
+          ? 'from $from with no such window open'
+          : _inner != null
+          ? 'from $from inside $_inner'
+          : null;
+    }
+    if (problem != null) {
+      error('$kind called $problem');
+      return;
+    }
+    _events.add({...event, 'in': ?from});
+    if (kind == 'end') {
+      _ended.add(event['job']! as String);
+    } else if (from == null || from == 'window' || from == 'said') {
+      _call = kind;
+      _callFrom = from;
+      _window = null;
+    } else {
+      _inner = kind;
+    }
+  }
+
+  /// The call under way returns: the one made in a window of a call if one
+  /// is, the call of the first level otherwise. [from] is the callback the
+  /// call came from, [answer] what it gave back, [snap] the code after it.
+  void ret(
+    Map<String, Object?> snap, {
+    Map<String, Object?> answer = const {},
     String? from,
-    Map<String, Object?>? snap,
   }) {
     if (_over) return;
-    final kind = event['do'];
-    if (from == null && _phase != 'call') {
-      error('$kind called inside a $_phase');
+    final call = _inner ?? _call;
+    final made = _inner != null ? _window : _callFrom;
+    if (call == null) {
+      error('ret with no call open');
       return;
     }
-    if (from != null && _callback != from) {
-      error('$kind called from $from with no such callback open');
+    if (from != made) {
+      error(
+        'ret of $call from ${from ?? 'the test'}, made from '
+        '${made ?? 'the test'}',
+      );
       return;
     }
-    _events.add({...event, 'in': ?from, 'snap': ?snap});
-    if (kind == 'end') _ended.add(event['job']! as String);
+    _events.add({'do': 'ret', 'in': ?from, ...answer, 'snap': snap});
+    if (_inner != null) {
+      _inner = null;
+    } else {
+      _call = null;
+      _callFrom = null;
+      _window = null;
+    }
+  }
+
+  /// A line of `Solo.debug` in the call under way, of [kind]; [done] and
+  /// [back] as for [window].
+  void line(
+    String kind, {
+    required List<String> done,
+    required List<String> back,
+  }) => _callWindow({'do': 'line', 'kind': kind}, done, back);
+
+  /// [job] finished in the call under way.
+  void fin(
+    String job, {
+    required List<String> done,
+    required List<String> back,
+  }) => _callWindow({'do': 'fin', 'job': job}, done, back);
+
+  /// The running [job] heard a cancellation in the call under way.
+  void heard(
+    String job, {
+    required List<String> done,
+    required List<String> back,
+  }) => _callWindow({'do': 'heard', 'job': job}, done, back);
+
+  /// A window of the call of the first level under way. Outside one, and in
+  /// a call made in its window, there is nothing to write.
+  void _callWindow(
+    Map<String, Object?> event,
+    List<String> done,
+    List<String> back,
+  ) {
+    if (_over || _call == null || _inner != null) return;
+    _events.add({...event, 'done': done, 'back': back});
+    _window = event['do']! as String;
   }
 
   /// The start of a flush or an elapse: [event] is `flush` or `elapse`.
   void run(Map<String, Object?> event) {
     if (_over) return;
-    call(event);
-    if (!_over) _phase = event['do']! as String;
+    final kind = event['do']! as String;
+    if (_phase != 'call' || _call != null) {
+      error('$kind called inside ${_call ?? 'a $_phase'}');
+      return;
+    }
+    _events.add(event);
+    _phase = kind;
   }
 
   /// The end of a flush or an elapse: nothing is left to run.
@@ -68,7 +188,7 @@ final class Journal {
     if (!_inside('quiet')) return;
     _events.add({'do': 'quiet', 'snap': snap});
     _phase = 'call';
-    _callback = null;
+    _pass = null;
   }
 
   /// The pump asks the rules of [job]; [done] are the jobs with `end` that
@@ -89,7 +209,7 @@ final class Journal {
       'done': done,
       'back': back,
     });
-    _callback = 'window';
+    _pass = 'window';
   }
 
   /// The body of [job] began.
@@ -97,7 +217,7 @@ final class Journal {
     if (!_inside('start')) return;
     _events.add({'do': 'start', 'job': job});
     _started.add(job);
-    _callback = null;
+    _pass = null;
   }
 
   /// [core] said "queue has no ready jobs"; [done] and [back] as for
@@ -109,7 +229,7 @@ final class Journal {
   }) {
     if (!_inside('said')) return;
     _events.add({'do': 'said', 'core': core, 'done': done, 'back': back});
-    _callback = 'said';
+    _pass = 'said';
   }
 
   /// Ends the log with [message].
@@ -123,6 +243,10 @@ final class Journal {
     if (_over) return false;
     if (_phase == 'call') {
       error('$kind outside a flush or elapse');
+      return false;
+    }
+    if (_call != null) {
+      error('$kind inside $_call');
       return false;
     }
     return true;

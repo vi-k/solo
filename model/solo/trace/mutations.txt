@@ -9,47 +9,48 @@
 # A caught row names the first reference log that catches it, at its event.
 # The strict run, `trace mutations` and `trace full`, checks the outcome of
 # a row and not the log or the event its reason names.
-laneTwo              caught  by seed-1002 at 36
-poolOverfill         caught  by seed-1011 at 14
-keyNotHeld           caught  by seed-1008 at 14
-cancelledFreesKey    caught  by seed-1008 at 14
-keyStack             caught  by seed-1030 at 26
-pickLast             caught  by seed-1006 at 21
-markIgnored          caught  by seed-1002 at 36
-closeIgnoresRefusal  caught  by closeIgnoresRefusal at 6
-dupQueueOnly         caught  by seed-1018 at 6
-keepSparesQueue      caught  by seed-1003 at 12
-restartNoCancel      caught  by seed-1003 at 31
-closeKeepsQueue      caught  by seed-1001 at 13
-drainEndsEarly       caught  by seed-1012 at 43
-drainDropsQueue      caught  by seed-1009 at 47
-noPumpOnEnd          caught  by seed-1002 at 43
-noPumpOnUnlink       caught  by lineKeepsStepping at 6
-noPumpOnDrainDrop    caught  by noPumpOnDrainDrop at 10
+laneTwo              caught  by seed-1002 at 52
+poolOverfill         caught  by seed-1011 at 24
+keyNotHeld           caught  by seed-1008 at 25
+cancelledFreesKey    caught  by seed-1008 at 25
+keyStack             caught  by seed-1030 at 57
+pickLast             caught  by seed-1006 at 34
+markIgnored          caught  by seed-1002 at 52
+closeIgnoresRefusal  caught  by closeIgnoresRefusal at 10
+dupQueueOnly         caught  by seed-1018 at 8
+keepSparesQueue      caught  by seed-1003 at 21
+restartNoCancel      caught  by seed-1003 at 48
+closeKeepsQueue      caught  by seed-1001 at 28
+drainEndsEarly       caught  by seed-1012 at 65
+drainDropsQueue      caught  by seed-1009 at 83
+noPumpOnEnd          caught  by seed-1002 at 61
+noPumpOnUnlink       caught  by lineKeepsStepping at 13
+noPumpOnDrainDrop    caught  by noPumpOnDrainDrop at 17
 # The taken group stays open, but an event joins only a group in the queue,
 # and a debounce group is taken with its timer already down.
 noSealOnTake         missed  an open group out of the queue takes no event
-joinSealed           caught  by seed-1019 at 25
-adjacentAsJoin       caught  by seed-1043 at 22
-throttleIgnored      caught  by seed-1008 at 5
-dropStopsInterval    caught  by seed-1051 at 12
-debounceIgnored      caught  by seed-1012 at 8
+joinSealed           caught  by seed-1019 at 38
+adjacentAsJoin       caught  by seed-1043 at 44
+throttleIgnored      caught  by seed-1008 at 11
+dropStopsInterval    caught  by seed-1051 at 28
+debounceIgnored      caught  by seed-1012 at 12
 # Only how a debounce timer counts and a ghost change: the timer fires when
 # TLC lets it either way.
 noRestart            missed  only the count of the timer and a ghost change
 # A timer a close leaves up brings only a pass that stops at once, with no
 # window and no line.
 closeKeepsTimers     missed  a timer left up brings a pass that stops at once
-noPumpOnDebounce     caught  by seed-1015 at 8
-noPumpOnThrottle     caught  by seed-1008 at 8
-lineKeepsStepping    caught  by lineKeepsStepping at 6
-# These act only in the moves of a call frame, and own is empty outside one;
-# the reference logs record every call as one step, with no window.
-closeDropsAsItDrains missed  a close drops in its frame, the logs have none
+noPumpOnDebounce     caught  by seed-1015 at 15
+noPumpOnThrottle     caught  by seed-1008 at 14
+lineKeepsStepping    caught  by lineKeepsStepping at 13
+# These act only in the moves of a call frame, and own is empty outside one:
+# what they change shows only to a call made in a window of a call, and the
+# reference logs make none.
+closeDropsAsItDrains missed  a close drops in its frame only
 cancelAllLiveQueue   missed  a cancelAll rescans in its frame only
 keepClearsAfterLine  missed  a replacement collects in its frame only
 restartForEnded      missed  the restart move is a move of a frame
-drainFlagAfterLine   caught  by seed-1009 at 47
+drainFlagAfterLine   missed  the drain begins in its frame, after its line
 claimVisible         missed  own is empty outside a frame
 claimDeferOff        missed  own is empty outside a frame
 letGoDropsRequests   missed  the root is let go only at the end of a frame

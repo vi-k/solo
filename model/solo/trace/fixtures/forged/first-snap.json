@@ -1,42 +1,32 @@
 {
   "name": "first-snap",
-  "expect": {"rejected_at": 1},
+  "expect": {"rejected_at": 3},
   "cores": [{"id": "L", "kind": "lane"}],
   "jobs": ["j1", "j2"],
   "keys": [],
   "accs": {},
   "events": [
-    {"do": "enqueue", "job": "j1", "core": "L", "key": "nokey", "pol": "seq", "cn": true, "first": false, "ret": "j1",
-     "snap": {"cl": "closed", "queues": {"L": ["j1"]}, "jobs": {
-       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
-    {"do": "enqueue", "job": "j2", "core": "L", "key": "nokey", "pol": "seq", "cn": true, "first": false, "ret": "j2",
-     "snap": {"cl": "open", "queues": {"L": ["j1", "j2"]}, "jobs": {
-       "j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false},
-       "j2": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "enqueue", "job": "j1", "core": "L", "key": "nokey", "pol": "seq", "cn": true, "first": false},
+    {"do": "line", "kind": "enqueue", "done": [], "back": []},
+    {"do": "ret", "snap": {"cl": "closed", "queues": {"L": ["j1"]}, "jobs": {"j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}, "job": "j1"},
+    {"do": "enqueue", "job": "j2", "core": "L", "key": "nokey", "pol": "seq", "cn": true, "first": false},
+    {"do": "line", "kind": "enqueue", "done": [], "back": []},
+    {"do": "ret", "snap": {"cl": "open", "queues": {"L": ["j1", "j2"]}, "jobs": {"j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}, "j2": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}, "job": "j2"},
     {"do": "flush"},
     {"do": "window", "job": "j1", "core": "L", "answer": true, "done": [], "back": []},
     {"do": "start", "job": "j1"},
-    {"do": "quiet",
-     "snap": {"cl": "open", "queues": {"L": ["j2"]}, "jobs": {
-       "j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false},
-       "j2": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "quiet", "snap": {"cl": "open", "queues": {"L": ["j2"]}, "jobs": {"j1": {"st": "running", "out": "none", "why": null, "started": null, "taken": false}, "j2": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
     {"do": "end", "job": "j1"},
     {"do": "flush"},
     {"do": "window", "job": "j2", "core": "L", "answer": true, "done": ["j1"], "back": []},
     {"do": "start", "job": "j2"},
-    {"do": "quiet",
-     "snap": {"cl": "open", "queues": {"L": []}, "jobs": {
-       "j1": {"st": "done", "out": "done", "why": null, "started": null, "taken": false},
-       "j2": {"st": "running", "out": "none", "why": null, "started": null, "taken": false}}}},
-    {"do": "close", "mode": "cancel",
-     "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {
-       "j1": {"st": "done", "out": "done", "why": null, "started": null, "taken": false},
-       "j2": {"st": "running", "out": "none", "why": null, "started": null, "taken": true}}}},
+    {"do": "quiet", "snap": {"cl": "open", "queues": {"L": []}, "jobs": {"j1": {"st": "done", "out": "done", "why": null, "started": null, "taken": false}, "j2": {"st": "running", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "close", "mode": "cancel"},
+    {"do": "line", "kind": "close", "done": ["j1"], "back": []},
+    {"do": "heard", "job": "j2", "done": ["j1"], "back": []},
+    {"do": "ret", "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {"j1": {"st": "done", "out": "done", "why": null, "started": null, "taken": false}, "j2": {"st": "running", "out": "none", "why": null, "started": null, "taken": true}}}},
     {"do": "end", "job": "j2"},
     {"do": "flush"},
-    {"do": "quiet",
-     "snap": {"cl": "closed", "queues": {"L": []}, "jobs": {
-       "j1": {"st": "done", "out": "done", "why": null, "started": null, "taken": false},
-       "j2": {"st": "done", "out": "cancelled", "why": "closed", "started": true, "taken": false}}}}
+    {"do": "quiet", "snap": {"cl": "closed", "queues": {"L": []}, "jobs": {"j1": {"st": "done", "out": "done", "why": null, "started": null, "taken": false}, "j2": {"st": "done", "out": "cancelled", "why": "closed", "started": true, "taken": false}}}}
   ]
 }

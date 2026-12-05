@@ -62,11 +62,37 @@ def snap(cl="open", queue=(), **jobs):
 
 
 def enqueue(job, **extra):
+    """The call of an enqueue: what comes back is in its `ret`."""
     event = {"do": "enqueue", "job": job, "core": "L", "key": "nokey",
-             "pol": "seq", "cn": True, "first": False, "ret": job,
-             "snap": snap(queue=[job], **{job: "queued"})}
+             "pol": "seq", "cn": True, "first": False}
     event.update(extra)
     return event
+
+
+def ret(s, **extra):
+    """The event that closes a call, with the snapshot after it."""
+    event = {"do": "ret", "snap": s}
+    event.update(extra)
+    return event
+
+
+def call(do, s, ret_fields=None, **fields):
+    """A call and its `ret`: two events, with `in` on both when given."""
+    first = {"do": do, **fields}
+    last = ret(s, **(ret_fields or {}))
+    if "in" in fields:
+        last["in"] = fields["in"]
+    return [first, last]
+
+
+def line(kind, done=(), back=()):
+    return {"do": "line", "kind": kind, "done": list(done),
+            "back": list(back)}
+
+
+def window_of(do, job, done=(), back=()):
+    """A window of a call that names a job: `fin` or `heard`."""
+    return {"do": do, "job": job, "done": list(done), "back": list(back)}
 
 
 # A lane runs j1 to its end: every rule of the grammar has a place in it.
@@ -79,6 +105,7 @@ GOOD = {
                     "pol": "join", "cn": True}},
     "events": [
         enqueue("j1"),
+        ret(snap(queue=["j1"], j1="queued"), job="j1"),
         {"do": "flush"},
         {"do": "window", "job": "j1", "core": "L", "answer": True,
          "done": [], "back": []},
@@ -101,50 +128,99 @@ def ev(log):
     return log["events"]
 
 
+def insert(at, events):
+    """A change that puts `events` before event `at`, counted from 0."""
+    return lambda log: ev(log).__setitem__(slice(at, at), events)
+
+
+RUNNING = snap(j1="running")
+
 BAD_LOGS = [
     # an unknown do
-    bad(lambda log: ev(log)[1].update({"do": "pump"})),
+    bad(lambda log: ev(log)[2].update({"do": "pump"})),
     # an unknown job
-    bad(lambda log: ev(log)[3].update({"job": "j9"})),
-    # an enqueue without its snapshot
-    bad(lambda log: ev(log)[0].pop("snap")),
+    bad(lambda log: ev(log)[4].update({"job": "j9"})),
+    # a ret without its snapshot
+    bad(lambda log: ev(log)[1].pop("snap")),
     # no event at all
     bad(lambda log: ev(log).clear()),
     # a call inside a flush not yet quiet
-    bad(lambda log: ev(log).insert(2, enqueue("j2"))),
+    bad(insert(3, [enqueue("j2"), ret(snap(), job="j2")])),
     # a log that ends inside a flush
     bad(lambda log: ev(log).pop()),
     # a nested call with no callback before it
-    bad(lambda log: ev(log).insert(2, enqueue("j2", **{"in": "window"}))),
+    bad(insert(3, call("cancel", RUNNING, job="j2", **{"in": "window"}))),
     # a second end of a job
-    bad(lambda log: ev(log).insert(6, {"do": "end", "job": "j1"})),
+    bad(insert(7, [{"do": "end", "job": "j1"}])),
     # an end before its start
-    bad(lambda log: ev(log).insert(1, {"do": "end", "job": "j1"})),
+    bad(insert(2, [{"do": "end", "job": "j1"}])),
     # a keep naming a job twice
-    bad(lambda log: ev(log).insert(5, {
-        "do": "keep", "acc": "a1", "jobs": ["j1", "j1"],
-        "snap": snap(j1="running")})),
+    bad(insert(6, call("keep", RUNNING, acc="a1", jobs=["j1", "j1"]))),
     # a keep with both a job and an accumulator
-    bad(lambda log: ev(log).insert(5, {
-        "do": "keep", "job": "j1", "acc": "a1", "jobs": ["j1"],
-        "snap": snap(j1="running")})),
+    bad(insert(6, call("keep", RUNNING, job="j1", acc="a1", jobs=["j1"]))),
     # a window whose done names a job that never ended
-    bad(lambda log: ev(log)[2].update({"done": ["j1"]})),
+    bad(lambda log: ev(log)[3].update({"done": ["j1"]})),
     # a window whose back names a job that never ended
-    bad(lambda log: ev(log)[2].update({"back": ["j1"]})),
+    bad(lambda log: ev(log)[3].update({"back": ["j1"]})),
     # a window without back
-    bad(lambda log: ev(log)[2].pop("back")),
+    bad(lambda log: ev(log)[3].pop("back")),
     # a line without back
-    bad(lambda log: ev(log).insert(7, {
-        "do": "said", "core": "L", "done": []})),
+    bad(insert(8, [{"do": "said", "core": "L", "done": []}])),
     # a line with the checked of the older logs
-    bad(lambda log: ev(log).insert(7, {
-        "do": "said", "core": "L", "checked": True, "done": [],
-        "back": []})),
+    bad(insert(8, [{"do": "said", "core": "L", "checked": True,
+                    "done": [], "back": []}])),
     # a line whose back names a job it says is done
-    bad(lambda log: ev(log).insert(7, {
-        "do": "said", "core": "L", "done": ["j1"], "back": ["j1"]})),
+    bad(insert(8, [{"do": "said", "core": "L", "done": ["j1"],
+                    "back": ["j1"]}])),
 ]
+
+# The grammar of the windows of a call, a log for each rule it breaks.
+CALL_BAD_LOGS = {
+    "a window of a call outside a call":
+        bad(insert(2, [line("enqueue")])),
+    "a window of a call inside a nested call":
+        bad(insert(1, [line("enqueue"),
+                       {"do": "cancel", "job": "j2", "in": "line"},
+                       window_of("fin", "j2"),
+                       ret(snap(), **{"in": "line"})])),
+    "a nested pair in line while fin is open":
+        bad(insert(1, [window_of("fin", "j2"),
+                       *call("cancel", snap(), job="j2",
+                             **{"in": "line"})])),
+    "a call without its ret":
+        bad(lambda log: ev(log).pop(1)),
+    "a ret without a call":
+        bad(insert(2, [ret(snap(queue=["j1"], j1="queued"))])),
+    "a ret with the in of another callback":
+        bad(insert(4, [{"do": "cancel", "job": "j2", "in": "window"},
+                       ret(RUNNING, **{"in": "said"})])),
+    "an end in fin with a ret after it":
+        bad(lambda log: ev(log).__setitem__(slice(6, 7), [
+            {"do": "cancel", "job": "j1"},
+            window_of("fin", "j1"),
+            {"do": "end", "job": "j1", "in": "fin"},
+            ret(snap(j1="done"), **{"in": "fin"}),
+            ret(snap(j1="done"))])),
+    "an add that names its job in the call":
+        bad(lambda log: ev(log).__setitem__(slice(0, 2), call(
+            "add", snap(queue=["j1"], j1="queued"),
+            {"got": "new", "job": "j1"}, acc="a1", job="j1"))),
+    "a nested call with no window of the call before it":
+        bad(lambda log: ev(log).__setitem__(slice(1, 1), call(
+            "cancel", snap(), job="j2", **{"in": "heard"}))),
+    "a ret of an enqueue without its job":
+        bad(lambda log: ev(log)[1].pop("job")),
+    "a ret of an add with both a job and a group":
+        bad(lambda log: ev(log).__setitem__(slice(0, 2), call(
+            "add", snap(queue=["j1"], j1="queued"),
+            {"got": "merge", "job": "j1", "group": "j1"}, acc="a1"))),
+    "a ret of a cancel that names a job":
+        bad(insert(6, call("cancel", RUNNING, {"job": "j1"}, job="j1"))),
+    "a line of an unknown kind":
+        bad(insert(1, [line("pump")])),
+    "an enqueue with the ret field of the older logs":
+        bad(lambda log: ev(log)[0].update({"ret": "j1"})),
+}
 
 
 class ParsesTraceOutput(unittest.TestCase):
@@ -273,6 +349,30 @@ class Config(unittest.TestCase):
         self.assertIn('[do |-> "flush"]', text)
         self.assertIn('LogAccs == [a1 |-> [core |-> "L"', text)
 
+    def test_every_call_reads_its_ret_by_upto(self):
+        log = copy.deepcopy(GOOD)
+        ev(log)[6:7] = [
+            {"do": "cancel", "job": "j1"},
+            line("refusal"),
+            *call("cancel", RUNNING, job="j2", **{"in": "line"}),
+            {"do": "end", "job": "j1", "in": "line"},
+            ret(snap(j1="done")),
+        ]
+        text = log_module(validate(log))
+        self.assertIn('[do |-> "enqueue", job |-> "j1"', text)
+        self.assertIn('first |-> FALSE, upto |-> 2]', text)
+        self.assertIn('[do |-> "cancel", job |-> "j1", upto |-> 12]', text)
+        self.assertIn('[do |-> "cancel", job |-> "j2", in |-> "line", '
+                      'upto |-> 10]', text)
+        self.assertIn('[do |-> "end", job |-> "j1", in |-> "line"]', text)
+        self.assertNotIn("upto", json.dumps(log))
+
+    def test_the_log_runs_with_every_frame_and_its_windows(self):
+        cfg = log_config(validate(copy.deepcopy(GOOD)))
+        self.assertIn('  FRAMES = {"keep", "all", "close", "remove", '
+                      '"refuse"}\n', cfg)
+        self.assertIn("  WINDOWS = TRUE\n", cfg)
+
 
 class Grammar(unittest.TestCase):
     def test_good_log(self):
@@ -291,8 +391,13 @@ class Grammar(unittest.TestCase):
             with self.subTest(n), self.assertRaises(LogError):
                 validate(log)
 
+    def test_bad_logs_of_the_windows_of_a_call(self):
+        for what, log in CALL_BAD_LOGS.items():
+            with self.subTest(what), self.assertRaises(LogError):
+                validate(log)
+
     def test_the_error_names_the_event(self):
-        with self.assertRaisesRegex(LogError, r"\bevent 4\b"):
+        with self.assertRaisesRegex(LogError, r"\bevent 5\b"):
             validate(BAD_LOGS[1])
 
     def test_a_log_may_end_inside_a_flush_on_an_error(self):
@@ -303,53 +408,110 @@ class Grammar(unittest.TestCase):
         with self.assertRaises(LogError):
             validate(log)
 
+    def test_a_log_may_end_inside_a_call_on_an_error(self):
+        for tail in (
+            [],
+            [line("enqueue")],
+            [line("enqueue"), {"do": "cancel", "job": "j2", "in": "line"}],
+        ):
+            with self.subTest(len(tail)):
+                log = copy.deepcopy(GOOD)
+                ev(log)[1:] = tail + [{"do": "error", "message": "x"}]
+                validate(log)
+
     def test_a_nested_call_follows_its_callback(self):
         log = copy.deepcopy(GOOD)
-        ev(log).insert(3, {"do": "cancel", "job": "j1", "in": "window",
-                           "snap": snap(j1="done")})
+        ev(log)[4:4] = call("cancel", snap(j1="done"), job="j1",
+                            **{"in": "window"})
         validate(log)
-        ev(log)[3]["in"] = "said"
+        ev(log)[4]["in"] = ev(log)[5]["in"] = "said"
         with self.assertRaises(LogError):
             validate(log)
 
+    def test_a_nested_call_of_a_window_of_a_call(self):
+        for do, opening in (("line", line("remove")),
+                            ("fin", window_of("fin", "j2")),
+                            ("heard", window_of("heard", "j2"))):
+            with self.subTest(do):
+                log = copy.deepcopy(GOOD)
+                ev(log)[1:1] = [
+                    opening,
+                    *call("cancel", snap(), job="j2", **{"in": do}),
+                    *call("cancelAll", snap(), force=False, **{"in": do}),
+                    line("move"),
+                ]
+                validate(log)
+
+    def test_an_end_in_a_window_of_a_call_has_no_ret(self):
+        log = copy.deepcopy(GOOD)
+        ev(log)[6:7] = [
+            {"do": "cancel", "job": "j1"},
+            line("refusal"),
+            {"do": "end", "job": "j1", "in": "line"},
+            ret(snap(j1="done")),
+        ]
+        validate(log)
+
+    def test_the_ret_of_a_call_from_a_callback_has_its_in(self):
+        log = copy.deepcopy(GOOD)
+        ev(log)[4:4] = [{"do": "cancel", "job": "j2", "in": "window"},
+                        line("remove"),
+                        ret(RUNNING, **{"in": "window"})]
+        validate(log)
+
+    def test_the_ret_of_an_add(self):
+        for fields in ({"got": "new", "job": "j1"},
+                       {"got": "refused", "job": "j1"},
+                       {"got": "merge", "group": "j1"}):
+            with self.subTest(fields["got"]):
+                log = copy.deepcopy(GOOD)
+                ev(log)[0:2] = call("add", snap(queue=["j1"], j1="queued"),
+                                    fields, acc="a1")
+                validate(log)
+                del ev(log)[1]["got"]
+                with self.assertRaises(LogError):
+                    validate(log)
+
+    def test_a_job_out_of_its_queue(self):
+        log = copy.deepcopy(GOOD)
+        ev(log)[6:7] = call("cancelAll", snap(j1="out"), force=True)
+        ev(log)[8:8] = [{"do": "end", "job": "j1"}]
+        validate(log)
+
     def test_start_closes_the_window(self):
         log = copy.deepcopy(GOOD)
-        ev(log).insert(4, {"do": "cancel", "job": "j1", "in": "window",
-                           "snap": snap(j1="running")})
+        ev(log)[5:5] = call("cancel", RUNNING, job="j1", **{"in": "window"})
         with self.assertRaises(LogError):
             validate(log)
 
     def test_back_names_ended_jobs_not_done(self):
         log = copy.deepcopy(GOOD)
-        ev(log).insert(7, {"do": "said", "core": "L", "done": [],
+        ev(log).insert(8, {"do": "said", "core": "L", "done": [],
                            "back": ["j1"]})
         validate(log)
 
     def test_said_opens_a_callback(self):
         log = copy.deepcopy(GOOD)
-        ev(log)[2:] = [
+        ev(log)[3:] = [
             {"do": "said", "core": "L", "done": [], "back": []},
-            {"do": "cancel", "job": "j1", "in": "said",
-             "snap": snap(j1="done")},
+            *call("cancel", snap(j1="done"), job="j1", **{"in": "said"}),
             {"do": "quiet", "snap": snap(j1="done")},
         ]
         validate(log)
 
     def test_keep_of_a_job_names_only_it(self):
         log = copy.deepcopy(GOOD)
-        ev(log).insert(5, {"do": "keep", "job": "j1", "jobs": ["j1"],
-                           "snap": snap(j1="running")})
+        ev(log)[6:6] = call("keep", RUNNING, job="j1", jobs=["j1"])
         validate(log)
-        ev(log)[5]["jobs"] = ["j1", "j2"]
+        ev(log)[6]["jobs"] = ["j1", "j2"]
         with self.assertRaises(LogError):
             validate(log)
 
     def test_keep_of_a_group_as_a_job_is_for_the_model(self):
         log = copy.deepcopy(GOOD)
-        ev(log)[0] = {"do": "add", "job": "j1", "acc": "a1", "got": "new",
-                      "snap": snap(queue=["j1"], j1="queued")}
-        ev(log).insert(5, {"do": "keep", "job": "j1", "jobs": ["j1"],
-                           "snap": snap(j1="running")})
+        ev(log)[0:2] = call("add", snap(queue=["j1"], j1="queued"),
+                            {"got": "new", "job": "j1"}, acc="a1")
+        ev(log)[6:6] = call("keep", RUNNING, job="j1", jobs=["j1"])
         validate(log)
 
     def test_snapshot_fields(self):
@@ -363,7 +525,7 @@ class Grammar(unittest.TestCase):
             lambda s: s["jobs"]["j1"].update(st="done", taken=True),
         ):
             log = copy.deepcopy(GOOD)
-            change(ev(log)[4]["snap"])
+            change(ev(log)[5]["snap"])
             with self.assertRaises(LogError):
                 validate(log)
 
@@ -442,7 +604,7 @@ class CheckLog(unittest.TestCase):
         self.assertFalse(seen["cwd"].exists())
         self.assertIn("INIT TraceInit", seen["cfg"])
         self.assertEqual((v.kind, v.rejected_at, v.total),
-                         ("rejected", 8, 8))
+                         ("rejected", 8, 9))
 
     def test_a_failed_exit_is_never_rejected(self):
         def fake_run_tlc(cfg_text, **kwargs):
@@ -484,17 +646,17 @@ class Commands(unittest.TestCase):
         argv = ["trace", "check", str(PASS / "lane-basic.json"),
                 str(FORGED / "first-snap.json"), "--jobs", "1"]
         code, out = self.run_main(
-            argv, {"lane-basic": ("passed", 15), "first-snap": ("rejected", 0)}
+            argv, {"lane-basic": ("passed", 22), "first-snap": ("rejected", 2)}
         )
         self.assertEqual(code, 1)
         self.assertIn("lane-basic: passed", out)
-        self.assertIn("first-snap: rejected at 1 (enqueue)", out)
+        self.assertIn("first-snap: rejected at 3 (ret)", out)
         self.assertIn('"cl": "closed"', out)
 
     def test_check_is_green_only_when_all_pass(self):
         code, out = self.run_main(
             ["trace", "check", str(PASS / "lane-basic.json")],
-            {"lane-basic": ("passed", 15)},
+            {"lane-basic": ("passed", 22)},
         )
         self.assertEqual(code, 0)
 
@@ -545,17 +707,20 @@ def seed_log(name, window=1, said=1, error=None):
     log["name"] = name
     events = [
         enqueue("j1"),
+        ret(snap(queue=["j1"], j1="queued"), job="j1"),
         {"do": "flush"},
         {"do": "window", "job": "j1", "core": "L", "answer": True,
          "done": [], "back": []},
     ]
-    events += [{"do": "cancel", "job": "j2", "in": "window",
-                "snap": snap(j1="window")} for _ in range(window)]
+    for _ in range(window):
+        events += call("cancel", snap(j1="window"), job="j2",
+                       **{"in": "window"})
     events.append({"do": "start", "job": "j1"})
     if said:
         events.append({"do": "said", "core": "L", "done": [], "back": []})
-        events += [{"do": "cancel", "job": "j2", "in": "said",
-                    "snap": snap(j1="running")} for _ in range(said)]
+        for _ in range(said):
+            events += call("cancel", snap(j1="running"), job="j2",
+                           **{"in": "said"})
     events.append({"do": "quiet", "snap": snap(j1="running")})
     if error is not None:
         events.append({"do": "error", "message": error})
@@ -1455,17 +1620,19 @@ class UpdateReference(unittest.TestCase):
 class TaskOneMinors(unittest.TestCase):
     def test_wrong_types_are_log_errors(self):
         changes = [
-            lambda log: ev(log)[1].update({"do": []}),
+            lambda log: ev(log)[2].update({"do": []}),
             lambda log: ev(log)[0].update({"pol": ["seq"]}),
             lambda log: ev(log)[0].update({"key": {}}),
-            lambda log: ev(log)[0]["snap"].update({"cl": ["open"]}),
-            lambda log: ev(log)[0]["snap"]["jobs"]["j1"].update(
+            lambda log: ev(log)[1]["snap"].update({"cl": ["open"]}),
+            lambda log: ev(log)[1]["snap"]["jobs"]["j1"].update(
                 {"st": ["queued"]}),
-            lambda log: ev(log).insert(5, {
-                "do": "keep", "acc": {"x": 1}, "jobs": [],
-                "snap": snap(j1="running")}),
-            lambda log: ev(log)[2].update({"core": ["L"]}),
-            lambda log: ev(log)[2].update({"job": ["j1"]}),
+            insert(6, call("keep", RUNNING, acc={"x": 1}, jobs=[])),
+            lambda log: ev(log)[3].update({"core": ["L"]}),
+            lambda log: ev(log)[3].update({"job": ["j1"]}),
+            lambda log: ev(log)[1].update({"in": ["line"]}),
+            insert(1, [line(["move"])]),
+            insert(1, [{"do": "fin", "job": ["j1"], "done": [],
+                        "back": []}]),
         ]
         for n, change in enumerate(changes):
             with self.subTest(n), \
@@ -1485,7 +1652,7 @@ class TaskOneMinors(unittest.TestCase):
         env = Env(self)
         broken = env.root / "broken.json"
         broken.write_text(json.dumps(bad(
-            lambda log: ev(log)[1].update({"do": []}))))
+            lambda log: ev(log)[2].update({"do": []}))))
         good = env.root / "good.json"
         good.write_text(json.dumps(GOOD))
         code, out = env.run("check", str(broken), str(good))

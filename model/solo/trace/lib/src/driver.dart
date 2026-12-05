@@ -278,8 +278,14 @@ final class _Lanes extends SoloLanes<int> {
 
   final owners = <String, SoloQueueOwner<int>>{};
 
+  /// Told of every job that has its outcome.
+  void Function(Job<Object?> job)? finished;
+
   /// A write of the state from outside, which asks every `keepWhile`.
   void write() => externalSetState(currentState + 1);
+
+  @override
+  void onFinish(Job<Object?> job) => finished?.call(job);
 }
 
 /// The accumulator of a scenario, as the log names it: its core, its key,
@@ -361,6 +367,18 @@ final class _Run {
   /// The job whose `canStart` runs.
   _Entry? _window;
 
+  /// The names given so far: a job is `j<n>`.
+  var _names = 0;
+
+  /// The name reserved for the group of the `add` under way.
+  String? _adding;
+
+  /// The job of the `add` under way, once the code has shown it.
+  SoloJob<Object?>? _addJob;
+
+  /// Whether the `add` under way came after a close: its job is refused.
+  var _addRefused = false;
+
   /// The lines the log has so far.
   var _lines = 0;
 
@@ -403,7 +421,7 @@ final class _Run {
       runZonedGuarded(
         () => fakeAsync((async) {
           _async = async;
-          _ctl = _Lanes(_cores, _cap);
+          _ctl = _Lanes(_cores, _cap)..finished = _finished;
           _accumulate();
           if (script != null) {
             _playScript(script);
@@ -556,12 +574,9 @@ final class _Run {
       _byName[name] ?? (throw StateError('no job $name in the scenario'));
 
   void _cancel(_Entry target, String? from) {
+    journal.call({'do': 'cancel', 'job': target.name}, from: from);
     unawaited(target.job.cancel());
-    journal.call(
-      {'do': 'cancel', 'job': target.name},
-      from: from,
-      snap: _snap(),
-    );
+    journal.ret(_snap(), from: from);
   }
 
   void _end(_Entry target, String? from) {
@@ -570,24 +585,21 @@ final class _Run {
   }
 
   void _cancelAll(bool force, String? from) {
+    journal.call({'do': 'cancelAll', 'force': force}, from: from);
     unawaited(_ctl.cancelAll(force: force));
-    journal.call(
-      {'do': 'cancelAll', 'force': force},
-      from: from,
-      snap: _snap(),
-    );
+    journal.ret(_snap(), from: from);
   }
 
   void _close(bool drain, String? from) {
     _closed = true;
+    journal.call({
+      'do': 'close',
+      'mode': drain ? 'drain' : 'cancel',
+    }, from: from);
     unawaited(
       _ctl.close(mode: drain ? SoloCloseMode.drain : SoloCloseMode.cancel),
     );
-    journal.call(
-      {'do': 'close', 'mode': drain ? 'drain' : 'cancel'},
-      from: from,
-      snap: _snap(),
-    );
+    journal.ret(_snap(), from: from);
   }
 
   void _flush() {
@@ -637,7 +649,7 @@ final class _Run {
     required bool first,
     required bool answer,
   }) {
-    final entry = _Entry('j${_jobs.length + 1}', core, answer: answer);
+    final entry = _Entry(_newName(), core, answer: answer);
     final owner = _ctl.owners[core]!;
     // Made with `job()` and queued with `enqueueJob`: the log knows the job
     // it offered, and a droppable duplicate returns another one.
@@ -648,70 +660,76 @@ final class _Run {
       keepWhile: (state) => _keepWhile(entry),
       cancellable: cancellable,
     );
+    _know(entry, job);
+    journal.call({
+      'do': 'enqueue',
+      'job': entry.name,
+      'core': core,
+      'key': key ?? 'nokey',
+      'pol': _pols[policy],
+      'cn': cancellable,
+      'first': first,
+    }, from: from);
+    final returned = owner.enqueueJob(job, first: first, policy: policy);
+    journal.ret(_snap(), answer: {'job': _nameOf(returned)}, from: from);
+  }
+
+  /// The name of the next job: `j<n>`.
+  String _newName() => 'j${++_names}';
+
+  /// [entry] is the job [job] from now on, and its cancellation is heard.
+  void _know(_Entry entry, SoloJob<void> job) {
     entry.job = job;
     _jobs.add(entry);
     _byName[entry.name] = entry;
     _byJob[job] = entry;
-    final returned = owner.enqueueJob(job, first: first, policy: policy);
-    journal.call(
-      {
-        'do': 'enqueue',
-        'job': entry.name,
-        'core': core,
-        'key': key ?? 'nokey',
-        'pol': _pols[policy],
-        'cn': cancellable,
-        'first': first,
-        'ret': _nameOf(returned),
-      },
-      from: from,
-      snap: _snap(),
-    );
+    job.whenCancelled((_) {
+      // A job dropped before its start ends first, and is no window here.
+      if (job.isRunning) {
+        journal.heard(entry.name, done: _done(), back: _back());
+      }
+    });
   }
 
   /// An event for the accumulator. What it got is read from the job `add`
   /// gave back: one the log knows is the group the event joined, a new one
   /// a group of its own or, cancelled as closed, the refusal; [answer] is
   /// what the `canStart` of a new one says, asked only for a new one.
+  ///
+  /// The name of a new group is reserved before the call: the code may
+  /// show the group before `add` returns it, in a `fin` or in the queue of
+  /// a snapshot. A merge gives the name back.
   void _add(String? from, bool Function() answer) {
-    final returned = _accumulator!.add(1);
+    final name = _newName();
+    _adding = name;
+    _addJob = null;
+    _addRefused = _cl != 'open';
+    final SoloJob<void> returned;
+    try {
+      journal.call({'do': 'add', 'acc': _acc}, from: from);
+      returned = _accumulator!.add(1);
+    } finally {
+      _adding = null;
+    }
     final known = _byJob[returned];
     if (known != null) {
-      journal.call(
-        {
-          'do': 'add',
-          'job': null,
-          'acc': _acc,
-          'got': 'merge',
-          'group': known.name,
-        },
+      if (_names == int.parse(name.substring(1))) _names--;
+      journal.ret(
+        _snap(),
+        answer: {'got': 'merge', 'group': known.name},
         from: from,
-        snap: _snap(),
       );
       return;
     }
-    final entry = _Entry(
-      'j${_jobs.length + 1}',
-      _setup!.core,
-      answer: answer(),
-      acc: _acc,
-    );
-    entry.job = returned;
-    _jobs.add(entry);
-    _byName[entry.name] = entry;
-    _byJob[returned] = entry;
+    final entry = _Entry(name, _setup!.core, answer: answer(), acc: _acc);
+    _know(entry, returned);
     final outcome = returned.outcome;
     final refused =
         outcome is Cancelled && outcome.reason is ClosedCancelReason;
-    journal.call(
-      {
-        'do': 'add',
-        'job': entry.name,
-        'acc': _acc,
-        'got': refused ? 'refused' : 'new',
-      },
+    journal.ret(
+      _snap(),
+      answer: {'got': refused ? 'refused' : 'new', 'job': name},
       from: from,
-      snap: _snap(),
     );
   }
 
@@ -735,36 +753,30 @@ final class _Run {
         if (e.acc != null && journal.hasStarted(e.name) && !e.job.isFinished)
           e.name,
     ];
+    journal.call({'do': 'keep', 'acc': _acc, 'jobs': groups}, from: from);
     _accDoomed = true;
     try {
       _ctl.write();
     } finally {
       _accDoomed = false;
     }
-    journal.call(
-      {'do': 'keep', 'acc': _acc, 'jobs': groups},
-      from: from,
-      snap: _snap(),
-    );
+    journal.ret(_snap(), from: from);
   }
 
   /// Dooms the running job [target].
   void _keepJob(_Entry target, String? from) {
+    journal.call({
+      'do': 'keep',
+      'job': target.name,
+      'jobs': [target.name],
+    }, from: from);
     _doomed.add(target.name);
     try {
       _ctl.write();
     } finally {
       _doomed.remove(target.name);
     }
-    journal.call(
-      {
-        'do': 'keep',
-        'job': target.name,
-        'jobs': [target.name],
-      },
-      from: from,
-      snap: _snap(),
-    );
+    journal.ret(_snap(), from: from);
   }
 
   Future<void> _body(_Entry entry) async {
@@ -836,10 +848,14 @@ final class _Run {
     return _canStart(asked.single);
   }
 
-  /// `Solo.debug`: the line of a step that took nothing, said by a core of
-  /// this controller, and a call nested in it.
+  /// `Solo.debug`: a line of a call, and the line of a step that took
+  /// nothing, said by a core of this controller, with a call nested in it.
   void _line(String message) {
-    if (!message.endsWith(_emptyStep)) return;
+    if (!message.endsWith(_emptyStep)) {
+      final kind = _kindOf(message);
+      if (kind != null) journal.line(kind, done: _done(), back: _back());
+      return;
+    }
     final core = message.substring(0, message.length - _emptyStep.length);
     if (!_cores.contains(core)) return;
     // Every line goes to the log: one the code said after a close that
@@ -859,6 +875,52 @@ final class _Run {
     } finally {
       _inCallback = false;
     }
+  }
+
+  /// The kind of the line [message] of a call, or null for a line that is
+  /// no window of one. A line of a job carries its `toString`, which may
+  /// hold `": "` too: the kind is read from the start and the end.
+  String? _kindOf(String message) {
+    var line = message;
+    for (final core in _cores) {
+      if (line.startsWith('$core: ')) {
+        line = line.substring(core.length + 2);
+        break;
+      }
+    }
+    if (line.startsWith('enqueue ')) {
+      return line.endsWith(': closed') || line.contains(' duplicate of ')
+          ? 'refused'
+          : 'enqueue';
+    }
+    if (line.startsWith('remove ')) {
+      return line.endsWith(': not cancellable') ? 'refusal' : 'remove';
+    }
+    if (line.startsWith('restart: ')) return 'restart';
+    if (const {
+      'close',
+      'close: draining',
+      'close: the drain gives way',
+    }.contains(line)) {
+      return 'close';
+    }
+    if (line.startsWith('move ') && line.endsWith(' to the tail')) {
+      return 'move';
+    }
+    return null;
+  }
+
+  /// `onFinish` of the controller: a job has its outcome. The job of the
+  /// `add` under way the log does not know yet.
+  void _finished(Job<Object?> job) {
+    final String name;
+    try {
+      name = _nameOf(job);
+    } on StateError catch (error) {
+      journal.error('finished: ${error.message}');
+      return;
+    }
+    journal.fin(name, done: _done(), back: _back());
   }
 
   /// The jobs with `end` in the log that are over now.
@@ -905,39 +967,63 @@ final class _Run {
       _setup != null &&
       _jobs.any((e) => e.acc != null && journal.hasStarted(e.name));
 
+  /// The name of [job]. One the log does not know is the job of the `add`
+  /// under way, under its reserved name: no other job is made meanwhile.
   String _nameOf(Job<Object?> job) {
     final entry = _byJob[job];
-    if (entry == null) throw StateError('a job the log does not know: $job');
-    return entry.name;
+    if (entry != null) return entry.name;
+    final adding = _adding;
+    if (adding != null && (_addJob == null || identical(_addJob, job))) {
+      _addJob = job as SoloJob<Object?>;
+      return adding;
+    }
+    throw StateError('a job the log does not know: $job');
   }
 
-  Map<String, Object?> _snap() => {
-    'cl': _ctl.isFinished
-        ? 'closed'
-        : _ctl.isDraining
-        ? 'draining'
-        : _ctl.isClosed
-        ? 'cancelling'
-        : 'open',
-    'queues': {
+  String get _cl => _ctl.isFinished
+      ? 'closed'
+      : _ctl.isDraining
+      ? 'draining'
+      : _ctl.isClosed
+      ? 'cancelling'
+      : 'open';
+
+  Map<String, Object?> _snap() {
+    final queues = {
       for (final id in _cores)
         id: [for (final job in _ctl.owners[id]!.queue.jobs) _nameOf(job)],
-    },
-    'jobs': {for (final e in _jobs) e.name: _record(e)},
-  };
+    };
+    final jobs = {for (final e in _jobs) e.name: _record(e.name, e.job)};
+    // The group of the `add` under way: shown in a queue, or ended in a
+    // `fin`. A refused one the code has not shown is out of every queue and
+    // not over yet.
+    if (_adding case final name?) {
+      if (_addJob case final job?) {
+        jobs[name] = _record(name, job);
+      } else if (_addRefused) {
+        jobs[name] = {
+          'st': 'out',
+          'out': 'none',
+          'why': null,
+          'started': null,
+          'taken': false,
+        };
+      }
+    }
+    return {'cl': _cl, 'queues': queues, 'jobs': jobs};
+  }
 
-  Map<String, Object?> _record(_Entry entry) {
-    final job = entry.job;
+  Map<String, Object?> _record(String name, SoloJob<Object?> job) {
     // A job over is done even in the snapshot of its own `canStart`.
     final String st;
     if (job.isFinished) {
       st = 'done';
-    } else if (identical(entry, _window)) {
+    } else if (identical(job, _window?.job)) {
       // In its `canStart` the code holds the job off the queue and not
       // started: the stage is read from the job, not taken on trust.
       if (job.isRunning || job.isQueued) {
         throw StateError(
-          '${entry.name} is in the window but '
+          '$name is in the window but '
           '${job.isRunning ? 'running' : 'queued'}',
         );
       }
@@ -947,7 +1033,8 @@ final class _Run {
     } else if (job.isQueued) {
       st = 'queued';
     } else {
-      throw StateError('${entry.name} has no stage');
+      // Taken out of its queue by a call that has not ended it yet.
+      st = 'out';
     }
     final outcome = job.outcome;
     final cancelled = outcome is Cancelled ? outcome : null;
@@ -960,7 +1047,7 @@ final class _Run {
       case Cancelled():
         out = 'cancelled';
       case Failed(:final error):
-        throw StateError('${entry.name} failed: $error');
+        throw StateError('$name failed: $error');
     }
     return {
       'st': st,

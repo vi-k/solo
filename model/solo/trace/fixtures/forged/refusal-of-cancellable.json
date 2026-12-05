@@ -1,0 +1,16 @@
+{
+  "name": "refusal-of-cancellable",
+  "expect": {"rejected_at": 5},
+  "cores": [{"id": "L", "kind": "lane"}],
+  "jobs": ["j1"],
+  "keys": [],
+  "accs": {},
+  "events": [
+    {"do": "enqueue", "job": "j1", "core": "L", "key": "nokey", "pol": "seq", "cn": true, "first": false},
+    {"do": "line", "kind": "enqueue", "done": [], "back": []},
+    {"do": "ret", "job": "j1", "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {"j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "cancel", "job": "j1"},
+    {"do": "line", "kind": "refusal", "done": [], "back": []},
+    {"do": "ret", "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {"j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}}
+  ]
+}

@@ -1,15 +1,15 @@
 {
   "name": "quiet-skips-finish",
-  "expect": {"rejected_at": 3},
+  "expect": {"rejected_at": 5},
   "cores": [{"id": "L", "kind": "lane"}],
   "jobs": [],
   "keys": [],
   "accs": {},
   "events": [
-    {"do": "close", "mode": "cancel",
-     "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {}}},
+    {"do": "close", "mode": "cancel"},
+    {"do": "line", "kind": "close", "done": [], "back": []},
+    {"do": "ret", "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {}}},
     {"do": "flush"},
-    {"do": "quiet",
-     "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {}}}
+    {"do": "quiet", "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {}}}
   ]
 }

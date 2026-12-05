@@ -5,10 +5,10 @@
   "keys": [],
   "accs": {},
   "events": [
-    {"do": "close", "mode": "cancel",
-     "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {}}},
+    {"do": "close", "mode": "cancel"},
+    {"do": "line", "kind": "close", "done": [], "back": []},
+    {"do": "ret", "snap": {"cl": "cancelling", "queues": {"L": []}, "jobs": {}}},
     {"do": "flush"},
-    {"do": "quiet",
-     "snap": {"cl": "closed", "queues": {"L": []}, "jobs": {}}}
+    {"do": "quiet", "snap": {"cl": "closed", "queues": {"L": []}, "jobs": {}}}
   ]
 }

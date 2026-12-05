@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:solo_trace/solo_trace.dart';
 import 'package:test/test.dart';
 
+import 'calls.dart';
+
 typedef Event = Map<String, Object?>;
 
 List<Event> eventsOf(Map<String, Object?> log) =>
@@ -30,8 +32,8 @@ Map<String, Object?>? lastSnap(List<Event> events, int at) {
 /// The groups of every accumulator of [log]: the jobs its `add` made.
 Map<Object?, Set<Object?>> groupsOf(Map<String, Object?> log) {
   final groups = {for (final acc in accsOf(log).keys) acc: <Object?>{}};
-  for (final e in eventsOf(log)) {
-    if (e['do'] == 'add' && e['got'] == 'new') groups[e['acc']]!.add(e['job']);
+  for (final MapEntry(:key, :value) in groupAccs(log).entries) {
+    groups[value]!.add(key);
   }
   return groups;
 }
@@ -81,23 +83,31 @@ void main() {
   test('add after close is refused', () {
     final outcomes = <Object?, int>{};
     for (final log in wide) {
-      final events = eventsOf(log);
       String? closed;
-      for (final e in events) {
+      // The jobs made so far: a refused group takes the next name.
+      var made = 0;
+      for (final call in callsOf(log)) {
+        final e = call.event;
+        if (e['do'] == 'enqueue') made++;
         if (e['do'] == 'close') {
           // A close that cancels wins over a drain, before it or after.
           closed = closed == 'cancel' ? 'cancel' : e['mode']! as String;
         }
         if (e['do'] != 'add') continue;
-        outcomes[e['got']] = (outcomes[e['got']] ?? 0) + 1;
-        final where = '${log['name']} ${jsonEncode(e)}';
+        final ret = call.ret;
+        if (ret == null) continue;
+        outcomes[ret['got']] = (outcomes[ret['got']] ?? 0) + 1;
+        if (ret['got'] != 'merge') made++;
+        final where = '${log['name']} event ${call.at + 1}';
         if (closed == null) {
-          expect(e['got'], isNot('refused'), reason: where);
+          expect(ret['got'], isNot('refused'), reason: where);
           continue;
         }
-        expect(e['got'], 'refused', reason: where);
-        final snap = snapOf(e);
-        final record = recordsOf(snap)[e['job']]!;
+        expect(ret['got'], 'refused', reason: where);
+        expect(ret['job'], 'j$made', reason: where);
+        expect(call.shown, ['line refused', 'fin j$made'], reason: where);
+        final snap = call.after;
+        final record = recordsOf(snap)[ret['job']]!;
         expect(record, {
           'st': 'done',
           'out': 'cancelled',
@@ -122,32 +132,34 @@ void main() {
   test('a merge names the waiting group', () {
     final pols = <Object?>{};
     for (final log in wide) {
-      final events = eventsOf(log);
       final acc = accsOf(log)['a1']!;
       final groups = <Object?>{};
-      for (final (n, e) in events.indexed) {
-        if (e['do'] != 'add') continue;
-        final where = '${log['name']} event ${n + 1}';
-        if (e['got'] == 'new') groups.add(e['job']);
-        if (e['got'] != 'merge') continue;
-        expect(e['job'], isNull, reason: where);
-        expect(groups, contains(e['group']), reason: where);
-        final after = snapOf(e);
-        expect(recordsOf(after)[e['group']]!['st'], 'queued', reason: where);
+      for (final call in callsOf(log)) {
+        final e = call.event;
+        final ret = call.ret;
+        if (e['do'] != 'add' || ret == null) continue;
+        final where = '${log['name']} event ${call.at + 1}';
+        if (ret['got'] == 'new') groups.add(ret['job']);
+        if (ret['got'] != 'merge') continue;
+        expect(ret.containsKey('job'), isFalse, reason: where);
+        final group = ret['group'];
+        expect(groups, contains(group), reason: where);
+        final after = call.after;
+        expect(recordsOf(after)[group]!['st'], 'queued', reason: where);
         // Only a call of the test has the state before it in a snapshot.
         if (e.containsKey('in')) continue;
-        final before = lastSnap(events, n)!;
+        final before = call.before;
         final queue = queueOf(before, acc['core']);
-        expect(recordsOf(before)[e['group']]!['st'], 'queued', reason: where);
+        expect(recordsOf(before)[group]!['st'], 'queued', reason: where);
         if (acc['pol'] == 'adjacent') {
-          expect(queue.last, e['group'], reason: where);
+          expect(queue.last, group, reason: where);
         } else {
-          expect(queue.lastWhere(groups.contains), e['group'], reason: where);
+          expect(queue.lastWhere(groups.contains), group, reason: where);
         }
         if (acc['pol'] == 'replace') {
           expect(queueOf(after, acc['core']), [
-            ...queue.where((j) => j != e['group']),
-            e['group'],
+            ...queue.where((j) => j != group),
+            group,
           ], reason: where);
         } else {
           expect(queueOf(after, acc['core']), queue, reason: where);
@@ -163,12 +175,12 @@ void main() {
     var named = 0;
     var outer = 0;
     for (final log in wide) {
-      final events = eventsOf(log);
       final groups = groupsOf(log);
       final all = {for (final g in groups.values) ...g};
-      for (final (n, e) in events.indexed) {
-        if (e['do'] != 'keep') continue;
-        final where = '${log['name']} event ${n + 1}';
+      for (final call in callsOf(log)) {
+        final e = call.event;
+        if (e['do'] != 'keep' || call.ret == null) continue;
+        final where = '${log['name']} event ${call.at + 1}';
         if (e.containsKey('job')) {
           // The target of a keep of a job is never a group.
           expect(all, isNot(contains(e['job'])), reason: where);
@@ -180,7 +192,7 @@ void main() {
         expect(groups['a1'], containsAll(jobs), reason: where);
         named += jobs.length;
         for (final job in jobs) {
-          final record = recordsOf(snapOf(e))[job]!;
+          final record = recordsOf(call.after)[job]!;
           if (record['st'] == 'running') {
             expect(record['taken'], true, reason: where);
           } else {
@@ -190,7 +202,7 @@ void main() {
         }
         if (e.containsKey('in')) continue;
         outer++;
-        final before = recordsOf(lastSnap(events, n)!);
+        final before = recordsOf(call.before);
         expect(jobs.toSet(), {
           for (final g in groups['a1']!)
             if (before[g]?['st'] == 'running') g,
@@ -208,6 +220,7 @@ void main() {
       final events = eventsOf(log);
       final acc = accsOf(log)['a1']!;
       final groups = groupsOf(log)['a1']!;
+      final calls = {for (final call in callsOf(log)) call.at: call};
       for (final (n, e) in events.indexed) {
         if (e['do'] != 'window' || !groups.contains(e['job'])) continue;
         final where = '${log['name']} event ${n + 1}';
@@ -219,9 +232,10 @@ void main() {
         expect(queueOf(before, acc['core']), contains(job), reason: where);
         final next = events[n + 1];
         if (next.containsKey('in')) {
-          if (!next.containsKey('snap')) continue;
+          final call = calls[n + 1];
+          if (call?.ret == null) continue;
           inside++;
-          final snap = snapOf(next);
+          final snap = call!.after;
           expect(recordsOf(snap)[job]!['st'], isIn(['window', 'done']));
           for (final queue in (snap['queues']! as Map).values) {
             expect(queue, isNot(contains(job)), reason: where);

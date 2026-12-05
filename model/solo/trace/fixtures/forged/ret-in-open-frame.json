@@ -1,0 +1,19 @@
+{
+  "name": "ret-in-open-frame",
+  "expect": {"rejected_at": 9},
+  "cores": [{"id": "L", "kind": "lane"}],
+  "jobs": ["j1", "j2", "j3"],
+  "keys": ["k1"],
+  "accs": {},
+  "events": [
+    {"do": "enqueue", "job": "j1", "core": "L", "key": "k1", "pol": "seq", "cn": true, "first": false},
+    {"do": "line", "kind": "enqueue", "done": [], "back": []},
+    {"do": "ret", "job": "j1", "snap": {"cl": "open", "queues": {"L": ["j1"]}, "jobs": {"j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "enqueue", "job": "j2", "core": "L", "key": "k1", "pol": "seq", "cn": true, "first": false},
+    {"do": "line", "kind": "enqueue", "done": [], "back": []},
+    {"do": "ret", "job": "j2", "snap": {"cl": "open", "queues": {"L": ["j1", "j2"]}, "jobs": {"j1": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}, "j2": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}},
+    {"do": "enqueue", "job": "j3", "core": "L", "key": "k1", "pol": "keep", "cn": true, "first": false},
+    {"do": "line", "kind": "enqueue", "done": [], "back": []},
+    {"do": "ret", "job": "j3", "snap": {"cl": "open", "queues": {"L": ["j3"]}, "jobs": {"j1": {"st": "done", "out": "cancelled", "why": "replaced", "started": false, "taken": false}, "j2": {"st": "done", "out": "cancelled", "why": "replaced", "started": false, "taken": false}, "j3": {"st": "queued", "out": "none", "why": null, "started": null, "taken": false}}}}
+  ]
+}
