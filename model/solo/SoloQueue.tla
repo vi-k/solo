@@ -219,11 +219,12 @@ Before(x, y) ==
   \/ /\ co[x] = co[y]
      /\ \/ st[x] = "window" /\ st[y] # "window"
         \/ (st[x] = "window") = (st[y] = "window") /\ pos[x] < pos[y]
-RECURSIVE InOrder(_)
+\* S by Before, each job at its rank. Not recursive: TLC does not keep the
+\* value of an argument, and a recursion that hands S \ {x} down computes
+\* every level again for each use, exponentially in the size of S.
 InOrder(S) ==
-  IF S = {} THEN <<>>
-  ELSE LET x == CHOOSE x \in S : \A y \in S \ {x} : Before(x, y)
-       IN <<x>> \o InOrder(S \ {x})
+  LET Rank(x) == Cardinality({y \in S : Before(y, x)})
+  IN [k \in 1..Cardinality(S) |-> CHOOSE x \in S : Rank(x) = k - 1]
 
 \* A move of a frame, and a window of foreign code.
 Mv(m, j, n) == [m |-> m, j |-> j, n |-> n]
