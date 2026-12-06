@@ -195,8 +195,7 @@ final class CameraController extends Solo<CameraState> {
     timeout: const Duration(seconds: 5),
     (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
-      await ctx.join(() => hw.open(cancelToken: token));
+      await ctx.join(() => hw.open(cancelToken: token), onCancel: token.cancel);
       ctx.emit(const Connected());
     },
   );

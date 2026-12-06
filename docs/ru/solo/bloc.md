@@ -264,8 +264,10 @@ final class PlayerController extends Solo<PlayerState> with SoloStream {
     policy: Policy.restart,
     (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
-      await ctx.join(() => _player.seek(position, cancelToken: token));
+      await ctx.join(
+        () => _player.seek(position, cancelToken: token),
+        onCancel: token.cancel,
+      );
       ctx.emit(ctx.state.copyWith(position: position));
     },
   );
@@ -302,8 +304,8 @@ with a controller, seeks 1, 2, 1: [play, seek 1, pause]
 with a controller, seek 3 15 ms after seek 1: [seek 1 start, seek 1 stopped, seek 3 start, seek 3 end]
 ```
 
-`Policy.restart` заменяет ожидающую перемотку и отменяет идущую,
-а `ctx.onCancel` передаёт отмену токену. Заменяется задача, а не позиция:
+`Policy.restart` заменяет ожидающую перемотку и отменяет идущую, а `onCancel`
+у `join` передаёт отмену токену. Заменяется задача, а не позиция:
 перетаскивание, вернувшееся к 1, перематывает на 1 один раз.
 
 Что остаётся на bloc: регистрация на каждую команду, кроме мостов, и больше

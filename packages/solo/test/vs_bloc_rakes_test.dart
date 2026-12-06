@@ -1160,7 +1160,7 @@ void main() {
         'when `seek 1` is already active',
       );
       _says(
-        '`ctx.onCancel` forwards that request to the player '
+        'The `onCancel` of `ctx.join` forwards that request to the player '
         'immediately.',
       );
       _says(

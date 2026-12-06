@@ -42,9 +42,9 @@
   строкой: упавший тест эту строку пропускает и оставляет свой наблюдатель
   следующему.
 - [«Таймауты»](#таймауты): `Future.timeout` прекращает ожидание, а не вызов;
-  вызову, который должен остановиться, нужны `timeout` задачи и `ctx.onCancel`,
-  а `Job.isCancellationError` называет ошибку его остановки, иначе она делает
-  тест красным.
+  вызову, который должен остановиться, нужны `timeout` задачи и `onCancel`
+  у `ctx.join`, а `Job.isCancellationError` называет ошибку его остановки,
+  иначе она делает тест красным.
 
 Тесты страницы импортируют `dart:async`, `package:fake_async/fake_async.dart`,
 `package:solo/solo.dart` и `package:test/test.dart`;
@@ -793,10 +793,10 @@ test('the deadline ends the job, not the call', () {
 ### Срок самой задачи
 
 Если операция устройства должна остановиться до следующей задачи, дайте задаче
-срок через `timeout` и передайте механизм отмены устройства в `ctx.onCancel`.
-Пример взят с контроллера камеры, а не профиля. Устройство контроллер держит
-в `hw`; `CancelToken` принадлежит API устройства, а не этому пакету, а `Idle`
-и `Connected` служат состояниями:
+срок через `timeout` и передайте механизм отмены устройства в `onCancel`
+у `ctx.join`. Пример взят с контроллера камеры, а не профиля. Устройство
+контроллер держит в `hw`; `CancelToken` принадлежит API устройства, а не этому
+пакету, а `Idle` и `Connected` служат состояниями:
 
 ```dart
 final class CameraController extends Solo<CameraState> {
@@ -809,8 +809,7 @@ final class CameraController extends Solo<CameraState> {
     timeout: const Duration(seconds: 5),
     (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
-      await ctx.join(() => hw.open(cancelToken: token));
+      await ctx.join(() => hw.open(cancelToken: token), onCancel: token.cancel);
       ctx.emit(const Connected());
     },
   );
@@ -818,7 +817,7 @@ final class CameraController extends Solo<CameraState> {
 ```
 
 Через пять секунд после старта тела задача отменяется так же, как её отменяет
-`cancel()`: `ctx.onCancel` отменяет токен, а `join` ждёт, пока устройство
+`cancel()`: `onCancel` у `join` отменяет токен, а `join` ждёт, пока устройство
 остановится, поэтому следующая задача стартует после этого. Отмена, пришедшая
 снаружи, идёт тем же путём, так что отменённая задача тоже останавливает
 устройство. Действительно ли устройство остановится, зависит от его API. API

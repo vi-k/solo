@@ -80,21 +80,24 @@ Job<void> seek(Duration position) =>
 Job<void> seek(Duration position) =>
     enqueue<Ready, void>(key: 'seek', policy: Policy.restart, (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
       // Дождаться остановки устройства до следующей перемотки.
-      await ctx.join(() => _player.seek(position, cancelToken: token));
+      await ctx.join(
+        () => _player.seek(position, cancelToken: token),
+        onCancel: token.cancel,
+      );
       ctx.emit(ctx.state.copyWith(position: position));
     });
 ```
 
-`ctx.onCancel(callback)` связывает отмену `Job` с механизмом отмены самой
+`onCancel` у `ctx.join` связывает отмену `Job` с механизмом отмены самой
 операции. Здесь это `CancelToken` из API плеера, а не тип этого пакета. Колбэк
-вызывается синхронно, когда `Job` принимает отмену. Токен просит плеер
-остановить перемотку, а `join` ждёт, пока тот остановится, поэтому новая
-перемотка начинается сразу после остановки прежней, а не после её конца. Это
-зависит от того, действительно ли API плеера реагирует на токен. Если
-не реагирует, всё возвращается ко второй попытке: проскоченная перемотка идёт
-до конца, и только потом начинается следующая.
+вызывается синхронно, когда `Job` принимает отмену, пока идёт вызов, а когда
+вызов кончился, `join` его отпускает. Токен просит плеер остановить перемотку,
+а `join` ждёт, пока тот остановится, поэтому новая перемотка начинается сразу
+после остановки прежней, а не после её конца. Это зависит от того,
+действительно ли API плеера реагирует на токен. Если не реагирует, всё
+возвращается ко второй попытке: проскоченная перемотка идёт до конца, и только
+потом начинается следующая.
 
 Плеер, который останавливает перемотку, бросая ошибку, отдаёт эту ошибку
 в `join`, а `join` бросает её как есть. `Job` всё равно кончается `Cancelled`,
@@ -116,7 +119,8 @@ Job.isCancellationError = (error) => error is SeekStopped;
 [«Спросить задачу»](../async_job/cancellation.md#спросить-задачу) страницы
 об отмене пакета `async_job`.
 
-`ctx.onCancel` возвращает функцию удаления колбэка.
+Колбэк, который должен слышать отмену дольше одного вызова, регистрируют через
+`ctx.onCancel`, а тот возвращает функцию его удаления.
 
 ## Защита шага или всей задачи
 
@@ -387,8 +391,10 @@ Job<void> seek(Duration position) => enqueue<Ready, void>(
       cancelled.reason is TimeoutCancelReason ? const Offline() : state,
   (ctx) async {
     final token = CancelToken();
-    ctx.onCancel(token.cancel);
-    await ctx.join(() => _player.seek(position, cancelToken: token));
+    await ctx.join(
+      () => _player.seek(position, cancelToken: token),
+      onCancel: token.cancel,
+    );
     ctx.emit(ctx.state.copyWith(position: position));
   },
 );

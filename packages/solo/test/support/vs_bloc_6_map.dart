@@ -64,8 +64,10 @@ final class MapController extends Solo<MapState> {
     policy: Policy.restart,
     (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
-      await ctx.join(() => _map.moveTo(point, cancelToken: token));
+      await ctx.join(
+        () => _map.moveTo(point, cancelToken: token),
+        onCancel: token.cancel,
+      );
       ctx.emit(ctx.state.copyWith(center: point));
     },
   );
@@ -75,8 +77,10 @@ final class MapController extends Solo<MapState> {
     policy: Policy.restart,
     (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
-      await ctx.join(() => _map.setZoom(value, cancelToken: token));
+      await ctx.join(
+        () => _map.setZoom(value, cancelToken: token),
+        onCancel: token.cancel,
+      );
       ctx.emit(ctx.state.copyWith(zoom: value));
     },
   );

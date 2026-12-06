@@ -39,9 +39,9 @@ The other four are for a test under `fakeAsync`, which awaits nothing:
   back in `addTearDown`, not on its last line: a failed test skips that line
   and leaves its observer to the next one.
 - [Timeouts](#timeouts): `Future.timeout` ends the waiting, not the call; a
-  call that must stop gets the job's `timeout` and `ctx.onCancel`, and
-  `Job.isCancellationError` names the error of its stop, which otherwise turns
-  the test red.
+  call that must stop gets the job's `timeout` and the `onCancel` of
+  `ctx.join`, and `Job.isCancellationError` names the error of its stop, which
+  otherwise turns the test red.
 
 The tests of the page import `dart:async`,
 `package:fake_async/fake_async.dart`, `package:solo/solo.dart` and
@@ -791,11 +791,11 @@ alone is enough.
 ### A deadline of the job
 
 For a device operation that must stop before the next job, give the job the
-deadline with `timeout` and hand the device's cancellation mechanism to
-`ctx.onCancel`. The example is the controller of a camera rather than of the
-profile. The controller keeps the device in `hw`; `CancelToken` is the token of
-the device's API, not a type of this package, and `Idle` and `Connected` are
-the states:
+deadline with `timeout` and hand the device's cancellation mechanism to the
+`onCancel` of `ctx.join`. The example is the controller of a camera rather than
+of the profile. The controller keeps the device in `hw`; `CancelToken` is the
+token of the device's API, not a type of this package, and `Idle` and
+`Connected` are the states:
 
 ```dart
 final class CameraController extends Solo<CameraState> {
@@ -808,8 +808,7 @@ final class CameraController extends Solo<CameraState> {
     timeout: const Duration(seconds: 5),
     (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
-      await ctx.join(() => hw.open(cancelToken: token));
+      await ctx.join(() => hw.open(cancelToken: token), onCancel: token.cancel);
       ctx.emit(const Connected());
     },
   );
@@ -817,9 +816,9 @@ final class CameraController extends Solo<CameraState> {
 ```
 
 Five seconds after the body starts, the job is cancelled the way `cancel()`
-cancels it: `ctx.onCancel` cancels the token, and `join` waits for the device
-to stop, so the next job starts after it. A cancellation that comes from
-outside takes the same way, so a cancelled job stops the device as well.
+cancels it: the `onCancel` of `join` cancels the token, and `join` waits for
+the device to stop, so the next job starts after it. A cancellation that comes
+from outside takes the same way, so a cancelled job stops the device as well.
 Whether the device actually stops depends on that device's API. The hardware
 API completes with `OpenCancelled` when its token is cancelled, and `join`
 throws that error, but the job is cancelled by then: it ends

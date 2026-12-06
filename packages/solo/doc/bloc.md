@@ -265,8 +265,10 @@ final class PlayerController extends Solo<PlayerState> with SoloStream {
     policy: Policy.restart,
     (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
-      await ctx.join(() => _player.seek(position, cancelToken: token));
+      await ctx.join(
+        () => _player.seek(position, cancelToken: token),
+        onCancel: token.cancel,
+      );
       ctx.emit(ctx.state.copyWith(position: position));
     },
   );
@@ -304,8 +306,8 @@ with a controller, seek 3 15 ms after seek 1: [seek 1 start, seek 1 stopped, see
 ```
 
 `Policy.restart` replaces the seek still waiting and cancels the one in flight,
-and `ctx.onCancel` hands the cancellation to the token. What is replaced is a
-job, not a position: a drag that comes back to 1 seeks to 1 once.
+and the `onCancel` of `join` hands the cancellation to the token. What is
+replaced is a job, not a position: a drag that comes back to 1 seeks to 1 once.
 
 What stays with bloc: a registration for each command besides the bridges, and
 nothing else. No `_newestSeek`, no field for the token, no check after the

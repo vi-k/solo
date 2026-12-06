@@ -79,22 +79,25 @@ waiting the call out does not make its result count.
 Job<void> seek(Duration position) =>
     enqueue<Ready, void>(key: 'seek', policy: Policy.restart, (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
       // Wait for the device to stop before another seek starts.
-      await ctx.join(() => _player.seek(position, cancelToken: token));
+      await ctx.join(
+        () => _player.seek(position, cancelToken: token),
+        onCancel: token.cancel,
+      );
       ctx.emit(ctx.state.copyWith(position: position));
     });
 ```
 
-`ctx.onCancel(callback)` connects job cancellation to an operation's own
+The `onCancel` of `ctx.join` connects job cancellation to an operation's own
 cancellation mechanism, here the `CancelToken` of the player's API, which is
 not a type of this package; the callback runs synchronously when the job
-accepts the cancellation. The token asks the player to stop seeking, and `join`
-waits for it to stop, so a replacement seek starts right after the one it
-replaces has stopped, not at the end of it. This depends on the player's API
-actually responding to the token. One that ignores it puts you back at the
-second attempt: the seek dragged past runs to its end, and only then does the
-next one start.
+accepts the cancellation while the call runs, and `join` lets go of it once the
+call ends. The token asks the player to stop seeking, and `join` waits for it
+to stop, so a replacement seek starts right after the one it replaces has
+stopped, not at the end of it. This depends on the player's API actually
+responding to the token. One that ignores it puts you back at the second
+attempt: the seek dragged past runs to its end, and only then does the next one
+start.
 
 A player that stops its seek by throwing hands that error to `join`, and `join`
 throws it as it is. The job still ends `Cancelled`, so the error is nobody's
@@ -116,7 +119,8 @@ make `ctx.check()` the first line of its `catch`.
 [Asking the job](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/cancellation.md#asking-the-job)
 on the cancellation page of `async_job` has that `catch`.
 
-`ctx.onCancel` returns a function that unregisters the callback.
+A callback that has to hear the cancellation beyond one call goes to
+`ctx.onCancel`, which returns a function that unregisters it.
 
 ## Protecting a step or a whole job
 
@@ -389,8 +393,10 @@ Job<void> seek(Duration position) => enqueue<Ready, void>(
       cancelled.reason is TimeoutCancelReason ? const Offline() : state,
   (ctx) async {
     final token = CancelToken();
-    ctx.onCancel(token.cancel);
-    await ctx.join(() => _player.seek(position, cancelToken: token));
+    await ctx.join(
+      () => _player.seek(position, cancelToken: token),
+      onCancel: token.cancel,
+    );
     ctx.emit(ctx.state.copyWith(position: position));
   },
 );

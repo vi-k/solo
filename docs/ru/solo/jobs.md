@@ -259,9 +259,11 @@ Job<void> setZoom(double zoom) => enqueue<Ready, void>(
 Job<void> seek(Duration position) =>
     enqueue<Ready, void>(key: _Op.seek, policy: Policy.restart, (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
       // Дождаться остановки устройства до следующей перемотки.
-      await ctx.join(() => camera.seek(position, cancelToken: token));
+      await ctx.join(
+        () => camera.seek(position, cancelToken: token),
+        onCancel: token.cancel,
+      );
     });
 ```
 

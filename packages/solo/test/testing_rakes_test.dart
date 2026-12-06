@@ -260,8 +260,7 @@ final class _HandledCamera extends Solo<CameraState> {
     },
     (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
-      await ctx.join(() => hw.open(cancelToken: token));
+      await ctx.join(() => hw.open(cancelToken: token), onCancel: token.cancel);
       ctx.emit(const Connected());
     },
   );

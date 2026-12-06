@@ -24,7 +24,7 @@
 | [Ошибка наблюдателя при обновлении состояния](#ошибка-наблюдателя-при-обновлении-состояния) | Наблюдатель и журнал в `onChange`, оба с вызовом `super` первой строкой | Защита внутри наблюдателя | `Solo.observer`, чей сбой до `Job` не доходит |
 | [Закрытие и отмена начатой работы](#закрытие-и-отмена-начатой-работы) | Обработчик с `sequential()`, который публикует ответ и затем добавляет `MarkReplyRead` | Проверка `isClosed` до вызова и после него | `close()`, который отменяет работающую `Job` на `ctx.abandonable` |
 | [Выход из состояния загрузки при отмене работы](#выход-из-состояния-загрузки-при-отмене-работы) | Сброс в `Initial` в блоке `finally` | Сброс, опубликованный из обработчика `CancelRefresh` | `ifCancelled` и `lastJobWhere`, чтобы найти `Job` для отмены |
-| [Перезапуск одной операции в общей очереди](#перезапуск-одной-операции-в-общей-очереди) | По регистрации на команду и `restartable()` у `seek` | Нужный `seek` и токен идущего в полях, и `onEvent`, чтобы его остановить | `Policy.restart` у `seek`, с `ctx.onCancel` и `ctx.join` |
+| [Перезапуск одной операции в общей очереди](#перезапуск-одной-операции-в-общей-очереди) | По регистрации на команду и `restartable()` у `seek` | Нужный `seek` и токен идущего в полях, и `onEvent`, чтобы его остановить | `Policy.restart` у `seek`, с `ctx.join` и его `onCancel` |
 | [Типизированные методы с выполнением через очередь](#типизированные-методы-с-выполнением-через-очередь) | Методы `Cubit`, которые возвращают future | Функции-события и токен отмены на каждое перемещение | Методы, которые возвращают `Job`, с `Policy.restart` |
 | [Удаление выбранной ожидающей работы](#удаление-выбранной-ожидающей-работы) | Флаг ухода, который проверяет обработчик | Поколение экрана, записанное на каждом событии | `queue.removeWhere` и `cancellable: false` у того, что должно выполниться |
 | [Ожидание конкретного запроса](#ожидание-конкретного-запроса) | Completer на событии и `droppable()` у оплаты | Карта идущих платежей; у `Cubit` — карта и цепочка future | Ключ на заказ с `Policy.droppable` и `Job`, которую ждёт вызывающий |
@@ -945,8 +945,10 @@ final class PlayerController extends Solo<PlayerState> with SoloStream {
     policy: Policy.restart,
     (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
-      await ctx.join(() => _player.seek(position, cancelToken: token));
+      await ctx.join(
+        () => _player.seek(position, cancelToken: token),
+        onCancel: token.cancel,
+      );
       ctx.emit(ctx.state.copyWith(position: position));
     },
   );
@@ -954,12 +956,12 @@ final class PlayerController extends Solo<PlayerState> with SoloStream {
 ```
 
 `Policy.restart` удаляет отменяемые ожидающие перемотки с тем же ключом
-и запрашивает отмену активной. `ctx.onCancel` сразу передаёт запрос плееру.
-`ctx.join` ждёт возврата операции, прежде чем текущая `Job` сможет закончиться,
-а замена начаться. Если операция, останавливаясь, бросает ошибку, тело получает
-эту ошибку, и исход `Job` остаётся отменённым. Затем ошибка уходит в хук
-`onError` контроллера и дальше в `onUnanswered`, как любой провал тела
-отменённой задачи, если только приложение не назвало её один раз
+и запрашивает отмену активной. `onCancel` у `ctx.join` сразу передаёт запрос
+плееру. `ctx.join` ждёт возврата операции, прежде чем текущая `Job` сможет
+закончиться, а замена начаться. Если операция, останавливаясь, бросает ошибку,
+тело получает эту ошибку, и исход `Job` остаётся отменённым. Затем ошибка
+уходит в хук `onError` контроллера и дальше в `onUnanswered`, как любой провал
+тела отменённой задачи, если только приложение не назвало её один раз
 в `Job.isCancellationError`.
 
 `with SoloStream` добавляет `stream` состояний, из которого читаются эти
@@ -1099,8 +1101,10 @@ final class MapController extends Solo<MapState> {
     policy: Policy.restart,
     (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
-      await ctx.join(() => _map.moveTo(point, cancelToken: token));
+      await ctx.join(
+        () => _map.moveTo(point, cancelToken: token),
+        onCancel: token.cancel,
+      );
       ctx.emit(ctx.state.copyWith(center: point));
     },
   );
@@ -1110,8 +1114,10 @@ final class MapController extends Solo<MapState> {
     policy: Policy.restart,
     (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
-      await ctx.join(() => _map.setZoom(value, cancelToken: token));
+      await ctx.join(
+        () => _map.setZoom(value, cancelToken: token),
+        onCancel: token.cancel,
+      );
       ctx.emit(ctx.state.copyWith(zoom: value));
     },
   );
@@ -1126,9 +1132,9 @@ void onMapDrag(MapController map, Point<double> point) => map.moveTo(point);
 трасса `Bloc` выше, а разница — вокруг неё. Каждый вызов возвращает `Job`
 со своим исходом: два первых перемещения кончаются `Cancelled(replaced)`,
 каждое заменено следующим. Замена — это `Policy.restart` у метода, а не поле
-и две проверки токена. Токен связан с `Job` через `ctx.onCancel`, поэтому
-`close()` тоже останавливает идущее перемещение, а `close()` у `Bloc` выше
-ждёт, пока оно закончится. А наблюдатель видит ключ каждой `Job`,
+и две проверки токена. Токен связан с `Job` через `onCancel` у `ctx.join`,
+поэтому `close()` тоже останавливает идущее перемещение, а `close()` у `Bloc`
+выше ждёт, пока оно закончится. А наблюдатель видит ключ каждой `Job`,
 `MapKey.moveTo`, тогда как наблюдатель `Bloc` видит функцию без имени.
 Вызывающий код может дождаться операции через `job.value` или `job.done` либо
 обойтись без ожидания. Сама возвращённая `Job` не `Future`; что происходит
@@ -1763,7 +1769,7 @@ final class ReportController extends Solo<ReportState> with SoloStream {
 
 Уже начатая сборка завершается в обоих примерах. `join` ждёт её, прежде чем
 разрешить старт другой корневой `Job`. До работы, которую можно остановить,
-дополнительно дотягивается `ctx.onCancel`, как в разделе
+дополнительно дотягивается `onCancel` у `ctx.join`, как в разделе
 [«Перезапуск одной операции в общей очереди»](#перезапуск-одной-операции-в-общей-очереди).
 Итоговые обработчики состояния `ifFailed` и `ifCancelled`, если они заданы,
 запрещаются несовместимым внешним обновлением, поэтому не перезаписывают

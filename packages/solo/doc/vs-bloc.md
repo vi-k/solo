@@ -25,7 +25,7 @@ bloc uses and what the solo version uses:
 | [An observer fails during a state update](#an-observer-fails-during-a-state-update) | An observer, and a journal kept in `onChange`, both calling `super` first | A guard inside the observer | `Solo.observer`, whose failure does not reach the job |
 | [Closing and cancelling in-flight work](#closing-and-cancelling-in-flight-work) | A `sequential()` handler that publishes the reply, then adds `MarkReplyRead` | `isClosed` checked before the call and after it | `close()`, which cancels the running job at `ctx.abandonable` |
 | [Leaving a loading state when the work is cancelled](#leaving-a-loading-state-when-the-work-is-cancelled) | The reset to `Initial` in `finally` | The reset published from the `CancelRefresh` handler | `ifCancelled`, and `lastJobWhere` to find the job to cancel |
-| [Restarting one operation within a shared queue](#restarting-one-operation-within-a-shared-queue) | A registration per command, and `restartable()` on `seek` | The wanted `seek` and the token of the one in flight in fields, and `onEvent` to stop it | `Policy.restart` on `seek`, with `ctx.onCancel` and `ctx.join` |
+| [Restarting one operation within a shared queue](#restarting-one-operation-within-a-shared-queue) | A registration per command, and `restartable()` on `seek` | The wanted `seek` and the token of the one in flight in fields, and `onEvent` to stop it | `Policy.restart` on `seek`, with `ctx.join` and its `onCancel` |
 | [Typed methods with queued execution](#typed-methods-with-queued-execution) | `Cubit` methods that return futures | Function events, and a cancel token per move | Methods that return a `Job`, with `Policy.restart` |
 | [Removing selected pending work](#removing-selected-pending-work) | A leaving flag that the handler checks | The screen generation recorded on each event | `queue.removeWhere`, and `cancellable: false` on what has to run |
 | [Awaiting a particular request](#awaiting-a-particular-request) | A completer on the event, and `droppable()` on the payment | A map of the payments in flight; for `Cubit`, a map and a future chain | A key per order with `Policy.droppable`, and the job the caller awaits |
@@ -940,8 +940,10 @@ final class PlayerController extends Solo<PlayerState> with SoloStream {
     policy: Policy.restart,
     (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
-      await ctx.join(() => _player.seek(position, cancelToken: token));
+      await ctx.join(
+        () => _player.seek(position, cancelToken: token),
+        onCancel: token.cancel,
+      );
       ctx.emit(ctx.state.copyWith(position: position));
     },
   );
@@ -949,13 +951,14 @@ final class PlayerController extends Solo<PlayerState> with SoloStream {
 ```
 
 `Policy.restart` removes cancellable queued seeks with the same key and
-requests cancellation of the active `seek`. `ctx.onCancel` forwards that
-request to the player immediately. `ctx.join` waits for the operation to return
-before the current job can finish and the replacement can start. If the
-operation throws as it stops, its error reaches the body, and the job's outcome
-still remains cancelled. The error then goes to the controller's `onError` hook
-and on to `onUnanswered`, as any failure of the body of a cancelled job does,
-unless the application has named it once in `Job.isCancellationError`.
+requests cancellation of the active `seek`. The `onCancel` of `ctx.join`
+forwards that request to the player immediately. `ctx.join` waits for the
+operation to return before the current job can finish and the replacement can
+start. If the operation throws as it stops, its error reaches the body, and the
+job's outcome still remains cancelled. The error then goes to the controller's
+`onError` hook and on to `onUnanswered`, as any failure of the body of a
+cancelled job does, unless the application has named it once in
+`Job.isCancellationError`.
 
 `with SoloStream` adds the `stream` of states these traces are read from; the
 policy does not need it. The traces are those of the bloc answer above:
@@ -1090,8 +1093,10 @@ final class MapController extends Solo<MapState> {
     policy: Policy.restart,
     (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
-      await ctx.join(() => _map.moveTo(point, cancelToken: token));
+      await ctx.join(
+        () => _map.moveTo(point, cancelToken: token),
+        onCancel: token.cancel,
+      );
       ctx.emit(ctx.state.copyWith(center: point));
     },
   );
@@ -1101,8 +1106,10 @@ final class MapController extends Solo<MapState> {
     policy: Policy.restart,
     (ctx) async {
       final token = CancelToken();
-      ctx.onCancel(token.cancel);
-      await ctx.join(() => _map.setZoom(value, cancelToken: token));
+      await ctx.join(
+        () => _map.setZoom(value, cancelToken: token),
+        onCancel: token.cancel,
+      );
       ctx.emit(ctx.state.copyWith(zoom: value));
     },
   );
@@ -1119,12 +1126,13 @@ latest request. It is the trace of the bloc above, and what differs is around
 it. Each call returns a job with an outcome of its own: the first two moves end
 `Cancelled(replaced)`, each replaced by the next. Replacement is the
 `Policy.restart` of the method rather than a field and two checks of a token.
-The token is tied to the job by `ctx.onCancel`, so `close()` stops a move in
-flight as well, where the `close()` of the bloc above waits for it to end. And
-an observer sees the key of each job, `MapKey.moveTo`, where the observer of
-the bloc sees a function with no name. Callers may await `job.value` or
-`job.done` to wait for the operation, or omit waiting. The returned job itself
-is not a `Future`; what becomes of the failure of a job nobody waits for is in
+The token is tied to the job by the `onCancel` of `ctx.join`, so `close()`
+stops a move in flight as well, where the `close()` of the bloc above waits for
+it to end. And an observer sees the key of each job, `MapKey.moveTo`, where the
+observer of the bloc sees a function with no name. Callers may await
+`job.value` or `job.done` to wait for the operation, or omit waiting. The
+returned job itself is not a `Future`; what becomes of the failure of a job
+nobody waits for is in
 [Handled and unhandled failures](errors.md#handled-and-unhandled-failures) on
 the errors page.
 
@@ -1753,7 +1761,7 @@ requiring the working type to cover continued work.
 
 The build already in progress still finishes in both examples. `join` waits for
 it before allowing another root job to start. Work that can be stopped can
-additionally be reached through `ctx.onCancel`, as in
+additionally be reached through the `onCancel` of `ctx.join`, as in
 [Restarting one operation within a shared queue](#restarting-one-operation-within-a-shared-queue).
 Final `ifFailed` and `ifCancelled` state handlers, if supplied, are disabled by
 an incompatible external update, so they do not overwrite `SignedOut` during

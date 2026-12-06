@@ -348,11 +348,11 @@ as several calls, each failure with its own stack trace. An uncaught
 one at a time too, each `Cancelled` included.
 
 The last item of the list comes most often from the cancellation itself. A call
-that `ctx.join` is still waiting out stops at a token that `ctx.onCancel`
-cancelled, and throws as it stops. The engine cannot tell that error from a
-failure of the call. So the application names such errors once, at startup, in
-`Job.isCancellationError` of the core. A failure of a cancelled job that it
-names reaches `onError` and goes no further: neither `onUnanswered` nor
+that `ctx.join` is still waiting out stops at a token that the `onCancel` of
+that `join` cancelled, and throws as it stops. The engine cannot tell that
+error from a failure of the call. So the application names such errors once, at
+startup, in `Job.isCancellationError` of the core. A failure of a cancelled job
+that it names reaches `onError` and goes no further: neither `onUnanswered` nor
 `Solo.unansweredHandler` hears it.
 
 [The token](cancellation.md#the-token) on the cancellation page names in
@@ -423,8 +423,8 @@ A clause for the error does less. Take `on Cancelled { rethrow; }` in front of
 the broad clause, or `if (error is Cancelled) rethrow;` as its first line. It
 holds while every call in the `try` runs to its end, as these two do.
 [The token](cancellation.md#the-token) on the cancellation page wires a token
-that `ctx.onCancel` cancels. A call told to stop through such a token may stop
-by throwing. Then the catch gets an error of the call in place of the
+that the `onCancel` of `join` cancels. A call told to stop through such a token
+may stop by throwing. Then the catch gets an error of the call in place of the
 `Cancelled`, because `join` throws an error of its call as it is. The clause
 lets that error by, and the camera is reset for a cancellation again.
 [Catching errors of the operation](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/cancellation.md#catching-errors-of-the-operation)

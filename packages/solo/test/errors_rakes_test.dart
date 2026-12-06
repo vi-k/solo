@@ -949,8 +949,8 @@ void main() {
             _says(
               'The last item of the list comes most often from the '
               'cancellation itself. A call that `ctx.join` is still waiting '
-              'out stops at a token that `ctx.onCancel` cancelled, and throws '
-              'as it stops',
+              'out stops at a token that the `onCancel` of that `join` '
+              'cancelled, and throws as it stops',
             );
           }
           final handled = <String>[];
