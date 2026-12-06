@@ -396,9 +396,9 @@ When the listener runs depends on how the job is cancelled:
 
 | How the job is cancelled | When the listener runs |
 | --- | --- |
-| From outside, while it runs | after the cancellation has cascaded to the children and the `ctx.onCancel` callbacks have run, without waiting for the body to finish |
+| From outside, while it runs | after the cancellation has cascaded to the children and the `onCancel` callbacks have run, without waiting for the body to finish |
 | Before it starts | when the job is cancelled |
-| By its own body, which throws `Cancelled` or lets another job's cancellation through while nothing has cancelled the job | as the body ends, after the cancellation has cascaded to the children and the `ctx.onCancel` callbacks have run, without waiting for the children to end |
+| By its own body, which throws `Cancelled` or lets another job's cancellation through while nothing has cancelled the job | as the body ends, after the cancellation has cascaded to the children and the `onCancel` callbacks have run, without waiting for the children to end |
 
 Whether a listener runs, and in what order:
 
@@ -408,7 +408,7 @@ Whether a listener runs, and in what order:
   listeners without calling them.
 - Until the pass over the listeners begins, a new registration joins it after
   the ones made before, even while the cancellation already cascades onto the
-  children or the job's `ctx.onCancel` callbacks run.
+  children or the job's `onCancel` callbacks run.
 - Each registration runs once. Listeners waiting their turn run in registration
   order, using a snapshot of the list: removing a listener during the pass does
   not take it out of the pass.

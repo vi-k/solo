@@ -320,8 +320,8 @@ void main() {
     });
   });
 
-  test('join from unattended work after the body ended keeps the same '
-      'lifetime', () {
+  test('join from unattended work after the body ended hears a cancellation '
+      'while its action runs', () {
     fakeAsync((async) {
       final log = <String>[];
       final job = Job<void>((ctx) async {
@@ -340,10 +340,31 @@ void main() {
       });
       async.elapse(const Duration(milliseconds: 5));
       job.cancel().ignore();
-      async.elapse(const Duration(milliseconds: 10));
-      job.cancel().ignore();
       async.flushTimers();
       expect(log, ['stop', 'action ended', 'cancelled']);
+    });
+  });
+
+  test('join from unattended work after the body ended lets go of the '
+      'callback as its action ends', () {
+    fakeAsync((async) {
+      final log = <String>[];
+      final job = Job<void>((ctx) async {
+        ctx
+          ..onDispose(() => delay(40))
+          ..unattended(() async {
+            await ctx.join(() async {
+              await delay(10);
+              log.add('action ended');
+            }, onCancel: () => log.add('stop'));
+            log.add('returned');
+          });
+      });
+      // The action ended at 10 ms; the job still runs its cleanup.
+      async.elapse(const Duration(milliseconds: 20));
+      job.cancel().ignore();
+      async.flushTimers();
+      expect(log, ['action ended', 'returned']);
     });
   });
 

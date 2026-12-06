@@ -97,7 +97,8 @@ abstract interface class JobContext {
   /// body, whatever the checkpoint after [action] threw, is released before
   /// that is thrown, so the next job starts with the resource gone; one that
   /// did goes on the cleanup stack, as in [abandonable]. An error from the
-  /// disposer goes to `onError` and on to the job's answer.
+  /// disposer goes to `onError` and on to the job's answer, and what the
+  /// checkpoint threw is thrown all the same.
   ///
   /// See [A token through `onCancel`](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/cancellation.md#a-token-through-oncancel)
   /// on the cancellation page.
