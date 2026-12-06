@@ -123,7 +123,7 @@ runs on with nobody to take its result: `cancel()` returned before the quote
 came back, where `ctx.join` in the Quick start waited for the read. That fits a
 call that holds nothing the job cleans up: the read of the Quick start, under
 `ctx.abandonable`, would end on a closed database. A request that can stop is
-handed the cancellation through `ctx.onCancel` and awaited with `ctx.join`;
+awaited with `ctx.join`, which hands it the cancellation through `onCancel`;
 [A token through `onCancel`](doc/cancellation.md#a-token-through-oncancel)
 shows how, and how `Job.isCancellationError` keeps the error of each stop out
 of the crash reports of the app. An error the call throws after the

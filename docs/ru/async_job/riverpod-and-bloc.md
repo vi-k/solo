@@ -12,7 +12,7 @@
 | `FutureProvider.autoDispose` | `ref.onDispose(job.cancel)` | [Провайдер, которого больше нет](#провайдер-которого-больше-нет) |
 | Метод `AsyncNotifier` | Следующий вызов и `ref.onDispose`, через поле | [Нотифаер, который начинает заново](#нотифаер-который-начинает-заново) |
 | Обработчик bloc | `emit.forEach(watch(job), …)` | [Обработчик, который перезапускается](#обработчик-который-перезапускается) |
-| Тело, которое шлёт HTTP-запрос | Собственный токен клиента, отменённый в `ctx.onCancel` | [Запрос, который надо прервать](#запрос-который-надо-прервать) |
+| Тело, которое шлёт HTTP-запрос | Собственный токен клиента, отменённый в `onCancel` у `ctx.join` | [Запрос, который надо прервать](#запрос-который-надо-прервать) |
 
 ## Провайдер, которого больше нет
 
@@ -370,8 +370,8 @@ outcome: Cancelled(manual)
 
 ### Токен клиента
 
-Оба клиента принимают собственный сигнал остановки, и `ctx.onCancel` подаёт его
-вместе с отменой, как раздел
+Оба клиента принимают собственный сигнал остановки, и `onCancel` у `join`
+подаёт его вместе с отменой, как раздел
 [«Токен через `onCancel`»](cancellation.md#токен-через-oncancel) делает это для
 базы:
 
@@ -379,8 +379,6 @@ outcome: Cancelled(manual)
 // http 1.5 и новее: запрос с триггером прерывания.
 final job = Job<String>((ctx) async {
   final abort = Completer<void>();
-  ctx.onCancel(abort.complete);
-
   final response = await ctx.join(() async {
     final request = http.AbortableRequest(
       'GET',
@@ -388,7 +386,7 @@ final job = Job<String>((ctx) async {
       abortTrigger: abort.future,
     );
     return http.Response.fromStream(await client.send(request));
-  });
+  }, onCancel: abort.complete);
   return response.body;
 });
 ```
@@ -397,10 +395,9 @@ final job = Job<String>((ctx) async {
 // dio: CancelToken.
 final job = Job<String>((ctx) async {
   final token = CancelToken();
-  ctx.onCancel(token.cancel);
-
   final response = await ctx.join(
     () => dio.getUri<String>(url, cancelToken: token),
+    onCancel: token.cancel,
   );
   return response.data!;
 });

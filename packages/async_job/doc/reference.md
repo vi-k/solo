@@ -12,7 +12,7 @@ what a cancellation that comes while it runs does to it:
 | Member | What it does | Once the job is cancelled | Cancelled while it runs |
 | --- | --- | --- | --- |
 | `ctx.check()` | A bare checkpoint | Throws `Cancelled` |  |
-| `ctx.join(action)` | Waits for all of the action | Throws `Cancelled` | Waits, then throws |
+| `ctx.join(action)` | Waits for all of the action, which `onCancel` can stop | Throws `Cancelled` | Waits, then throws |
 | `ctx.abandonable(action)` | Waits while the job lives | Throws `Cancelled` | Throws at once |
 | `ctx.uncancellable(action)` | Holds the cancellation back | Throws `Cancelled` | Holds it until the step ends |
 | `ctx.pause(duration)` | Lets time pass | Throws `Cancelled` | Throws at once |

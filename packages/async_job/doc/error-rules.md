@@ -35,7 +35,7 @@ Rarer routes, such as those of `ctx.runAll` and of engines, are in
 | The body's, and the job ends `Cancelled` | `onError`, then the answer | The zone |
 | A late error of an action `ctx.abandonable` stopped waiting for | `onError`, then the answer | The zone |
 | An error of cleanup | `onError`, then the answer | The zone |
-| An error of a callback of `ctx.onCancel`, `job.whenCancelled` or `job.whenFinished` | `onError`, then the answer | The zone |
+| An error of a callback of `ctx.onCancel` or of the `onCancel` of `ctx.join`, `job.whenCancelled` or `job.whenFinished` | `onError`, then the answer | The zone |
 | An error of work of `ctx.unattended` | `onError`, then the answer | The zone |
 
 **What keeps an error out of the answer.**

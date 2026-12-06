@@ -179,9 +179,7 @@ Future<void> fullerExample() async {
     );
 
     final stop = CancelToken();
-    ctx.onCancel(stop.cancel);
-
-    await ctx.join(() => database.migrate(stop));
+    await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
     await ctx.uncancellable(() async {
       await database.writeVersion();
       await ctx.run(database.readyFlag());
@@ -1233,8 +1231,10 @@ void main() {
               discard: (db) => db.close(),
             );
             final token = CancelToken();
-            ctx.onCancel(token.cancel);
-            await ctx.join(() => database.migrate(token));
+            await ctx.join(
+              () => database.migrate(token),
+              onCancel: token.cancel,
+            );
             return database;
           });
           // The database opens in 20 ms, and a step takes 10.
@@ -1263,7 +1263,8 @@ void main() {
       () {
         for (final page in whyPages) {
           final item = RegExp(
-            r'- \*\*`ctx\.join\(\(\) => database\.migrate\(stop\)\)`\*\*(.*?)\n- ',
+            r'- \*\*`ctx\.join\(\(\) => database\.migrate\(stop\), '
+            r'onCancel: stop\.cancel\)`\*\*(.*?)\n- ',
             dotAll: true,
           ).firstMatch(read(page))!.group(1)!;
           expect(item, contains('`Job.isCancellationError`'), reason: page);

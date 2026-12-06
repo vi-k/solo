@@ -83,9 +83,7 @@ final job = Job<Database>((ctx) async {
   );
 
   final stop = CancelToken();
-  ctx.onCancel(stop.cancel);
-
-  await ctx.join(() => database.migrate(stop));
+  await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
   await ctx.uncancellable(() async {
     await database.writeVersion();
     await ctx.run(database.readyFlag());
@@ -110,14 +108,14 @@ print(await outcome); // Cancelled(manual)
   кончается `Failed` или `Cancelled`; при `Done(database)` база остаётся
   открытой для вызывающего. См.
   [«`dispose` для того, что задача оставляет себе»](cleanup.md#dispose-для-того-что-задача-оставляет-себе).
-- **`ctx.onCancel(stop.cancel)`** передаёт отмену собственному токену клиента
-  в тот момент, когда задача её принимает. `CancelToken` принадлежит клиенту
-  базы, а не этому пакету.
-- **`ctx.join(() => database.migrate(stop))`** ждёт миграцию, а при отмене — её
-  остановки. Клиент, который останавливается броском, при каждой отмене
-  отправляет эту ошибку наблюдателю задачи, а затем к ответу, по умолчанию
-  в зону, если только приложение не назвало её один раз
-  в `Job.isCancellationError`; см. [«Ошибки отмены»](errors.md#ошибки-отмены).
+- **`ctx.join(() => database.migrate(stop), onCancel: stop.cancel)`** ждёт
+  миграцию. Отмена, пришедшая за это время, уходит собственному токену клиента
+  в тот момент, когда задача её принимает, и `join` ждёт, пока миграция
+  остановится. `CancelToken` принадлежит клиенту базы, а не этому пакету.
+  Клиент, который останавливается броском, при каждой отмене отправляет эту
+  ошибку наблюдателю задачи, а затем к ответу, по умолчанию в зону, если только
+  приложение не назвало её один раз в `Job.isCancellationError`; см.
+  [«Ошибки отмены»](errors.md#ошибки-отмены).
 - **`ctx.uncancellable(() async { ... })`** держит версию и её флаг готовности
   вместе: ребёнок запускается, а отмена ждёт конца шага, но задача всё равно
   кончается `Cancelled`, а `discard` закрывает базу. См.

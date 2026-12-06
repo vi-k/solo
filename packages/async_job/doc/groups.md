@@ -482,9 +482,9 @@ might expect do not happen:
 | A branch whose body returned a value has its outcome | Not until the group decides: until then its `outcome` is `null` |
 
 A stopped branch that waits through `ctx.abandonable` ends, and the operation
-behind it plays on. To stop the work itself, hand the cancellation to it with
-`ctx.onCancel` and wait for it with `ctx.join`. A branch created with
-`cancellable: false` refuses the stop, and the group waits for it.
+behind it plays on. To stop the work itself, wait for it with `ctx.join` and
+hand the cancellation to it through the `onCancel` of that call. A branch
+created with `cancellable: false` refuses the stop, and the group waits for it.
 
 Until the group decides, a branch whose body returned a value has `isCancelled`
 at `false`, and it can still end `Cancelled`: when another branch ends without

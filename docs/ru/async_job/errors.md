@@ -98,9 +98,7 @@ Dart отправляет в зону ошибку, которую никто н
 // Первая попытка: каждая отмена доходит до зоны как сбой.
 final job = Job<void>((ctx) async {
   final stop = CancelToken();
-  ctx.onCancel(stop.cancel);
-
-  await ctx.join(() => database.migrate(stop));
+  await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
 });
 ```
 
@@ -132,7 +130,7 @@ outcome: Cancelled(manual)
 
 Ошибкой отмены называется ошибка, которую операция бросает потому, что её
 остановила отмена задачи: `DatabaseStopped` от токена, который отменил
-`ctx.onCancel`, или `DioException` из `dio`, для которой выполняется
+`onCancel` у `join`, или `DioException` из `dio`, для которой выполняется
 `CancelToken.isCancel`. Приложение называет такие ошибки один раз, в `main`:
 
 ```dart

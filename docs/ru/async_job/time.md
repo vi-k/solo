@@ -106,9 +106,7 @@ final job = Job<Database>(observer: printing, (ctx) async {
     discard: (database) => database.close(),
   );
   final stop = CancelToken();
-  ctx.onCancel(stop.cancel);
-
-  await ctx.join(() => database.migrate(stop));
+  await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
 
   return database;
 });
@@ -157,9 +155,7 @@ final job = Job<Database>(observer: printing, timeout: limit, (ctx) async {
     discard: (database) => database.close(),
   );
   final stop = CancelToken();
-  ctx.onCancel(stop.cancel);
-
-  await ctx.join(() => database.migrate(stop));
+  await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
 
   return database;
 });

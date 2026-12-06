@@ -27,9 +27,7 @@ Job<void> migrationLoggedAsAString({JobObserver? observer}) =>
 Job<void> migrating() {
   final job = Job<void>((ctx) async {
     final stop = CancelToken();
-    ctx.onCancel(stop.cancel);
-
-    await ctx.join(() => database.migrate(stop));
+    await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
   });
   return job;
 }

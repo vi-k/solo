@@ -12,7 +12,7 @@ its cleanup. The code below runs against riverpod 3.5, bloc 9 with
 | A `FutureProvider.autoDispose` | `ref.onDispose(job.cancel)` | [A provider that is gone](#a-provider-that-is-gone) |
 | A method of an `AsyncNotifier` | The next call and `ref.onDispose`, through a field | [A notifier that starts again](#a-notifier-that-starts-again) |
 | A bloc handler | `emit.forEach(watch(job), …)` | [A handler that restarts](#a-handler-that-restarts) |
-| A body that sends an HTTP request | The client's own token, cancelled in `ctx.onCancel` | [A request to abort](#a-request-to-abort) |
+| A body that sends an HTTP request | The client's own token, cancelled in the `onCancel` of `ctx.join` | [A request to abort](#a-request-to-abort) |
 
 ## A provider that is gone
 
@@ -367,8 +367,8 @@ the response would arrive to nobody, as
 
 ### The client's token
 
-Both clients take a stop signal of their own, and `ctx.onCancel` fires it
-together with the cancellation, as
+Both clients take a stop signal of their own, and the `onCancel` of `join`
+fires it together with the cancellation, as
 [A token through `onCancel`](cancellation.md#a-token-through-oncancel) does for
 a database:
 
@@ -376,8 +376,6 @@ a database:
 // http 1.5 and later: a request with an abort trigger.
 final job = Job<String>((ctx) async {
   final abort = Completer<void>();
-  ctx.onCancel(abort.complete);
-
   final response = await ctx.join(() async {
     final request = http.AbortableRequest(
       'GET',
@@ -385,7 +383,7 @@ final job = Job<String>((ctx) async {
       abortTrigger: abort.future,
     );
     return http.Response.fromStream(await client.send(request));
-  });
+  }, onCancel: abort.complete);
   return response.body;
 });
 ```
@@ -394,10 +392,9 @@ final job = Job<String>((ctx) async {
 // dio: a CancelToken.
 final job = Job<String>((ctx) async {
   final token = CancelToken();
-  ctx.onCancel(token.cancel);
-
   final response = await ctx.join(
     () => dio.getUri<String>(url, cancelToken: token),
+    onCancel: token.cancel,
   );
   return response.data!;
 });

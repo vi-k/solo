@@ -67,10 +67,8 @@ Job<Database> openDatabase() => Job<Database>((ctx) async {
   );
 
   final stop = CancelToken();
-  ctx.onCancel(stop.cancel);
-
   // Told to stop the moment the job is cancelled, and waited for.
-  await ctx.join(() => database.migrate(stop));
+  await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
   // A cancellation waits for the whole step, and the child it runs is
   // started all the same: no version is left without its flag.
   await ctx.uncancellable(() async {

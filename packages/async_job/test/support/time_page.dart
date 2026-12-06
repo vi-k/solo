@@ -67,9 +67,7 @@ Job<Database> timerOnTheJob() {
       discard: (database) => database.close(),
     );
     final stop = CancelToken();
-    ctx.onCancel(stop.cancel);
-
-    await ctx.join(() => database.migrate(stop));
+    await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
 
     return database;
   });
@@ -85,9 +83,7 @@ Job<Database> migration() => Job<Database>(observer: printing, (ctx) async {
     discard: (database) => database.close(),
   );
   final stop = CancelToken();
-  ctx.onCancel(stop.cancel);
-
-  await ctx.join(() => database.migrate(stop));
+  await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
 
   return database;
 });
@@ -111,9 +107,7 @@ Job<Database> deadlineOfTheJob() {
       discard: (database) => database.close(),
     );
     final stop = CancelToken();
-    ctx.onCancel(stop.cancel);
-
-    await ctx.join(() => database.migrate(stop));
+    await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
 
     return database;
   });

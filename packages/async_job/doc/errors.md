@@ -95,9 +95,7 @@ does:
 // The first attempt: every cancellation reaches the zone as a failure.
 final job = Job<void>((ctx) async {
   final stop = CancelToken();
-  ctx.onCancel(stop.cancel);
-
-  await ctx.join(() => database.migrate(stop));
+  await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
 });
 ```
 
@@ -128,8 +126,8 @@ cancelled, the app should learn of it.
 ### Errors of a cancellation
 
 An error of a cancellation is one that an operation throws because the
-cancellation of its job stopped it: the `DatabaseStopped` of a token that
-`ctx.onCancel` cancelled, or a `DioException` of `dio` for which
+cancellation of its job stopped it: the `DatabaseStopped` of a token that the
+`onCancel` of `join` cancelled, or a `DioException` of `dio` for which
 `CancelToken.isCancel` holds. The app names such errors once, in `main`:
 
 ```dart

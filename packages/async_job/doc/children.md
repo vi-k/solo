@@ -224,9 +224,7 @@ and the user leaves the screen while the migration runs:
 ```dart
 final child = Job.deferred<void>(key: 'migration', (ctx) async {
   final stop = CancelToken();
-  ctx.onCancel(stop.cancel);
-
-  await ctx.join(() => database.migrate(stop));
+  await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
 });
 await ctx.run(child);
 ```

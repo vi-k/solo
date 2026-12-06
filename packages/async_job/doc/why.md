@@ -83,9 +83,7 @@ final job = Job<Database>((ctx) async {
   );
 
   final stop = CancelToken();
-  ctx.onCancel(stop.cancel);
-
-  await ctx.join(() => database.migrate(stop));
+  await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
   await ctx.uncancellable(() async {
     await database.writeVersion();
     await ctx.run(database.readyFlag());
@@ -110,14 +108,13 @@ print(await outcome); // Cancelled(manual)
   job ends `Failed` or `Cancelled`; with `Done(database)` it stays open for the
   caller. See
   [`dispose` for what the job keeps](cleanup.md#dispose-for-what-the-job-keeps).
-- **`ctx.onCancel(stop.cancel)`** hands the cancellation to the client's own
-  token the moment the job accepts it. `CancelToken` belongs to the database
-  client, not to this package.
-- **`ctx.join(() => database.migrate(stop))`** waits for the migration, and on
-  a cancellation for it to stop. A client that stops by throwing sends that
-  error to the job's observer and then to the answer, the zone by default, on
-  every cancellation, unless the app names it once in
-  `Job.isCancellationError`; see
+- **`ctx.join(() => database.migrate(stop), onCancel: stop.cancel)`** waits for
+  the migration. A cancellation that comes meanwhile goes to the client's own
+  token the moment the job accepts it, and `join` waits for the migration to
+  stop. `CancelToken` belongs to the database client, not to this package. A
+  client that stops by throwing sends that error to the job's observer and then
+  to the answer, the zone by default, on every cancellation, unless the app
+  names it once in `Job.isCancellationError`; see
   [Errors of a cancellation](errors.md#errors-of-a-cancellation).
 - **`ctx.uncancellable(() async { ... })`** keeps the version and its ready
   flag together: the child starts and a cancellation waits for the step, yet

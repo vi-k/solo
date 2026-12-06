@@ -34,7 +34,7 @@
 | Ошибка тела, и задача кончается `Cancelled` | `onError`, затем ответ | Зона |
 | Поздняя ошибка действия, ожидание которого прервал `ctx.abandonable` | `onError`, затем ответ | Зона |
 | Ошибка уборки | `onError`, затем ответ | Зона |
-| Ошибка колбэка `ctx.onCancel`, `job.whenCancelled` или `job.whenFinished` | `onError`, затем ответ | Зона |
+| Ошибка колбэка `ctx.onCancel` или `onCancel` у `ctx.join`, `job.whenCancelled` или `job.whenFinished` | `onError`, затем ответ | Зона |
 | Ошибка работы `ctx.unattended` | `onError`, затем ответ | Зона |
 
 **Что не пускает ошибку к ответу.**
