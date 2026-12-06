@@ -74,8 +74,8 @@ VARIABLES
            \* event
   old,     \* ghost: the cancellable jobs of its key a keepLatest or restart
            \* call found queued or in the window of the rules; not in View
-  nw,      \* ghost: the jobs queued from a window of the call under way; not
-           \* in View
+  nw,      \* ghost: the jobs queued from a window of the call under way; in
+           \* View, since nob reads it
   cdb,     \* ghost: a drop of a close left a job in a queue
   nob,     \* ghost: a move of a call ended or asked a job queued from one of
            \* its windows
@@ -1111,6 +1111,11 @@ Next ==
     \/ PassStart \/ Step \/ LineSaid \/ Decide \/ WindowEnded \/ FinishClose
     \/ CallStep \/ CallEnd
 
+\* Weak fairness. A step a frame blocks is enabled between two outside calls
+\* only, so an endless run of outside cancelAll calls, each with a frame,
+\* keeps the pump from ever being taken: the configurations that check
+\* liveness carry no "all" frame. Strong fairness of those steps would let
+\* them in, but it makes the checks of liveness many times slower.
 Fair ==
   /\ WF_vars(PassStart) /\ WF_vars(Step) /\ WF_vars(Decide)
   /\ WF_vars(LineSaid) /\ WF_vars(WindowEnded) /\ WF_vars(FinishClose)
@@ -1273,9 +1278,11 @@ Sym == Permutations(JOBS) \cup Permutations(KEYS) \cup Permutations(ACCS)
 \* outcome, whether it took a cancellation and whether a close cancelled it;
 \* the places of the live ones only by their order in their core, since a new
 \* place is always before or after all of them. The windows of the last step
-\* are not state: the check of a log reads them, a run of TLC does not. Nor
-\* are the jobs the ghosts of the properties mark: a state counts once
-\* however it marks them.
+\* are not state: the check of a log reads them, a run of TLC does not. The
+\* jobs queued from a window of the call under way are: a step of the frame
+\* that touches one raises nob, and a state that glued it to a job queued
+\* before the call would lose that. The jobs a keep doomed are not: every
+\* one of them is over outside a frame and cannot be queued again.
 Rank(j) ==
   Cardinality({y \in JOBS : Live(y) /\ co[y] = co[j] /\ pos[y] < pos[j]})
 JobView(j) ==
@@ -1287,5 +1294,5 @@ JobView(j) ==
                   rs[j] = "closed", ac[j], open[j], deb[j]>>
 View == <<[j \in JOBS |-> JobView(j)], af, thr, ev, cl, due, pass, drained,
           lch, win, said, kob, fob, stopped, ths, seb, atb, tsb, dwb, cdb,
-          nob, rqb, rfb, frk, todo, own, dq, cond>>
+          nob, rqb, rfb, frk, todo, own, dq, cond, nw>>
 =============================================================================
