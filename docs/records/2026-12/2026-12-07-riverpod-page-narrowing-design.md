@@ -1,5 +1,6 @@
-> **Состояние на 2026-12-07:** дизайн, ждёт ревью на Opus и одобрения
-> владельца.
+> **Состояние на 2026-12-07:** дизайн прошёл ревью на Opus (раздел «Ревью
+> на Opus»): критерий состава не отделяет два раздела от строк таблицы, состав
+> возвращён владельцу; одобрения нет.
 > **Что это:** сужение страницы `packages/solo/doc/riverpod.md` до разделов,
 > где контроллер `solo` под провайдером снимает обходной приём сильнейшего
 > ответа одного riverpod, по образцу `packages/solo/doc/bloc.md`; зонды
@@ -298,3 +299,232 @@ locked: seek 1, seek 3 15 ms later
 - Точные числа в трассах — какие напечатает код страницы; трассы выше из зондов
   и не обязаны совпасть по форме строки.
 - Делить ли работу на коммиты: страница с переводом и стендом, README, решения.
+
+## Ревью на Opus
+
+Ревьюер — свежий агент Claude Opus без истории работы, дерево только читал,
+зонды гонял в своей копии пакета зондов. Отчёт ниже — по находкам, с кодом
+и трассами ревьюера; вердикт — отдельным абзацем после каждой. Главные находки
+(1, 2, 3) исполнитель перепроверил своими прогонами.
+
+### 1 (Important). У перемотки сильнейший ответ одного riverpod — одно поле
+
+Токен новейшей перемотки сам служит меткой новейшей, поле `_newestSeek`
+не нужно:
+
+```dart
+class TokenPlayer extends Notifier<PlayerState> {
+  final _lock = Lock();
+  CancelToken? _seek;
+  @override
+  PlayerState build() => const PlayerState();
+  Future<void> play() => _lock.synchronized(() async {
+    await ref.read(player).play();
+    if (ref.mounted) state = state.copyWith(playing: true);
+  });
+  Future<void> pause() => _lock.synchronized(() async {
+    await ref.read(player).pause();
+    if (ref.mounted) state = state.copyWith(playing: false);
+  });
+  Future<void> seek(Duration position) {
+    _seek?.cancel();
+    final token = _seek = CancelToken();
+    return _lock.synchronized(() async {
+      if (token.cancelled) return;
+      await ref.read(player).seek(position, cancelToken: token);
+      if (token.cancelled || !ref.mounted) return;
+      state = state.copyWith(position: position);
+    });
+  }
+}
+```
+
+```text
+--- token: play, seeks 1, 2, 3, pause
+  [play, seek 3, pause], PlayerState(3, playing: false)
+--- token: play, seeks 1, 2, 1, pause
+  [play, seek 1, pause], PlayerState(1, playing: false)
+--- token: seek 1, seek 3 15 ms later
+  [seek 1 start, seek 1 stopped, seek 3 start, seek 3 end], PlayerState(3, playing: false)
+```
+
+Это анти-цель 1 дизайна: сравнение с ответом слабее возможного.
+
+Вердикт: принято, трассы повторены исполнителем строка в строку. Ждёт решения
+владельца о составе (находка 5): если раздел о перемотке останется, в нём
+`TokenPlayer`.
+
+### 2 (Important). Ответы одного riverpod не держат пересборку провайдера
+
+После `ref.invalidate` riverpod 3 оставляет прежний экземпляр нотифаера с его
+полями, и `ref.mounted` снова `true` (`riverpod-and-bloc.md:192-194`). Серии
+дизайна проверяли только `dispose`:
+
+```text
+--- locked: uploads at 0, 30, 35 ms, invalidate at 50
+  written [0, 1, 200, 201, 202, 203], at most 1 at a time, states [Idle, 1/4, Idle, 1/4, 2/4, 3/4, 4/4]
+--- solo: uploads at 0, 30, 35 ms, invalidate at 50
+  written [0, 1, 200], at most 1 at a time, states [Idle, 1/4, Idle]
+```
+
+Старая загрузка дописывает чанки и публикует в пересобранное состояние. Чинится
+строкой `ref.onDispose(() => _generation++);` в `build`. `LockedPlayer` после
+`dispose` бросает `Cannot use the Ref … after it has been disposed`
+из `ref.read` в блокировке: нужна проверка на входе, которую строка «Ordering»
+таблицы сама требует.
+
+Вердикт: принято, трасса `locked … invalidate at 50` повторена исполнителем.
+Пересборка бьёт каждый ответ одного riverpod на блокировке, не только эти два;
+что показывает страница — ждёт решения владельца о составе.
+
+### 3 (Important). У ядра есть ответ на запись перед перезапуском без очереди
+
+Задача, ждущая `done` прежней, ломается на двух загрузках в одну миллисекунду —
+верно (`job.dart:17-21`: отменённая до старта задача тела не вызывает).
+Но хвост всех прежних задач держит:
+
+```dart
+class TailFirmware extends Notifier<FirmwareState> {
+  Job<void>? _current;
+  Future<void> _tail = Future.value();
+  @override
+  FirmwareState build() {
+    ref.onDispose(() => unawaited(_current?.cancel()));
+    return const Idle();
+  }
+  Job<void> flash(List<int> chunks) {
+    final b = ref.read(ble);
+    unawaited(_current?.cancel());
+    final before = _tail;
+    final job = _current = Job((ctx) async {
+      await ctx.join(() => before);
+      var written = 0;
+      for (final chunk in chunks) {
+        await ctx.join(() => b.write(chunk));
+        state = Flashing(++written, chunks.length);
+      }
+    });
+    _tail = before.then((_) => job.done);
+    return job;
+  }
+}
+```
+
+```text
+--- tail: uploads at 0, 30, 35 ms
+  written [0, 1, 200, 201, 202, 203], at most 1 at a time, states [Idle, 1/4, 2/4, 3/4, 4/4]
+--- tail: uploads at 0, 30, 30 ms
+  written [0, 1, 200, 201, 202, 203], at most 1 at a time, states [Idle, 1/4, 2/4, 3/4, 4/4]
+--- tail: uploads at 0, 30, 35 ms, invalidate at 50
+  written [0, 1, 200], at most 1 at a time, states [Idle, 1/4, Idle]
+```
+
+Поколение ядру не нужно, пересборку хвост держит сам; хвост — самодельная
+блокировка в строку. Фраза «ядру здесь нужна очередь» неверна и против решения
+144.
+
+Вердикт: принято, все три трассы повторены исполнителем. Вывод дизайна о ядре
+снимается.
+
+### 4 (Minor). Блокировка: пакет или своя
+
+Без `synchronized` работает поле с записью в полёте
+(`await _wire; … await (_wire = b.write(chunk));`), все серии как у `locked`.
+`bloc.md:546-555` пишет класс `Lock` сама, дизайн берёт пакет — нужно выбрать
+одно на обе страницы.
+
+Вердикт: принято, решается вместе с составом.
+
+### 5 (Critical). Критерий не отделяет два раздела от строк таблицы
+
+Той же меркой, что держит перемотку («блокировка ради порядка»), под раздел
+подходят «Ordering» (`Lock`, `ref.mounted` после `await` и на входе), «Removing
+selected pending work» (`Lock`, поле `_screen`, его копия, проверка — та же
+штамповка экраном, ради которой в `bloc.md` раздел есть), «Awaiting a
+particular request» (карта, `Lock`, `try/finally`, `ref.mounted` — ответ
+`Cubit`, который `vs-bloc.md` называет неполным; после `dispose` блокировка всё
+равно списывает B, контроллер отбрасывает) и «Typed methods» (находка 6). Мост
+riverpod дешевле мостов bloc (один `Provider`), а разделов меньше, чем
+в `bloc.md`. Мерка `bloc.md` для таблицы — «bloc alone answers in a few lines
+of its own, and a controller under the bloc takes off less than the bridges
+add» (`bloc.md:650-652`); в дизайне она не названа. Применённая, она даёт
+примерно одно и то же везде: блокировка, одно-два поля и две проверки — 5–7
+строк против 5–6 строк моста.
+
+Вердикт: принято. Исполнитель согласен с подсчётом: под провайдером разница
+между ответом одного riverpod и контроллером с мостом везде в несколько строк,
+и ни один сценарий не отделяется от прочих. Состав страницы возвращается
+владельцу.
+
+### 6 (Important). «Typed methods» — это сценарий перемотки
+
+Требование `vs-bloc.md:978-985`: устаревший ход не держит карту, зум ход
+не отменяет. На нотифаере только токен даёт до трёх ходов разом; с `Lock`
+и токеном — код `TokenPlayer`. Довод «очереди нет» неверен.
+
+Вердикт: принято; строка таблицы, если таблица останется, ссылается
+на перемотку.
+
+### 7 (Minor). У строки «Leaving a loading state» нет настоящего довода
+
+Поколение в трёх местах — тоже обходной приём. Строку держит то же, что
+в `bloc.md:659`: контроллер с `Policy.restart` показывает `Initial` между двумя
+запусками (слушатель:
+`solo [Initial, 0: Loading, 20: Initial, 20: Loading, 70: Initial]`,
+`gen [0: Initial, 0: Loading, 70: Initial]`).
+
+Вердикт: принято.
+
+### 8 (Minor). Камера отнесена не к тому сценарию
+
+«Closing and cancelling in-flight work» `vs-bloc.md:495-500` — о чате; камера
+ближе к «Releasing a resource returned after cancellation».
+
+Вердикт: принято.
+
+### 9 (Important). Драйверы «What you take on» в стенде называются `price_*`
+
+`tool/riverpod_snippets.py:403-461`: `price_read` и `price_invalidate` — трассы
+«read without a listener» и «camera invalidated» раздела «What you take on»;
+последняя держится на `onClose` (`require(alive.isEmpty, …)`, `:461`).
+К удалению на деле `camera_naive`, `camera_flag`, `camera_late`,
+`camera_on_close`, `form_*`, `saved_price_first/after`; из `camera_join`
+и `closing_join` остаётся один.
+
+Вердикт: принято, проверено по стенду.
+
+### 10 (Important). Висячая ссылка в «What you take on»
+
+`riverpod.md:532`: «`Policy.droppable` loses the arguments of a second call, as
+the form shows» — формы больше не будет.
+
+Вердикт: принято.
+
+### 11 (Minor). Прочие факты
+
+Сходятся README (`:337`, `:379-382`, RU `:347`, `:392`), `gate.yml:470`,
+`check_translations.py:80-81`, решение 157; сторожей README в тестах `solo`
+нет. Якоря цитирует ещё таблица ловушек самой страницы (`riverpod.md:19-21`).
+Под «Unreleased» `CHANGELOG.md` нет раздела «Documentation». Вступление
+`riverpod.md:28` («Each section opens with the version riverpod's own API leads
+to») станет неправдой. Решение 142 перекрыто словом владельца — сослаться.
+
+Вердикт: принято.
+
+### Вопросы строителя
+
+Ревьюер назвал десять: состав (5, 6); какой ответ одного riverpod на странице
+и с какой защитой от пересборки; классы состояний (`PlayerController`
+из `bloc.md` закрыт на `Ready` с `copyWith`, `FirmwareController` требует
+`NotBroken` и `List<Chunk>`); `Provider` или `Provider.autoDispose` для новых
+мостов и не совпадут ли имена объявлений в подразделах (`POISONED`
+у `tool/doc_blocks.py`); откуда нотифаер берёт `Player` и `Ble`; источник
+`Lock`; фраза о ядре; замена `:532` и строка о ресурсе во вступлении; формат
+таблицы; какие драйверы остаются.
+
+Вердикт: принято; отвечаются после решения владельца о составе.
+
+### Вердикт ревьюера
+
+Нет в нынешнем виде; да после правок, и первая правка — критерий состава —
+требует решения автора с владельцем.
