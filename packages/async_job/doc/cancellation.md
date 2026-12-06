@@ -5,16 +5,14 @@ decides what happens to the operation behind it:
 
 ```dart
 Job<void>((ctx) async {
-  // The database client's own stop signal, cancelled with the job.
-  final stop = CancelToken();
-  ctx.onCancel(stop.cancel);
-
   // The wait ends at once; the read goes on, and its value is dropped.
   final rows = await ctx.abandonable(database.readAll);
 
-  // Waited for until the migration ends or stops at the token, and
-  // only then does the job give up.
-  await ctx.join(() => database.migrate(stop));
+  // Waited for until the migration ends or stops at the database
+  // client's own stop signal, which the cancellation sets; only then
+  // does the job give up.
+  final stop = CancelToken();
+  await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
 
   // The cancellation waits for the whole step, and the child it
   // runs is not cancelled; the next checkpoint throws it.
@@ -156,13 +154,11 @@ migration would have ended anyway.
 ### A token through `onCancel`
 
 The migration knows nothing about the job's cancellation: it listens only to
-its token. `onCancel` cancels the token together with the job:
+its token. The `onCancel` of `join` cancels the token together with the job:
 
 ```dart
 final stop = CancelToken();
-ctx.onCancel(stop.cancel);
-
-await ctx.join(() => database.migrate(stop));
+await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
 ```
 
 ```text
@@ -175,12 +171,15 @@ database closed
 outcome: Cancelled(manual)
 ```
 
-The callback given to `ctx.onCancel` runs synchronously when the job accepts
-the cancellation, before the body reaches a checkpoint. Here it cancels the
-token, the migration reads it before the third step and throws
-`DatabaseStopped`, and `join` waits for that before the job closes the
-database. A request to abort or a subscription to cancel goes through
-`onCancel` the same way. A stop that takes a while needs more, and
+The callback given to `onCancel` runs synchronously when the job accepts the
+cancellation while the migration runs, before the body reaches a checkpoint,
+and `join` lets go of it once the migration ends. Here it cancels the token,
+the migration reads it before the third step and throws `DatabaseStopped`, and
+`join` waits for that before the job closes the database. A request to abort or
+a subscription to cancel goes through `onCancel` the same way. A stop that has
+to hear the cancellation beyond one call registers with `ctx.onCancel`, which
+keeps it until the job ends or the function it returns takes it off. A stop
+that takes a while needs more, and
 [A stop that takes time](#a-stop-that-takes-time) at the end of the page shows
 what.
 
@@ -386,10 +385,9 @@ A cancellation throws `Cancelled`, so a clause for it comes first and rethrows:
 ```dart
 // The first attempt: the error the token causes is logged as a failure.
 final stop = CancelToken();
-ctx.onCancel(stop.cancel);
 
 try {
-  await ctx.join(() => database.migrate(stop));
+  await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
 } on Cancelled {
   rethrow;
 } on Exception catch (error) {
@@ -431,7 +429,7 @@ Whether the job is cancelled is a question for the job, not for the error:
 
 ```dart
 try {
-  await ctx.join(() => database.migrate(stop));
+  await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
 } on Exception catch (error) {
   ctx.check();
   ctx.log('migration failed: $error');
@@ -465,7 +463,7 @@ on a cancelled job in place of `ctx.check()`:
 
 ```dart
 try {
-  await ctx.join(() => database.migrate(stop));
+  await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
 } on Exception catch (error) {
   if (ctx.job.isCancelled) rethrow;
   ctx.log('migration failed: $error');
@@ -548,12 +546,11 @@ the errors page takes it apart.
 
 To end only after the device has stopped, the job waits with `join` for an
 operation the stop interrupts, here a recording that ends only once the device
-has stopped:
+has stopped, and hands the stop to the `onCancel` of that `join`:
 
 ```dart
 ctx.onDispose(device.release);
-ctx.onCancel(() => ctx.unattended(device.stop));
-await ctx.join(device.record);
+await ctx.join(device.record, onCancel: () => ctx.unattended(device.stop));
 ```
 
 ```text
@@ -563,10 +560,12 @@ device released
 outcome: Cancelled(manual)
 ```
 
-`join` waits until the stop has ended the recording, as it waits for the
-migration in [A token through `onCancel`](#a-token-through-oncancel). An
-operation that ends as soon as the stop begins leaves `join` nothing to wait
-for, and the job ends while the device is still stopping.
+Two things changed: `join` waits in place of `abandonable`, and the stop moved
+into its `onCancel`, since nothing but the recording needs it. `join` waits
+until the stop has ended the recording, as it waits for the migration in
+[A token through `onCancel`](#a-token-through-oncancel). An operation that ends
+as soon as the stop begins leaves `join` nothing to wait for, and the job ends
+while the device is still stopping.
 
 The stop goes through `ctx.unattended` and not straight into an `async`
 callback. `onCancel` takes a `void Function()`. Dart lets an `async` function
@@ -693,7 +692,10 @@ This is what happens:
    middle of a step of Dart code: the work needs no checkpoint of its own. A
    call into native code, such as `sleep`, ends first. `resume` lets the work
    run only once `onCancel` is in place, and `finally` unregisters it, so a job
-   that runs isolates one after another does not keep a kill for each.
+   that runs isolates one after another does not keep a kill for each. The
+   `onCancel` of the second `join` would not do: a cancellation the checkpoint
+   of that `join` takes, such as a rule of an engine, never reaches it, and the
+   isolate would stay paused.
 4. The second `join` waits for the answer, and a killed isolate answers with
    its exit. The job ends only once the isolate is dead, and `onDiscard`
    removes the file after it. The answer is a message, never an error, so on a

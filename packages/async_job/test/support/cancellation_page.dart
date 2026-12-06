@@ -14,16 +14,14 @@ import 'cancellation_stubs.dart';
 Job<void> opening() {
   // #docregion
   final job = Job<void>((ctx) async {
-    // The database client's own stop signal, cancelled with the job.
-    final stop = CancelToken();
-    ctx.onCancel(stop.cancel);
-
     // The wait ends at once; the read goes on, and its value is dropped.
     final rows = await ctx.abandonable(database.readAll);
 
-    // Waited for until the migration ends or stops at the token, and
-    // only then does the job give up.
-    await ctx.join(() => database.migrate(stop));
+    // Waited for until the migration ends or stops at the database
+    // client's own stop signal, which the cancellation sets; only then
+    // does the job give up.
+    final stop = CancelToken();
+    await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
 
     // The cancellation waits for the whole step, and the child it
     // runs is not cancelled; the next checkpoint throws it.
@@ -87,9 +85,7 @@ Job<Database> stopTheMigration() {
     );
     // #docregion
     final stop = CancelToken();
-    ctx.onCancel(stop.cancel);
-
-    await ctx.join(() => database.migrate(stop));
+    await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
     // #enddocregion
 
     return database;
@@ -177,10 +173,9 @@ Job<void> catchCancelledFirst() {
   final job = Job<void>(observer: printing, (ctx) async {
     // #docregion
     final stop = CancelToken();
-    ctx.onCancel(stop.cancel);
 
     try {
-      await ctx.join(() => database.migrate(stop));
+      await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
     } on Cancelled {
       rethrow;
     } on Exception catch (error) {
@@ -200,11 +195,10 @@ Job<void> catchCancelledFirst() {
 Job<void> askTheJob() {
   final job = Job<void>(observer: printing, (ctx) async {
     final stop = CancelToken();
-    ctx.onCancel(stop.cancel);
 
     // #docregion
     try {
-      await ctx.join(() => database.migrate(stop));
+      await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
     } on Exception catch (error) {
       ctx.check();
       // ignore: cascade_invocations
@@ -223,11 +217,10 @@ Job<void> askTheJob() {
 Job<void> rethrowOnACancelledJob() {
   final job = Job<void>(observer: printing, (ctx) async {
     final stop = CancelToken();
-    ctx.onCancel(stop.cancel);
 
     // #docregion
     try {
-      await ctx.join(() => database.migrate(stop));
+      await ctx.join(() => database.migrate(stop), onCancel: stop.cancel);
     } on Exception catch (error) {
       if (ctx.job.isCancelled) rethrow;
       ctx.log('migration failed: $error');
@@ -279,9 +272,7 @@ Job<void> waitForTheDevice() {
   final job = Job<void>(observer: printing, (ctx) async {
     // #docregion
     ctx.onDispose(device.release);
-    // ignore: cascade_invocations
-    ctx.onCancel(() => ctx.unattended(device.stop));
-    await ctx.join(device.record);
+    await ctx.join(device.record, onCancel: () => ctx.unattended(device.stop));
     // #enddocregion
   });
   return job;
