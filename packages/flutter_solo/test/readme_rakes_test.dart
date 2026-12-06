@@ -2141,8 +2141,10 @@ void main() {
               mode: SoloListenerMode.restart,
               listener: (ctx, context, text) async {
                 final token = _StopToken();
-                ctx.onCancel(token.stop);
-                await ctx.join(() => client.suggest(text, token));
+                await ctx.join(
+                  () => client.suggest(text, token),
+                  onCancel: token.stop,
+                );
               },
               child: const SizedBox(),
             ),
@@ -2163,8 +2165,9 @@ void main() {
         await query.close();
         _says(
           'A client that can stop its request takes a token instead: '
-          '`ctx.onCancel` cancels the token with the reaction, and '
-          '`ctx.join` waits only as long as the client takes to stop.',
+          '`ctx.join` waits for the request, its `onCancel` cancels the '
+          'token with the reaction, and the wait lasts only as long as the '
+          'client takes to stop.',
         );
         _says(
           'The error such a client throws when stopped is named once in '
