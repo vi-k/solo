@@ -2,6 +2,13 @@
 
 ### Added
 
+- `onCancel` of `JobContext.join`: a callback that hears a cancellation the job
+  accepts while the action runs, and only then, in the place of `ctx.onCancel`
+  around one call. It is let go of as the action ends, whatever its end, and a
+  cancellation the checkpoint of `join` takes before the action never reaches
+  it. The error the stopped call throws is thrown as before, and
+  `Job.isCancellationError` names it. A class that implements `JobContext` by
+  hand gains the parameter; one that extends `JobContextBase` inherits it.
 - `JobBase.holdsOwnTimeout`, for an engine: whether the cancellation a section
   holds is the request of the job's own deadline. A domain asks it to tell its
   deadline from a request with a `TimeoutCancelReason` given by hand, which the

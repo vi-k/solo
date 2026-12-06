@@ -48,8 +48,8 @@ abstract interface class JobContext {
   /// wait ends there with that [Cancelled], and [action] runs on: its result is
   /// dropped, and an error of its own goes to `onError` and on to the job's
   /// answer. **It ends the waiting, not the work:** for anything that must
-  /// actually stop — a device, a download, a write — hand the cancellation to
-  /// it through [onCancel] and wait for it to finish with [join].
+  /// actually stop — a device, a download, a write — wait for it with [join]
+  /// and hand the cancellation to it through the `onCancel` of that call.
   ///
   /// ```dart
   /// final db = await ctx.abandonable(
@@ -84,18 +84,20 @@ abstract interface class JobContext {
   /// on lets that error reach a future nobody awaits, and Dart hands it to the
   /// zone, past the job's observer.
   ///
+  /// [onCancel] hands that cancellation to the call's own stop while [action]
+  /// runs, as [JobContext.onCancel] does; the error the stopped call throws is
+  /// thrown all the same, and `Job.isCancellationError` names it.
+  ///
   /// ```dart
-  /// await ctx.join(() => device.write(chunk));
+  /// await ctx.join(() => device.write(chunk, stop), onCancel: stop.cancel);
   /// ```
   ///
   /// The value is dropped when the job gives up, unless [dispose] or [discard]
-  /// takes it. A value that did not reach the body is released on the spot,
-  /// and here that is awaited before the [Cancelled] is thrown, so the next job
-  /// starts with the resource gone; one that did goes on the cleanup stack, as
-  /// in [abandonable]. Passing both is an [ArgumentError]. The checkpoint after
-  /// [action] releases the value whatever it throws, a rule of a domain that
-  /// throws included. An error from the disposer goes to `onError` and on to
-  /// the job's answer, and the [Cancelled] is thrown all the same.
+  /// takes it; passing both is an [ArgumentError]. One that did not reach the
+  /// body, whatever the checkpoint after [action] threw, is released before
+  /// that is thrown, so the next job starts with the resource gone; one that
+  /// did goes on the cleanup stack, as in [abandonable]. An error from the
+  /// disposer goes to `onError` and on to the job's answer.
   ///
   /// See [A token through `onCancel`](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/cancellation.md#a-token-through-oncancel)
   /// on the cancellation page.
@@ -103,6 +105,7 @@ abstract interface class JobContext {
     FutureOr<T> Function() action, {
     FutureOr<void> Function(T value)? dispose,
     FutureOr<void> Function(T value)? discard,
+    void Function()? onCancel,
   });
 
   /// Runs [action] with the cancellation held back, and waits for it.
@@ -171,12 +174,11 @@ abstract interface class JobContext {
   /// and on to the job's answer; the cancellation itself is not affected and
   /// the other callbacks still run.
   ///
+  /// A stop for one call goes to the `onCancel` of its [join], which lets go
+  /// of it as the call ends; this one is for a stop that outlives a call.
+  ///
   /// ```dart
-  /// final token = CancelToken();
-  /// ctx.onCancel(token.cancel);
-  /// // The device stops by itself, and `join` waits for it to finish
-  /// // before the job ends and the next one starts.
-  /// await ctx.join(() => device.seek(position, cancelToken: token));
+  /// await ctx.join(() => device.write(chunk, stop), onCancel: stop.cancel);
   /// ```
   ///
   /// [callback] is synchronous, and only what it throws synchronously is
@@ -792,11 +794,22 @@ abstract class JobContextBase implements JobContext {
     FutureOr<T> Function() action, {
     FutureOr<void> Function(T value)? dispose,
     FutureOr<void> Function(T value)? discard,
+    void Function()? onCancel,
   }) async {
     throwIfFinished('join');
     _oneCleanupOnly(dispose, discard);
     check();
-    final result = await action();
+    // After the checkpoint, so a cancellation it takes finds no call to stop;
+    // before the action, so one the action makes at its start is heard.
+    final remove = onCancel == null
+        ? null
+        : addCancelCallback(_guardedCancelCallback(onCancel));
+    final T result;
+    try {
+      result = await action();
+    } finally {
+      remove?.call();
+    }
     if (_owner.bodyEnded && _inOwnFork) {
       // Called from work handed over with `unattended`, and that work is
       // waiting for the value: it is the receiver, on the body's terms. A job
@@ -1006,26 +1019,27 @@ abstract class JobContextBase implements JobContext {
   void Function() onCancel(void Function() callback) {
     throwIfFinished('register onCancel');
     throwIfCancelled();
-    void guarded() {
-      // A callback of the caller's, run from inside the core's own
-      // cancellation: its error belongs to `notifyError`, not to whoever
-      // happened to trigger the cancel.
-      try {
-        callback();
-      } on Object catch (error, stackTrace) {
-        if (error is StackOverflowError && _owner._outOfStack) {
-          // Not `onError`, and above all not the zone, while the core
-          // is unwinding a cascade that ran out of stack: see
-          // `JobBase.whenCancelled`, which keeps the same rule for the
-          // same reason.
-          rethrow;
-        }
-        notifyError(error, stackTrace);
-      }
-    }
-
-    return addCancelCallback(guarded);
+    return addCancelCallback(_guardedCancelCallback(callback));
   }
+
+  /// Wraps a cancel callback of the caller's, from [onCancel] or `join`.
+  ///
+  /// The callback runs from inside the core's own cancellation: its error
+  /// belongs to `notifyError`, not to whoever happened to trigger the cancel.
+  void Function() _guardedCancelCallback(void Function() callback) => () {
+    try {
+      callback();
+    } on Object catch (error, stackTrace) {
+      if (error is StackOverflowError && _owner._outOfStack) {
+        // Not `onError`, and above all not the zone, while the core
+        // is unwinding a cascade that ran out of stack: see
+        // `JobBase.whenCancelled`, which keeps the same rule for the
+        // same reason.
+        rethrow;
+      }
+      notifyError(error, stackTrace);
+    }
+  };
 
   /// Puts a registration on the cleanup stack of the owner.
   ///

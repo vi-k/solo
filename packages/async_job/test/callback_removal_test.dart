@@ -39,6 +39,33 @@ void main() {
       );
     });
 
+    test(
+      'thousands of calls of join with onCancel in flight in one job',
+      () async {
+        final release = Completer<void>();
+        final job = Job<int>((ctx) async {
+          final values = await [
+            for (var i = 0; i < count; i++)
+              ctx.join(() async {
+                await release.future;
+                return i;
+              }, onCancel: () {}),
+          ].wait;
+          return values.length;
+        });
+        await Future<void>.delayed(Duration.zero);
+        final watch = Stopwatch()..start();
+        release.complete();
+        expect(await job.value, count);
+        watch.stop();
+        expect(
+          watch.elapsedMilliseconds,
+          lessThan(bound),
+          reason: 'each call takes its cancel callback off without a search',
+        );
+      },
+    );
+
     test('thousands of listeners taken off in the order they came', () {
       final job = Job<void>((ctx) async {});
       final watch = Stopwatch()..start();
