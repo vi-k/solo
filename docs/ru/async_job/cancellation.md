@@ -625,7 +625,6 @@ outcome: Cancelled(manual)
 /// убивает.
 Future<T> runInIsolate<T>(JobContext ctx, T Function() work) async {
   final port = ReceivePort();
-  void Function()? unregister;
   final Object? message;
   try {
     final isolate = await ctx.join(
@@ -638,13 +637,13 @@ Future<T> runInIsolate<T>(JobContext ctx, T Function() work) async {
       ),
       discard: (isolate) => isolate.kill(priority: Isolate.immediate),
     );
-    unregister = ctx.onCancel(() => isolate.kill(priority: Isolate.immediate));
-    isolate.resume(isolate.pauseCapability!);
     // Первое сообщение и есть ответ: значение, ошибка или выход изолята,
     // убитого раньше, чем он ответил.
-    message = await ctx.join(() => port.first);
+    message = await ctx.join(() {
+      isolate.resume(isolate.pauseCapability!);
+      return port.first;
+    }, onCancel: () => isolate.kill(priority: Isolate.immediate));
   } finally {
-    unregister?.call();
     port.close();
   }
   return switch (message) {
@@ -688,14 +687,15 @@ outcome: Cancelled(manual)
    как только тот появился, и только после этого бросает отмену. Изолят
    умирает, не выполнив ни строки работы; без `discard` он так и остался бы
    на паузе.
-3. `onCancel` убивает изолят с `Isolate.immediate`, и тот останавливается
-   посреди шага Dart-кода: своих контрольных точек работе не нужно. Вызов
-   нативного кода, например `sleep`, сначала доходит до конца. `resume` пускает
-   работу только тогда, когда `onCancel` уже на месте, а `finally` его снимает,
-   чтобы задача, которая запускает изоляты один за другим, не копила
-   по убийству на каждый. `onCancel` второго `join` здесь не годится: отмена,
-   которую принимает точка проверки этого `join`, например правило движка,
-   до него не доходит, и изолят остался бы на паузе.
+3. `onCancel` второго `join` убивает изолят с `Isolate.immediate`, и тот
+   останавливается посреди шага Dart-кода: своих контрольных точек работе
+   не нужно. Вызов нативного кода, например `sleep`, сначала доходит до конца.
+   `resume` пускает работу только внутри этого `join`, когда его `onCancel` уже
+   на месте, а когда приходит ответ, `join` убийство отпускает, чтобы задача,
+   которая запускает изоляты один за другим, не копила по убийству на каждый.
+   Отмена, которую принимает точка проверки этого `join`, например правило
+   движка, застаёт изолят ещё на паузе, и его убивает `discard` первого `join`,
+   к этому времени уже лежащий на стеке очистки, когда задача кончается.
 4. Второй `join` ждёт ответа, а убитый изолят отвечает своим выходом. Задача
    кончается только тогда, когда изолят мёртв, и `onDiscard` удаляет файл уже
    после него. Ответ — сообщение, а не ошибка, поэтому на отменённой задаче

@@ -8,7 +8,8 @@
   cancellation the checkpoint of `join` takes before the action never reaches
   it. The error the stopped call throws is thrown as before, and
   `Job.isCancellationError` names it. A class that implements `JobContext` by
-  hand gains the parameter; one that extends `JobContextBase` inherits it.
+  hand must add the parameter to compile; one that extends `JobContextBase`
+  inherits it.
 - `JobBase.holdsOwnTimeout`, for an engine: whether the cancellation a section
   holds is the request of the job's own deadline. A domain asks it to tell its
   deadline from a request with a `TimeoutCancelReason` given by hand, which the

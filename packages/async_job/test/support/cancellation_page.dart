@@ -295,7 +295,6 @@ Job<void> joinTheBuild() {
 /// cancellation of [ctx] kills.
 Future<T> runInIsolate<T>(JobContext ctx, T Function() work) async {
   final port = ReceivePort();
-  void Function()? unregister;
   final Object? message;
   try {
     final isolate = await ctx.join(
@@ -308,13 +307,13 @@ Future<T> runInIsolate<T>(JobContext ctx, T Function() work) async {
       ),
       discard: (isolate) => isolate.kill(priority: Isolate.immediate),
     );
-    unregister = ctx.onCancel(() => isolate.kill(priority: Isolate.immediate));
-    isolate.resume(isolate.pauseCapability!);
     // The first message is the answer: the value, the error, or the exit of
     // an isolate killed before it answered.
-    message = await ctx.join(() => port.first);
+    message = await ctx.join(() {
+      isolate.resume(isolate.pauseCapability!);
+      return port.first;
+    }, onCancel: () => isolate.kill(priority: Isolate.immediate));
   } finally {
-    unregister?.call();
     port.close();
   }
   return switch (message) {

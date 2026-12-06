@@ -625,7 +625,6 @@ function below takes the place of `Isolate.run` for synchronous work:
 /// cancellation of [ctx] kills.
 Future<T> runInIsolate<T>(JobContext ctx, T Function() work) async {
   final port = ReceivePort();
-  void Function()? unregister;
   final Object? message;
   try {
     final isolate = await ctx.join(
@@ -638,13 +637,13 @@ Future<T> runInIsolate<T>(JobContext ctx, T Function() work) async {
       ),
       discard: (isolate) => isolate.kill(priority: Isolate.immediate),
     );
-    unregister = ctx.onCancel(() => isolate.kill(priority: Isolate.immediate));
-    isolate.resume(isolate.pauseCapability!);
     // The first message is the answer: the value, the error, or the exit of
     // an isolate killed before it answered.
-    message = await ctx.join(() => port.first);
+    message = await ctx.join(() {
+      isolate.resume(isolate.pauseCapability!);
+      return port.first;
+    }, onCancel: () => isolate.kill(priority: Isolate.immediate));
   } finally {
-    unregister?.call();
     port.close();
   }
   return switch (message) {
@@ -688,14 +687,15 @@ This is what happens:
    isolate to `discard` as soon as it exists and throws the cancellation after
    that. The isolate dies without running a line of the work; without the
    `discard` it would stay paused for good.
-3. `onCancel` kills the isolate with `Isolate.immediate`, which stops it in the
-   middle of a step of Dart code: the work needs no checkpoint of its own. A
-   call into native code, such as `sleep`, ends first. `resume` lets the work
-   run only once `onCancel` is in place, and `finally` unregisters it, so a job
-   that runs isolates one after another does not keep a kill for each. The
-   `onCancel` of the second `join` would not do: a cancellation the checkpoint
-   of that `join` takes, such as a rule of an engine, never reaches it, and the
-   isolate would stay paused.
+3. The `onCancel` of the second `join` kills the isolate with
+   `Isolate.immediate`, which stops it in the middle of a step of Dart code:
+   the work needs no checkpoint of its own. A call into native code, such as
+   `sleep`, ends first. `resume` lets the work run only inside that `join`,
+   once its `onCancel` is in place, and `join` lets go of the kill as the
+   answer comes, so a job that runs isolates one after another does not keep a
+   kill for each. A cancellation the checkpoint of that `join` takes, such as a
+   rule of an engine, finds the isolate still paused, and the `discard` of the
+   first `join`, on the cleanup stack by then, kills it as the job ends.
 4. The second `join` waits for the answer, and a killed isolate answers with
    its exit. The job ends only once the isolate is dead, and `onDiscard`
    removes the file after it. The answer is a message, never an error, so on a
