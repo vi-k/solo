@@ -12,7 +12,7 @@ apart:
 
 | The trap in riverpod | What answers it | Where |
 | --- | --- | --- |
-| A `Ref` used after an `await` in a method of a notifier, a field checked against the current call | A method of a controller holds no `Ref`, and the `emit` of a cancelled job never reaches the state | [A notifier that starts again](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/riverpod-and-bloc.md#a-notifier-that-starts-again) |
+| A `Ref` used after an `await` in a method of a notifier, a field checked against the current call | The next call cancels the job kept in a field, and a check of that field before the write keeps a cancelled job off the state | [A notifier that starts again](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/riverpod-and-bloc.md#a-notifier-that-starts-again) |
 | A provider disposed while its work runs | `ref.onDispose(job.cancel)` | [A provider that is gone](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/riverpod-and-bloc.md#a-provider-that-is-gone) |
 | A debounce made of a flag and a throw after the disposal | `ctx.pause` in a job under the provider; in `solo`, `accumulate` with `debounce` | [A pause of the job](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/time.md#a-pause-of-the-job), [A search that fires on every keystroke](accumulation.md#a-search-that-fires-on-every-keystroke) |
 | The state of a controller on the screen | `ref.notifyListeners` and `select` | [A controller under a provider](#a-controller-under-a-provider) |
@@ -60,6 +60,7 @@ final class Camera extends Solo<CameraState> {
   Job<void> open() => enqueue<CameraState, void>(
     key: #camera,
     policy: Policy.restart,
+    canStart: (state) => state is! Ready,
     ifCancelled: (state, cancelled) => const Closed(),
     (ctx) async {
       ctx.emit(const Opening());
@@ -85,8 +86,10 @@ final class Camera extends Solo<CameraState> {
 cancelled meanwhile, and its `discard` closes a device that arrives for a job
 that did not end `Done`. `ifCancelled` puts the camera back to `Closed` when
 the job is cancelled — by the next `open()`, under `Policy.restart`, or by the
-controller's `close()`. A device in `Ready` is the controller's, not a job's,
-and `close()` does not close it: `onClose` does, once every job of the
+controller's `close()`. `canStart` drops an `open()` on a camera already
+`Ready`: its job would emit `Opening` over the device that `Ready` holds, and
+nothing would close that one. A device in `Ready` is the controller's, not a
+job's, and `close()` does not close it: `onClose` does, once every job of the
 controller is over. A controller whose closing is a job of its own, one that
 waits for the hardware, is in
 [Disposing of the camera](camera.md#disposing-of-the-camera). The traces show

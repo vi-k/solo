@@ -195,6 +195,10 @@ String shown(CameraState state) => switch (state) {
 };
 
 int rebuilds = 0;
+// The devices open when the screen leaves, and after the provider is gone
+// but before the container is.
+Set<int> aliveAtLeave = {};
+Set<int> aliveBeforeDispose = {};
 
 Future<Outcome<void>?> leave(int milliseconds) async {
   final seen = <String>[];
@@ -216,9 +220,11 @@ Future<Outcome<void>?> leave(int milliseconds) async {
     opened = container.read(camera).open();
     await delay(milliseconds);
     print('screen left at $milliseconds ms');
+    aliveAtLeave = {...alive};
     builder.close();
     screen.close();
     await delay(200);
+    aliveBeforeDispose = {...alive};
     container.dispose();
   });
   print('outcome: ${opened?.outcome}');
@@ -271,6 +277,14 @@ Future<void> scenario() async {
       '$rebuilds');
   final late = await leave(80);
   require(late is Done, 'the opening was over: $late');
+  require(
+    aliveAtLeave.length == 1,
+    'the device in Ready is open while the screen shows it: $aliveAtLeave',
+  );
+  require(
+    aliveBeforeDispose.isEmpty,
+    'the provider going closes the device: $aliveBeforeDispose',
+  );
   require(alive.isEmpty, 'onClose closes the open device: $alive');
   require(zone.isEmpty, 'nothing reaches the zone: $zone');
 }
@@ -297,6 +311,24 @@ Future<void> scenario() async {
     'close() waits for the opening: $closed',
   );
   require(opened?.outcome is Cancelled, 'the closing cancels the opening');
+  require(zone.isEmpty, 'nothing reaches the zone: $zone');
+
+  // A second open() on a camera already open: the device in Ready must not
+  // be lost to it.
+  log.clear();
+  Job<void>? again;
+  await guarded(() async {
+    final controller = Camera();
+    await controller.open().done;
+    again = controller.open();
+    await again!.done;
+    await controller.close();
+  });
+  require(
+    again?.outcome is Cancelled,
+    'an open camera is not opened again: ${again?.outcome}',
+  );
+  require(alive.isEmpty, 'no device is left open: $alive, $log');
   require(zone.isEmpty, 'nothing reaches the zone: $zone');
 }
 '''
