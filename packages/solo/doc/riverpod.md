@@ -184,8 +184,10 @@ holds the state, and the state is a type of the controller, not an
 controller, and the `removeListener` in its `onDispose` is not optional.
 
 The provider decides how long the controller lives. A `ref.read` of an
-`autoDispose` provider with no listener makes a controller and disposes of it
-right away, and the job it was asked for ends `Cancelled`:
+`autoDispose` provider with no listener makes a controller and does not keep
+it: riverpod disposes of the provider at the end of the event loop's next turn,
+unless a listener has come by then. The opening of the camera takes longer, and
+the job it was asked for ends `Cancelled`:
 
 ```text
 read without a listener

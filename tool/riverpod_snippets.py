@@ -12,7 +12,10 @@ Usage, from the repository root:
     python3 tool/riverpod_snippets.py [workdir]
     python3 tool/riverpod_snippets.py --list
 
-The default workdir is /tmp/riverpod-check. It creates one package,
+The default workdir is /tmp/riverpod-check. A workdir used before keeps
+only the drivers of this run: the script removes the ones its last run
+wrote, by the list in bin/v/.written, and stops on a driver it did not
+write. It creates one package,
 riverpod_check, with a path dependency on packages/solo and an override
 on packages/async_job. Then:
 
@@ -340,7 +343,7 @@ FILES['camera_join'] = (
 CLOSING = HEAD + STATES + CAMERA + ANSWER
 
 # A read with no listener: the provider makes the controller and disposes
-# of it at once, and the opening ends cancelled.
+# of it before the opening is over, and the opening ends cancelled.
 FILES['cost_read'] = CLOSING + DEVICE + '''
 Future<void> scenario() async {
   Job<void>? opened;
@@ -356,6 +359,25 @@ Future<void> scenario() async {
   print('device: ${log.join(', ')}');
   require(outcome is Cancelled, 'the controller closed at once: $outcome');
   require(alive.isEmpty, 'the device opened late is closed: $alive');
+  require(zone.isEmpty, 'nothing reaches the zone: $zone');
+
+  // The disposal waits for the event loop: a listener that comes in the
+  // same turn as the read keeps the controller, and the opening ends Done.
+  Job<void>? kept;
+  await guarded(() async {
+    final container = ProviderContainer();
+    kept = container.read(camera).open();
+    final screen = container.listen(camera, (_, _) {});
+    await delay(200);
+    screen.close();
+    await delay(200);
+    container.dispose();
+  });
+  require(
+    kept?.outcome is Done,
+    'a listener in the same turn keeps the controller: ${kept?.outcome}',
+  );
+  require(alive.isEmpty, 'onClose closes the device: $alive');
   require(zone.isEmpty, 'nothing reaches the zone: $zone');
 }
 ''' + RUNNER
@@ -405,8 +427,23 @@ assert not unbuilt, f'blocks of the page no driver builds: {unbuilt}'
 
 d = f'{ROOT}/riverpod_check/bin/v'
 os.makedirs(d, exist_ok=True)
+# A driver the page no longer has would still run from a workdir used
+# before. The script removes the drivers its last run wrote, by the list it
+# kept, and refuses a driver it did not write: that one is not its to delete.
+written = f'{d}/.written'
+before = open(written).read().split() if os.path.exists(written) else []
+for name in before:
+    if name not in FILES and os.path.exists(f'{d}/{name}.dart'):
+        os.remove(f'{d}/{name}.dart')
+strangers = sorted(
+    name for name in os.listdir(d)
+    if name.endswith('.dart') and name[:-len('.dart')] not in FILES)
+if strangers:
+    sys.exit(f'{d} holds drivers this script did not write: {strangers}; '
+             'give it an empty workdir')
 for key, body in FILES.items():
     open(f'{d}/{key}.dart', 'w').write(body)
+open(written, 'w').write('\n'.join(FILES) + '\n')
 
 open(f'{ROOT}/riverpod_check/pubspec.yaml', 'w').write(PUBSPEC)
 # The rules of solo itself: a fragment that passes here would pass inside
