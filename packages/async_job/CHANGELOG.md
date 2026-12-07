@@ -1,4 +1,4 @@
-## Unreleased
+## 1.1.0
 
 ### Added
 
@@ -10,6 +10,9 @@
   `Job.isCancellationError` names it. A class that implements `JobContext` by
   hand must add the parameter to compile; one that extends `JobContextBase`
   inherits it.
+
+### Engine protocol
+
 - `JobBase.holdsOwnTimeout`, for an engine: whether the cancellation a section
   holds is the request of the job's own deadline. A domain asks it to tell its
   deadline from a request with a `TimeoutCancelReason` given by hand, which the
