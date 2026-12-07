@@ -84,9 +84,9 @@ abstract interface class JobContext {
   /// on lets that error reach a future nobody awaits, and Dart hands it to the
   /// zone, past the job's observer.
   ///
-  /// [onCancel] hands that cancellation to the call's own stop while [action]
-  /// runs, as [JobContext.onCancel] does; the error the stopped call throws is
-  /// thrown all the same, and `Job.isCancellationError` names it.
+  /// [onCancel] hands that cancellation to the call's own stop until [action]
+  /// has handed this call its value, as [JobContext.onCancel] does; the error
+  /// the stopped call throws is thrown, and `Job.isCancellationError` names it.
   ///
   /// ```dart
   /// await ctx.join(() => device.write(chunk, stop), onCancel: stop.cancel);
@@ -807,7 +807,12 @@ abstract class JobContextBase implements JobContext {
         : addCancelCallback(_guardedCancelCallback(onCancel));
     final T result;
     try {
-      result = await action();
+      final pending = action();
+      // A value the action returned at once ends it here: the await below
+      // still yields, and a cancellation in that turn must not stop a call
+      // that is over. A future ends it once it hands join the value.
+      if (pending is! Future<T>) remove?.call();
+      result = await pending;
     } finally {
       remove?.call();
     }

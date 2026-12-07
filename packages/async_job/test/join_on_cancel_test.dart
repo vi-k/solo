@@ -175,6 +175,46 @@ void main() {
       });
     });
 
+    test('after a value the action returns at once, before join goes on', () {
+      fakeAsync((async) {
+        final log = <String>[];
+        late final Job<void> job;
+        job = Job<void>((ctx) async {
+          final pending = ctx.join<int>(
+            () => 7,
+            onCancel: () => log.add('stop'),
+          );
+          // The action is over; join has not gone on yet.
+          job.cancel().ignore();
+          await pending;
+        });
+        async.flushMicrotasks();
+        expect(log, isEmpty);
+        expect(job.outcome, isA<Cancelled>());
+      });
+    });
+
+    test('but a future lets it go only once join has its value', () {
+      fakeAsync((async) {
+        final log = <String>[];
+        final completer = Completer<int>();
+        final job = Job<void>((ctx) async {
+          await ctx.join<int>(
+            () => completer.future,
+            onCancel: () => log.add('stop'),
+          );
+        });
+        async.flushMicrotasks();
+        // The future is completed, but join hears it in a later turn: the
+        // call is still the action's until then.
+        completer.complete(7);
+        job.cancel().ignore();
+        async.flushMicrotasks();
+        expect(log, ['stop']);
+        expect(job.outcome, isA<Cancelled>());
+      });
+    });
+
     test('after a synchronous throw of the action', () {
       fakeAsync((async) {
         final log = <String>[];

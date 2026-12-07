@@ -3,16 +3,20 @@
 ### Added
 
 - `onCancel` of `JobContext.join`: a callback that hears a cancellation the job
-  accepts while the action runs, and only then, in the place of `ctx.onCancel`
-  around one call. It is let go of as the action ends, whatever its end, and a
-  cancellation the checkpoint of `join` takes before the action never reaches
-  it. The error the stopped call throws is thrown as before, and
-  `Job.isCancellationError` names it. A class that implements `JobContext` by
-  hand must add the parameter to compile; one that extends `JobContextBase`
-  inherits it.
+  accepts until the action has handed `join` its value, and only then, in the
+  place of `ctx.onCancel` around one call. It is let go of as the action ends,
+  whatever its end: a value the action returns at once lets it go there, a
+  future once `join` has its value. A cancellation the checkpoint of `join`
+  takes before the action never reaches it. The error the stopped call throws
+  is thrown as before, and a `Job.isCancellationError` filter can name it. A
+  class that implements `JobContext` by hand must add the parameter to compile;
+  one that extends `JobContextBase` and leaves `join` alone inherits it.
 
 ### Engine protocol
 
+- `onCancel` of `JobContext.join`, for an engine that overrides `join`: the
+  override must take the parameter to compile, and hand it on to the `join` it
+  delegates to.
 - `JobBase.holdsOwnTimeout`, for an engine: whether the cancellation a section
   holds is the request of the job's own deadline. A domain asks it to tell its
   deadline from a request with a `TimeoutCancelReason` given by hand, which the
@@ -51,6 +55,12 @@
   Such a rule completes what the body awaits with a `Completer.sync`. The child
   used to start past the end of the body, and a parent with no other child
   running had already finished without waiting for it.
+- A group reads whether a branch runs or is over from the status the core
+  keeps, not from the `isRunning` and `isFinished` an engine may override, and
+  an error of `pendingCancel` while a group tells a refusal goes to the job as
+  an error of the engine: the group still stops its other branches and fails
+  with the error of the rule. Such a getter that threw used to throw the group
+  out before it stopped them.
 
 ## 1.0.6
 
