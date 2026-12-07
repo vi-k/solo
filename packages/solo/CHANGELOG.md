@@ -116,6 +116,12 @@
   a parent with no other child running had already finished without waiting for
   it.
 
+### Documentation
+
+- `doc/riverpod.md` keeps the bridge of a controller under a provider and what
+  it costs; the sections on a camera, a form and a price are gone, and the
+  side-by-side scenarios stay on `doc/vs-bloc.md`.
+
 ## 2.1.1
 
 ### Fixed
