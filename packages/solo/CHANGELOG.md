@@ -1,4 +1,4 @@
-## 2.2.0
+## Unreleased
 
 This package re-exports `async_job` whole, so the changes of the core are this
 package's too: see
@@ -6,8 +6,7 @@ package's too: see
 
 ### Added
 
-- Requires `async_job` 1.1 (`>=1.1.0 <1.2.0`), whose `onCancel` of
-  `JobContext.join` this package re-exports: the `ctx.join` of a body takes it.
+- Requires `async_job` 1.1 (`>=1.1.0 <1.2.0`), and re-exports what it adds.
 
 ### Changed
 
@@ -28,7 +27,9 @@ package's too: see
   made on the line `close: the drain gives way` no longer repeats that line.
 - A state set by a `Solo.debug` callback on the `state:` line of another change
   is taken before that change, and `onChange`, the observers and the listeners
-  hear the two in that order instead of hearing the older one last.
+  hear the two in that order instead of hearing the older one last. A
+  correction of `ifFailed` or `ifCancelled` whose right that state takes away
+  is dropped, and they hear the state set on the line alone.
 - A job whose end a `Solo.debug` line announces ends that way: dropped by a
   closed controller, as a duplicate of `Policy.droppable`, replaced by
   `Policy.keepLatest` or `Policy.restart`, turned down by its start rules, or

@@ -85,8 +85,8 @@ abstract interface class JobContext {
   /// zone, past the job's observer.
   ///
   /// [onCancel] hands that cancellation to the call's own stop until [action]
-  /// has handed this call its value, as [JobContext.onCancel] does; the error
-  /// the stopped call throws is thrown, and `Job.isCancellationError` names it.
+  /// has handed this call its value, as [JobContext.onCancel] does; a
+  /// `Job.isCancellationError` filter can name what the stopped call throws.
   ///
   /// ```dart
   /// await ctx.join(() => device.write(chunk, stop), onCancel: stop.cancel);

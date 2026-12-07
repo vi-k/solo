@@ -1,4 +1,5 @@
-# Until async_job 1.1.0 and solo 2.2.0 are published.
+# Until async_job 1.1.0 and solo 2.2.0 are published; the one on
+# async_job until a scopo for async_job 1.1 is.
 dependency_overrides:
   async_job:
     path: ../async_job
