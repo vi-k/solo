@@ -1,4 +1,13 @@
-## Unreleased
+## 2.2.0
+
+This package re-exports `async_job` whole, so the changes of the core are this
+package's too: see
+[the `async_job` changelog](https://github.com/vi-k/solo/blob/main/packages/async_job/CHANGELOG.md).
+
+### Added
+
+- Requires `async_job` 1.1 (`>=1.1.0 <1.2.0`), whose `onCancel` of
+  `JobContext.join` this package re-exports: the `ctx.join` of a body takes it.
 
 ### Changed
 
