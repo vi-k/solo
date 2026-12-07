@@ -85,7 +85,7 @@ abstract interface class JobContext {
   /// zone, past the job's observer.
   ///
   /// [onCancel] hands that cancellation to the call's own stop until [action]
-  /// has handed this call its value, as [JobContext.onCancel] does; a
+  /// hands this call its value or error, as [JobContext.onCancel] does; a
   /// `Job.isCancellationError` filter can name what the stopped call throws.
   ///
   /// ```dart
@@ -802,7 +802,7 @@ abstract class JobContextBase implements JobContext {
     check();
     // After the checkpoint, so a cancellation it takes finds no call to stop;
     // before the action, so one the action makes at its start is heard.
-    final remove = onCancel == null
+    var remove = onCancel == null
         ? null
         : addCancelCallback(_guardedCancelCallback(onCancel));
     final T result;
@@ -810,8 +810,13 @@ abstract class JobContextBase implements JobContext {
       final pending = action();
       // A value the action returned at once ends it here: the await below
       // still yields, and a cancellation in that turn must not stop a call
-      // that is over. A future ends it once it hands join the value.
-      if (pending is! Future<T>) remove?.call();
+      // that is over. A future ends it once it hands join the value. Either
+      // way the remover is called once: one an engine wraps may not take a
+      // second call.
+      if (pending is! Future<T>) {
+        remove?.call();
+        remove = null;
+      }
       result = await pending;
     } finally {
       remove?.call();

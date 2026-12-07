@@ -1,3 +1,12 @@
+## Unreleased
+
+### Fixed
+
+- `JobContext.join` with `onCancel` lets go of the callback once. A value the
+  action returned at once had it let go of twice, and an engine whose override
+  of `addCancelCallback` hands out a remover that takes no second call failed a
+  call that had succeeded and lost the value without its `dispose`.
+
 ## 1.1.0
 
 ### Added

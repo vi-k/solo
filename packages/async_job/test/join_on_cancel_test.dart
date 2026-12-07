@@ -61,6 +61,42 @@ final class _CallFailed implements Exception {
   const _CallFailed();
 }
 
+/// A job whose context counts the calls of the removers it hands out, the
+/// way an engine that wraps [JobContextBase.addCancelCallback] would.
+final class _CountingJob extends JobBase<void> implements ChildJob<void> {
+  final Future<void> Function(JobContext ctx) _body;
+
+  late final _CountingContext context;
+
+  _CountingJob(this._body);
+
+  /// Starts the body the way an engine would.
+  void launch() => start();
+
+  @override
+  JobContextBase createContext() => context = _CountingContext(this);
+
+  @override
+  Future<void> execute(covariant _CountingContext ctx) => _body(ctx);
+}
+
+/// The context that goes with [_CountingJob].
+final class _CountingContext extends JobContextBase {
+  /// How many times a remover this context handed out was called.
+  int removals = 0;
+
+  _CountingContext(super.job);
+
+  @override
+  void Function() addCancelCallback(void Function() callback) {
+    final remove = super.addCancelCallback(callback);
+    return () {
+      removals++;
+      remove();
+    };
+  }
+}
+
 void main() {
   test('the callback hears a cancellation while the action runs, and join '
       'waits for the action', () {
@@ -211,6 +247,27 @@ void main() {
         job.cancel().ignore();
         async.flushMicrotasks();
         expect(log, ['stop']);
+        expect(job.outcome, isA<Cancelled>());
+      });
+    });
+
+    test('nor after a future that a sync completer completes', () {
+      fakeAsync((async) {
+        final log = <String>[];
+        final completer = Completer<int>.sync();
+        final job = Job<void>((ctx) async {
+          await ctx.join<int>(
+            () => completer.future,
+            onCancel: () => log.add('stop'),
+          );
+          await ctx.abandonable(() => delay(50));
+        });
+        async.flushMicrotasks();
+        // A sync completer hands join the value inside `complete`.
+        completer.complete(7);
+        job.cancel().ignore();
+        async.flushTimers();
+        expect(log, isEmpty);
         expect(job.outcome, isA<Cancelled>());
       });
     });
@@ -407,6 +464,30 @@ void main() {
       expect(log, ['action ended', 'returned']);
     });
   });
+
+  for (final kind in ['a value', 'a future', 'a throw']) {
+    test('join calls the remover once after $kind', () {
+      fakeAsync((async) {
+        final job = _CountingJob((ctx) async {
+          try {
+            await ctx.join<int>(
+              () => switch (kind) {
+                'a value' => 7,
+                'a future' => Future.value(7),
+                _ => throw const _CallFailed(),
+              },
+              onCancel: () {},
+            );
+          } on _CallFailed {
+            // The throw is the point of the case.
+          }
+        })..launch();
+        async.flushMicrotasks();
+        expect(job.context.removals, 1);
+        expect(job.outcome, isA<Done<void>>());
+      });
+    });
+  }
 
   test('two calls with one callback each keep their own registration', () {
     fakeAsync((async) {
