@@ -811,11 +811,13 @@ abstract class JobContextBase implements JobContext {
       // A value the action returned at once ends it here: the await below
       // still yields, and a cancellation in that turn must not stop a call
       // that is over. A future ends it once it hands join the value. Either
-      // way the remover is called once: one an engine wraps may not take a
-      // second call.
+      // way the remover is called once, dropped before the call so that one
+      // that throws is not called again in `finally`: one an engine wraps
+      // may not take a second call.
       if (pending is! Future<T>) {
-        remove?.call();
+        final early = remove;
         remove = null;
+        early?.call();
       }
       result = await pending;
     } finally {

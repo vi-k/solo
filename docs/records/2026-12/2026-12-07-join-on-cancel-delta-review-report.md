@@ -5,6 +5,7 @@
 > (`9c312245`, находка C1 первого круга), codex `gpt-6.2-sol`, `xhigh`, слово
 > в слово, с вердиктами.
 > **Связанные записи:** `2026-12-07-releases-prep-review-report.md`,
+> `2026-12-07-join-on-cancel-delta-3-review-report.md`,
 > `2026-12-07-async-job-1-1-0-release-report.md`.
 
 # Круг по дельте: снятие `onCancel` у `join`
@@ -199,7 +200,9 @@ cp: <каталог отчёта>/review.md: Operation not permitted
 `… a future` и `… a throw` в `join_on_cancel_test.dart`: на коде до правки
 красный первый — «Expected: <1>, Actual: <2>». Пункт «Fixed» в «Unreleased»
 CHANGELOG ядра и перевода; в опубликованный 1.1.0 правка не попала, выйдет
-следующим выпуском ядра по слову владельца.
+следующим выпуском ядра по слову владельца. Третий круг по этой правке —
+`2026-12-07-join-on-cancel-delta-3-review-report.md`: P1/P2 нет, Minor
+о бросающем remover исправлена тестом.
 
 ## Minor
 

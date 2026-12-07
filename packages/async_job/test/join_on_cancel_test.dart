@@ -61,20 +61,31 @@ final class _CallFailed implements Exception {
   const _CallFailed();
 }
 
+/// The error of a remover that throws, with the number of its call.
+final class _RemoverFailed implements Exception {
+  final int call;
+
+  const _RemoverFailed(this.call);
+}
+
 /// A job whose context counts the calls of the removers it hands out, the
 /// way an engine that wraps [JobContextBase.addCancelCallback] would.
 final class _CountingJob extends JobBase<void> implements ChildJob<void> {
   final Future<void> Function(JobContext ctx) _body;
 
+  /// Whether a remover throws once it has let go of its callback.
+  final bool throwOnRemove;
+
   late final _CountingContext context;
 
-  _CountingJob(this._body);
+  _CountingJob(this._body, {this.throwOnRemove = false});
 
   /// Starts the body the way an engine would.
   void launch() => start();
 
   @override
-  JobContextBase createContext() => context = _CountingContext(this);
+  JobContextBase createContext() =>
+      context = _CountingContext(this, throwOnRemove: throwOnRemove);
 
   @override
   Future<void> execute(covariant _CountingContext ctx) => _body(ctx);
@@ -82,10 +93,13 @@ final class _CountingJob extends JobBase<void> implements ChildJob<void> {
 
 /// The context that goes with [_CountingJob].
 final class _CountingContext extends JobContextBase {
+  /// Whether a remover throws once it has let go of its callback.
+  final bool throwOnRemove;
+
   /// How many times a remover this context handed out was called.
   int removals = 0;
 
-  _CountingContext(super.job);
+  _CountingContext(super.job, {required this.throwOnRemove});
 
   @override
   void Function() addCancelCallback(void Function() callback) {
@@ -93,6 +107,7 @@ final class _CountingContext extends JobContextBase {
     return () {
       removals++;
       remove();
+      if (throwOnRemove) throw _RemoverFailed(removals);
     };
   }
 }
@@ -488,6 +503,22 @@ void main() {
       });
     });
   }
+
+  test('join calls a remover that throws once, and throws its error', () {
+    fakeAsync((async) {
+      final errors = <Object>[];
+      final job = _CountingJob((ctx) async {
+        try {
+          await ctx.join<int>(() => 7, onCancel: () {});
+        } on _RemoverFailed catch (error) {
+          errors.add(error);
+        }
+      }, throwOnRemove: true)..launch();
+      async.flushMicrotasks();
+      expect(job.context.removals, 1);
+      expect(errors, [isA<_RemoverFailed>().having((e) => e.call, 'call', 1)]);
+    });
+  });
 
   test('two calls with one callback each keep their own registration', () {
     fakeAsync((async) {
