@@ -80,8 +80,6 @@ def replaced(source, old, new, count=1):
 
 
 CONTROLLER = 'a-controller-under-a-provider'
-CAMERA_SECTION = 'a-camera-closed-when-the-scree'
-FORM = 'a-form-sent-once'
 
 HEAD = """import 'dart:async';
 
@@ -89,9 +87,6 @@ import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:solo/solo.dart';
 """
-
-# The drivers of riverpod alone, without a controller.
-RIVERPOD_HEAD = HEAD.replace("import 'package:solo/solo.dart';\n", '')
 
 # The drivers of a controller alone, without riverpod.
 SOLO_HEAD = HEAD.replace("import 'package:riverpod/riverpod.dart';\n", '')
@@ -233,36 +228,6 @@ Future<Outcome<void>?> leave(int milliseconds) async {
 }
 '''
 
-# A screen that listens to a provider of the device itself and leaves
-# `milliseconds` in, under an observer that keeps what fails. It prints the
-# device log.
-WATCHER = '''
-final failed = <Object>[];
-
-final class Watcher extends ProviderObserver {
-  @override
-  void providerDidFail(
-    ProviderObserverContext context,
-    Object error,
-    StackTrace stackTrace,
-  ) => failed.add(error);
-}
-
-Future<void> leave(int milliseconds) async {
-  failed.clear();
-  await guarded(() async {
-    final container = ProviderContainer(observers: [Watcher()]);
-    final screen = container.listen(camera, (_, _) {});
-    await delay(milliseconds);
-    print('screen left at $milliseconds ms');
-    screen.close();
-    await delay(200);
-    container.dispose();
-  });
-  print('device: ${log.join(', ')}');
-}
-'''
-
 STATES = snips[f'{CONTROLLER}/CameraState']
 assert STATES is snips[f'{CONTROLLER}/Ready']
 CAMERA = snips[f'{CONTROLLER}/Camera']
@@ -304,61 +269,6 @@ Future<void> scenario() async {
   require(alive.isEmpty, 'the device opened late is closed: $alive');
   require(rebuilds == 0, 'the widget with SoloBuilder is not rebuilt: '
       '$rebuilds');
-}
-''' + RUNNER)
-
-# ----------------------------------------------------------------- camera
-# riverpod alone: the screen leaves 10 ms in, while the device opens, and
-# the provider registers its cleanup only after the await.
-FILES['camera_naive'] = (
-    RIVERPOD_HEAD + snips[f'{CAMERA_SECTION}/the-first-attempt/'
-                 'the-first-attempt-the-cleanup-']
-    + DEVICE + WATCHER + '''
-Future<void> scenario() async {
-  await leave(10);
-  final names = failed.map((error) => '${error.runtimeType}');
-  print('observer: ${names.isEmpty ? 'nothing' : names.join(', ')}');
-  require(alive.length == 1, 'the device stays open: $alive');
-  require(zone.isEmpty, 'nothing reaches the zone: $zone');
-  require(names.isEmpty, 'the late onDispose reaches no observer: $names');
-}
-''' + RUNNER)
-
-# riverpod's own recipe: a flag set on disposal before the await. The
-# screen leaves while the device opens, and after it opened.
-FILES['camera_flag'] = (
-    RIVERPOD_HEAD + snips[f'{CAMERA_SECTION}/a-flag-before-the-await/'
-                 'final-camera-futureprovider-au']
-    + DEVICE + WATCHER + '''
-Future<void> scenario() async {
-  await leave(10);
-  require(alive.isEmpty, 'leaving while it opens closes it: $alive');
-  await leave(80);
-  require(alive.isEmpty, 'leaving after it opened closes it: $alive');
-  require(zone.isEmpty, 'nothing reaches the zone: $zone');
-}
-''' + RUNNER)
-
-# The controller of the first section, left 80 ms in: the opening is over,
-# close() has no job to cancel, and nothing closes the device.
-FILES['camera_late'] = (
-    HEAD + STATES + CAMERA + ANSWER + DEVICE + SCREEN + '''
-Future<void> scenario() async {
-  final outcome = await leave(80);
-  require(outcome is Done, 'the opening was over: $outcome');
-  require(alive.length == 1, 'the device stays open: $alive');
-  require(zone.isEmpty, 'nothing reaches the zone: $zone');
-}
-''' + RUNNER)
-
-# The controller with onClose, left while the device opens and after.
-FILES['camera_on_close'] = (
-    HEAD + STATES + snips[f'{CAMERA_SECTION}/onclose/Camera'] + ANSWER
-    + DEVICE + SCREEN + '''
-Future<void> scenario() async {
-  final early = await leave(10);
-  require(early is Cancelled, 'the closing cancels the opening: $early');
-  require(alive.isEmpty, 'discard closes the late device: $alive');
   final late = await leave(80);
   require(late is Done, 'the opening was over: $late');
   require(alive.isEmpty, 'onClose closes the open device: $alive');
@@ -366,8 +276,7 @@ Future<void> scenario() async {
 }
 ''' + RUNNER)
 
-# ------------------------------------------------------------------ price
-# The camera with onClose under its provider, as the page leaves it.
+# ------------------------------------------------------- what you take on
 # What the page says of `ctx.join` in the camera: it waits for the opening
 # even when the job is cancelled meanwhile. A `close()` 10 ms in returns
 # with the device opened and closed again; under `ctx.abandonable` it would
@@ -393,18 +302,14 @@ Future<void> scenario() async {
 '''
 
 FILES['camera_join'] = (
-    # The block declares Ready.device, which this driver leaves alone.
-    '// ignore_for_file: unreachable_from_main\n\n'
-    + SOLO_HEAD + STATES + CAMERA + DEVICE + JOIN + RUNNER)
-FILES['closing_join'] = (
-    SOLO_HEAD + STATES + snips[f'{CAMERA_SECTION}/onclose/Camera']
-    + DEVICE + JOIN + RUNNER)
+    SOLO_HEAD + STATES + CAMERA + DEVICE + JOIN + RUNNER)
 
-CLOSING = HEAD + STATES + snips[f'{CAMERA_SECTION}/onclose/Camera'] + ANSWER
+# The camera with onClose under its provider, as the page leaves it.
+CLOSING = HEAD + STATES + CAMERA + ANSWER
 
 # A read with no listener: the provider makes the controller and disposes
 # of it at once, and the opening ends cancelled.
-FILES['price_read'] = CLOSING + DEVICE + '''
+FILES['cost_read'] = CLOSING + DEVICE + '''
 Future<void> scenario() async {
   Job<void>? opened;
   await guarded(() async {
@@ -424,7 +329,7 @@ Future<void> scenario() async {
 ''' + RUNNER
 
 # The screen stays; the camera is open, and the provider is invalidated.
-FILES['price_invalidate'] = CLOSING + DEVICE + '''
+FILES['cost_invalidate'] = CLOSING + DEVICE + '''
 String shown(CameraState state) => switch (state) {
   Ready(:final device) => 'Ready(${device.id})',
   _ => '${state.runtimeType}',
@@ -462,209 +367,6 @@ Future<void> scenario() async {
   require(zone.isEmpty, 'nothing reaches the zone: $zone');
 }
 ''' + RUNNER
-
-# ------------------------------------------------------------------- form
-MUTATION_HEAD = HEAD.replace(
-    "import 'package:riverpod/riverpod.dart';\n",
-    "import 'package:riverpod/experimental/mutation.dart';\n"
-    "import 'package:riverpod/riverpod.dart';\n")
-
-# The API of the page: it answers in 30 ms with a receipt numbered by its
-# call, the number taken before the wait.
-SEND = '''
-int calls = 0;
-int inFlight = 0;
-int maxInFlight = 0;
-
-Future<String> send(String text) async {
-  final call = ++calls;
-  if (++inFlight > maxInFlight) maxInFlight = inFlight;
-  await Future<void>.delayed(const Duration(milliseconds: 30));
-  inFlight--;
-  return 'sent $text #$call';
-}
-
-void require(bool condition, String message) {
-  if (!condition) throw StateError(message);
-}
-'''
-
-MUTATION = snips[f'{FORM}/the-first-attempt/submit']
-
-FORM_STATES = snips[f'{FORM}/policy-droppable/MessageState']
-FORM_CONTROLLER = snips[f'{FORM}/policy-droppable/MessageForm']
-
-# What the page quotes from riverpod's own documentation: a mutation run
-# twice without the guard sends twice. Should riverpod start restricting
-# concurrent calls, this turns red, and the quote goes from the page.
-FILES['form_unguarded'] = (
-    # The block declares submit, which this driver leaves alone.
-    '// ignore_for_file: unreachable_from_main\n\n'
-    + MUTATION_HEAD.replace("import 'package:solo/solo.dart';\n", '')
-    + MUTATION + SEND + '''
-Future<void> scenario() async {
-  final container = ProviderContainer();
-  final button = container.listen(sendMessage, (_, _) {});
-  await Future.wait([
-    sendMessage.run(container, (_) => send('hi')),
-    sendMessage.run(container, (_) => send('bye')),
-  ]);
-  print('without the guard: calls: $calls');
-  require(calls == 2, 'a mutation does not restrict calls: $calls');
-  button.close();
-  container.dispose();
-}
-''' + RUNNER)
-
-# The guard of the page: 'hi', then 'bye' while 'hi' is on its way.
-FILES['form_mutation'] = (
-    MUTATION_HEAD.replace("import 'package:solo/solo.dart';\n", '')
-    + MUTATION + SEND + '''
-Future<void> scenario() async {
-  final container = ProviderContainer();
-  final button = container.listen(sendMessage, (_, _) {});
-  final first = submit(container, 'hi');
-  final pending = container.read(sendMessage);
-  print('right after the first: $pending');
-  final second = submit(container, 'bye');
-  final firstReceipt = await first;
-  final secondReceipt = await second;
-  print('first: $firstReceipt');
-  print('second: $secondReceipt');
-  print('calls: $calls');
-  require(pending is MutationPending, 'run is pending at once: $pending');
-  require(calls == 1, 'the guard sends once: $calls');
-  require(
-    firstReceipt == 'sent hi #1' && secondReceipt == null,
-    'the second caller gets null: $firstReceipt, $secondReceipt',
-  );
-  button.close();
-  container.dispose();
-}
-''' + RUNNER)
-
-FILES['form_droppable'] = (
-    SOLO_HEAD + FORM_STATES + FORM_CONTROLLER + SEND + '''
-Future<void> scenario() async {
-  final form = MessageForm();
-  final first = form.submit('hi');
-  final second = form.submit('bye');
-  print('same job: ${identical(first, second)}');
-  final firstReceipt = await first.value;
-  final secondReceipt = await second.value;
-  print('first: $firstReceipt');
-  print('second: $secondReceipt');
-  print('calls: $calls');
-  final state = form.currentState;
-  print('state: ${state is Sent ? 'Sent(${state.receipt})' : state}');
-  require(identical(first, second), 'droppable hands out the same job');
-  require(calls == 1, 'the form sends once: $calls');
-  require(
-    firstReceipt == 'sent hi #1' && secondReceipt == 'sent hi #1',
-    'both callers get the receipt of hi: $firstReceipt, $secondReceipt',
-  );
-  require(state is Sent && state.receipt == 'sent hi #1', 'state: $state');
-  await form.close();
-}
-''' + RUNNER)
-
-# What the page says of `ctx.join` in the form: a cancelled send holds the
-# queue until it is over, and a `submit` that comes meanwhile gets the
-# cancelled job back instead of starting a second send. Under
-# `ctx.abandonable` the job would end at once, and the next `submit` would
-# send while the first is still on its way.
-FILES['form_cancelled'] = (
-    # The block declares Sent.receipt, which this driver leaves alone.
-    '// ignore_for_file: unreachable_from_main\n\n'
-    + SOLO_HEAD + FORM_STATES + FORM_CONTROLLER + SEND + '''
-Future<void> scenario() async {
-  final form = MessageForm();
-  final first = form.submit('hi');
-  await Future<void>.delayed(const Duration(milliseconds: 10));
-  unawaited(first.cancel());
-  await Future<void>.delayed(const Duration(milliseconds: 1));
-  final second = form.submit('bye');
-  await first.done;
-  await second.done;
-  require(first.outcome is Cancelled, 'the first send is cancelled');
-  require(
-    maxInFlight == 1,
-    'a submit after the cancellation waits for the send: $maxInFlight',
-  );
-  await form.close();
-}
-''' + RUNNER)
-
-# ------------------------------------------------------------------ price
-PRICE = 'a-price-riverpod-reads-and-a-c'
-
-# The API of the page: a read answers in 20 ms with the price the server
-# holds, a save stores it after 50 ms.
-SERVER = '''
-final server = {'p1': 100};
-
-Future<int> fetchPrice(String id) async {
-  await Future<void>.delayed(const Duration(milliseconds: 20));
-  return server[id]!;
-}
-
-Future<void> storePrice(String id, int value) async {
-  print('save $id $value sent');
-  await Future<void>.delayed(const Duration(milliseconds: 50));
-  server[id] = value;
-  print('save $id $value stored');
-}
-
-void require(bool condition, String message) {
-  if (!condition) throw StateError(message);
-}
-'''
-
-PRICE_CODE = (
-    snips[f'{PRICE}/final-price-futureprovider-fam']
-    + snips[f'{PRICE}/PriceDesk']
-    + snips[f'{PRICE}/final-pricedesk-provider-price'])
-
-
-def price_scenario(call, screen, label):
-    # The screen watches the price, and once it shows one the user sets
-    # 120. Whatever the screen shows when all is quiet is what it keeps.
-    return '''
-Future<void> scenario() async {
-  final container = ProviderContainer();
-  final watching = container.listen(price('p1'), (_, next) {
-    // A read again keeps the old value while it runs: only a finished read
-    // is printed.
-    if (next case AsyncData(:final value) when !next.isLoading) {
-      print('price p1: $value');
-    }
-  });
-  await container.read(price('p1').future);
-  %s
-  await Future<void>.delayed(const Duration(milliseconds: 200));
-  final shown = container.read(price('p1')).value;
-  print('screen: $shown, server: ${server['p1']}');
-  require(server['p1'] == 120, 'the save reached the server');
-  require(shown == %d, '%s: $shown');
-  watching.close();
-  container.dispose();
-}
-''' % (call, screen, label)
-
-
-FILES['saved_price_first'] = (
-    HEAD + PRICE_CODE
-    + snips[f'{PRICE}/the-first-attempt/setPrice'] + SERVER
-    + price_scenario("setPrice(container, 'p1', 120);", 100,
-                     'the read before the save keeps the old price')
-    + RUNNER)
-
-FILES['saved_price_after'] = (
-    HEAD + PRICE_CODE
-    + snips[f'{PRICE}/invalidating-after-the-outcome/setPrice'] + SERVER
-    + price_scenario("await setPrice(container, 'p1', 120);", 120,
-                     'the read after the save shows the new price')
-    + RUNNER)
 
 unbuilt = snips.unbuilt()
 assert not unbuilt, f'blocks of the page no driver builds: {unbuilt}'
