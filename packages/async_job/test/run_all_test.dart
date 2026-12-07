@@ -2943,22 +2943,36 @@ final parent = Job<void>((ctx) async {
     // all the ones already there, and branches ending one a turn cost the
     // square of their number. Measured on this test, 160 000 branches:
     // about 24 s from the first branch; on from where the last look
-    // stopped, about 2 s alone and 3 s under the load of the whole suite.
-    // The bound sits between the two with room for a machine some times
-    // slower, as the runners of the gate are.
+    // stopped, about 2 s alone.
+    //
+    // A bound in milliseconds does not hold on a shared machine: under the
+    // load of other sessions the linear walk took 18 s. So the test times
+    // the run in sixteen spans of as many branches and sets the end against
+    // the start, both on the machine of the moment. A walk from the first
+    // branch makes each span cost more than the one before, about seven
+    // times the first eighth by the last quarter; measured, 5.5 to 25. On
+    // from where it stopped, the spans cost the same, give or take the
+    // noise; measured, up to 1.3. The start is the first eighth taken
+    // whole, which a stall only makes look slower; the end is the median
+    // of the last four spans, which one stall cannot move.
     //
     // The timeout of this file cannot guard this: the branches end in
     // microtasks, one after another, and no timer of the runner gets a
     // turn until the group is over. Hence a watch of our own, and a timeout
     // of its own that leaves the verdict to it.
     const count = 160000;
+    const spans = 16;
     final turns = [for (var i = 0; i <= count; i++) Completer<void>()];
+    final marks = <int>[];
     final watch = Stopwatch()..start();
     final job = Job<List<int>>(
       (ctx) => ctx.runAll([
         for (var i = 0; i < count; i++)
           Job.deferred<int>((ctx) async {
             await turns[i].future;
+            if (i % (count ~/ spans) == 0 || i == count - 1) {
+              marks.add(watch.elapsedMicroseconds);
+            }
             turns[i + 1].complete();
             return i;
           }),
@@ -2966,14 +2980,16 @@ final parent = Job<void>((ctx) async {
     );
     turns.first.complete();
     final values = await job.value;
-    watch.stop();
     expect(values, [for (var i = 0; i < count; i++) i]);
+    final span = [for (var i = 0; i < spans; i++) marks[i + 1] - marks[i]];
+    final start = (span[0] + span[1]) / 2;
+    final end = ([...span.sublist(spans - 4)]..sort());
     expect(
-      watch.elapsedMilliseconds,
-      lessThan(14000),
+      (end[1] + end[2]) / 2 / start,
+      lessThan(3),
       reason:
           'a look at the barriers goes on from where the last one '
-          'stopped',
+          'stopped; spans in ms: ${[for (final s in span) s ~/ 1000]}',
     );
   }, timeout: const Timeout(Duration(minutes: 1)));
 
