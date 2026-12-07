@@ -1,5 +1,7 @@
 > **Состояние на 2026-12-07:** выпущено по слову владельца «опубликуй solo
-> 2.2.0»: релизный коммит «Release solo 2.2.0», тег `solo-v2.2.0`. Подготовка
+> 2.2.0»: релизный коммит `5ca42837`, тег `solo-v2.2.0`, на pub.dev 2.2.0;
+> оверрайды выше `solo` сняты, кроме пути на ядро у `flutter_solo`
+> и `camera_example` до scopo. Подготовка
 > — `c54fbf68` по слову «готовь выпуск async_job 1.1.0 и solo 2.1.2», номер
 > 2.2.0 владелец принял; правки по ревью codex
 > (`2026-12-07-releases-prep-review-report.md`); вторая часть после выхода
@@ -209,3 +211,48 @@ found!», пример `solo` +112, `flutter_solo` +344, задание `docs` �
 указывает на релизный коммит, `gate` и `site` CI по пушу зелёные — `site`
 запускается, раз пуш тронул документы; затем шапка этой записи
 и `docs/handoff.md`, и шаги «После связки `solo`».
+
+## Как прошло
+
+Перед связкой: дерево чистое, `main` впереди `origin/main` на пять коммитов
+и не отстаёт, тега `solo-v2.2.0` нет ни локально, ни в origin, API pub.dev —
+`solo` 2.1.1 и `async_job` 1.1.0, пробная публикация — «Package has 0
+warnings.».
+
+Связка прошла подряд: релизный коммит `5ca42837` «Release solo 2.2.0»,
+аннотированный тег `solo-v2.2.0` на нём, `git push --follow-tags` —
+`origin/main` с `3fb03aed` на `5ca42837` вместе с тегом, —
+и `dart pub publish --force` из чистого дерева `packages/solo`: «Successfully
+uploaded https://pub.dev/packages/solo version 2.2.0». API pub.dev отдаёт 2.2.0
+последней, тег в origin указывает на `5ca42837`, `gate` (прогон 47819361291)
+и `site` (47819361112) по пушу зелёные.
+
+## После выпуска
+
+Коммитом «chore: drop the overrides on solo after 2.2.0»:
+
+- `async_job_lints`, `solo_lints` и пример `flutter_solo` — без оверрайдов;
+- `flutter_solo` и `camera_example` — только оверрайд на `async_job`, первая
+  строка говорит, что он живёт до scopo под ядро 1.1.
+
+`dart pub upgrade async_job solo` у линтов
+и `flutter pub upgrade async_job solo` у трёх Flutter-корней, камера первой.
+По `pubspec.lock`:
+
+| Корень | `async_job` | `solo` | scopo |
+|---|---|---|---|
+| `async_job_lints` | 1.1.0 hosted | 2.2.0 hosted | — |
+| `solo_lints` | 1.1.0 hosted | 2.2.0 hosted | — |
+| `camera_example` | 1.1.0 path | 2.2.0 hosted | 1.0.0 hosted |
+| `flutter_solo` | 1.1.0 path | 2.2.0 hosted | 1.0.0 hosted |
+| пример `flutter_solo` | 1.1.0 hosted | 2.2.0 hosted | — |
+
+Анализ везде «No issues found!», `flutter analyze` у трёх Flutter-корней тоже;
+`async_job_lints` +234, `solo_lints` +174, `tool/plugin_probe.py` — «ok
+solo_lints, async_job_lints»; `flutter_solo` +344, его пример +6,
+`camera_example` +291. Пол Flutter 3.38.1 — «every archive passes its gate on
+the floor: 7 roots».
+
+После выхода scopo под ядро 1.1 `flutter_solo` и `camera_example` снимают
+и оверрайд на `async_job`, с проверкой по `pubspec.lock`; затем выпуск
+`flutter_solo` с нижней границей `solo: ^2.2.0`.
