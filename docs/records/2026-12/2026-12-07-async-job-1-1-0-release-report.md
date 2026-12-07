@@ -1,6 +1,6 @@
 > **Состояние на 2026-12-07:** выпущено по слову владельца «опубликуй
-> async_job 1.1.0»: релизный коммит «Release async_job 1.1.0», тег
-> `async_job-v1.1.0`; подготовка — `03d47622`, правки по ревью codex
+> async_job 1.1.0»: релизный коммит `3fb03aed`, тег `async_job-v1.1.0`,
+> на pub.dev 1.1.0; подготовка — `03d47622`, правки по ревью codex
 > (`2026-12-07-releases-prep-review-report.md`) — `9c312245`.
 > **Что это:** подготовка минорного выпуска `async_job` 1.1.0 — `onCancel`
 > у `ctx.join`, два члена протокола движка и правка отказа ребёнку.
@@ -133,3 +133,13 @@ warnings and 0 errors.».
 списка изменений `solo` на сайте — с «Unreleased» и «Не выпущено». Затем шапка
 этой записи, `docs/handoff.md` и вторая часть подготовки `solo` —
 `2026-12-07-solo-2-2-0-release-report.md`.
+
+## Как прошло
+
+Связка прошла подряд: релизный коммит `3fb03aed` «Release async_job 1.1.0»,
+аннотированный тег `async_job-v1.1.0` на нём, `git push --follow-tags` —
+`origin/main` с `a6c29331` на `3fb03aed` вместе с тегом, —
+и `dart pub publish --force` из чистого дерева `packages/async_job`:
+«Successfully uploaded https://pub.dev/packages/async_job version 1.1.0». API
+pub.dev отдаёт 1.1.0 последней, тег в origin указывает на `3fb03aed`, `gate`
+(прогон 47792372762) и `site` (47792372725) по пушу зелёные.
