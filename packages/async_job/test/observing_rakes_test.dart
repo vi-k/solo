@@ -389,10 +389,18 @@ void main() {
   group('Timing a cancellation with the Stopwatch of the page', () {
     // `SlowCancellations` as the page writes it, in real time: the numbers
     // above are exact on fake time, and here the code of the page shows the
-    // same, give or take what a shared machine adds.
+    // same, give or take what a shared machine adds. A loaded machine fires
+    // a timer late, never early, and may stop the process between any two
+    // lines, so each bound counts from a moment the test sees on the far side
+    // of the one it measures from: the test's own `whenCancelled` listener,
+    // registered after the observer's and called after it, and the moment
+    // `cancel()` was called, read after its stopwatch has started. An upper
+    // bound has no such moment: a stop of the process lands in the count, and
+    // `retry` is there for that.
     Future<List<String>> timed(
       Future<void> Function(JobContext ctx) body, {
       int? cancelAt,
+      void Function()? atCancel,
     }) async {
       final lines = <String>[];
       await runZoned(
@@ -405,6 +413,7 @@ void main() {
           if (cancelAt != null) {
             await delay(cancelAt);
             final watch = Stopwatch()..start();
+            atCancel?.call();
             await job.cancel();
             lines.add(
               'cancel() returned after ${watch.elapsedMilliseconds} ms',
@@ -422,14 +431,22 @@ void main() {
     int ms(String line) =>
         int.parse(RegExp(r'(\d+) ms').firstMatch(line)!.group(1)!);
 
+    // What the truncation of two stopwatches to whole milliseconds and a
+    // timer that fires a hair early may take off a bound.
+    const slack = 5;
+
     test('a bare await adds the rest of the wait', () async {
+      final wait = Stopwatch();
+      var acceptedAt = 0;
       final lines = await timed((ctx) async {
+        wait.start();
+        ctx.job.whenCancelled((_) => acceptedAt = wait.elapsedMilliseconds);
         await delay(300);
         ctx.check();
       }, cancelAt: 10);
 
       expect(lines.first, startsWith('Job(slow) ran '));
-      expect(ms(lines.first), greaterThanOrEqualTo(250));
+      expect(ms(lines.first), greaterThanOrEqualTo(300 - acceptedAt - slack));
     }, retry: 2);
 
     test(
@@ -446,17 +463,29 @@ void main() {
     );
 
     test('a held cancellation counts from the end of the section', () async {
-      final lines = await timed((ctx) async {
-        await ctx.uncancellable(() => delay(100));
-        await ctx.abandonable(() => delay(300));
-      }, cancelAt: 10);
+      final section = Stopwatch();
+      var cancelledAt = 0;
+      final lines = await timed(
+        (ctx) async {
+          section.start();
+          await ctx.uncancellable(() => delay(100));
+          await ctx.abandonable(() => delay(300));
+        },
+        cancelAt: 10,
+        atCancel: () => cancelledAt = section.elapsedMilliseconds,
+      );
 
       expect(ms(lines.first), lessThan(50));
-      expect(ms(lines.last), greaterThanOrEqualTo(80));
+      // The caller of `cancel` waits out the rest of the section.
+      expect(ms(lines.last), greaterThanOrEqualTo(100 - cancelledAt - slack));
     }, retry: 2);
 
     test('a body that cancels itself counts its child and cleanup', () async {
+      final child = Stopwatch();
+      var acceptedAt = 0;
       final lines = await timed((ctx) async {
+        child.start();
+        ctx.job.whenCancelled((_) => acceptedAt = child.elapsedMilliseconds);
         ctx
           ..onDispose(() => delay(50))
           ..run(
@@ -466,7 +495,9 @@ void main() {
         throw const Cancelled('gave up');
       });
 
-      expect(ms(lines.single), greaterThanOrEqualTo(140));
+      // The rest of the child, then the cleanup after it.
+      final restOfChild = acceptedAt < 110 ? 110 - acceptedAt : 0;
+      expect(ms(lines.single), greaterThanOrEqualTo(restOfChild + 50 - slack));
     }, retry: 2);
   });
 
