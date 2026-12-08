@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math';
 
 import 'package:solo/solo.dart';
 import 'package:test/test.dart';
@@ -368,74 +369,91 @@ void main() {
     });
   });
 
+  // A bound in seconds does not hold on a shared machine: under the load of
+  // other sessions the linear pump took nine seconds where six were the
+  // bound. So the two tests below run their work at `n` and at `n / 16`,
+  // best of three runs each in turn, and set the large run against sixteen
+  // small ones: the machine of the moment slows both, and a stall in one
+  // run does not count. Work that costs each job a constant keeps the
+  // ratio low; a walk of the queue on every job makes it grow with `n`.
+
   test(
     'a long queue costs each job the same, not the length of the queue',
     () async {
       // A list asked each job whether it was queued by a walk, and shifted
       // its tail to take the head: 40 000 jobs took 15 seconds to queue, to
-      // clear and to run. Each of them costs a constant now: under a second
-      // alone, two in a loaded run of the whole suite. The bound sits between
-      // the two costs, with room on either side.
-      const n = 40000;
-      final solo = TestSolo();
-      final gate = Completer<void>();
-      solo.enqueue<TestState, void>((ctx) => ctx.join(() => gate.future));
-      await Future<void>.delayed(Duration.zero);
-      final watch = Stopwatch()..start();
-      for (var i = 0; i < n; i++) {
-        solo.enqueue<TestState, void>((ctx) async {});
+      // clear and to run. Each of them costs a constant now. Measured, the
+      // ratio is about 4 — the heap of 80 000 jobs is not free — and a walk
+      // of the queue on each `isQueued` makes it 20.
+      Future<int> run(int n) async {
+        final solo = TestSolo();
+        final gate = Completer<void>();
+        solo.enqueue<TestState, void>((ctx) => ctx.join(() => gate.future));
+        await Future<void>.delayed(Duration.zero);
+        final watch = Stopwatch()..start();
+        for (var i = 0; i < n; i++) {
+          solo.enqueue<TestState, void>((ctx) async {});
+        }
+        expect(solo.queue.clear(), n);
+        final jobs = [
+          for (var i = 0; i < n; i++)
+            solo.enqueue<TestState, void>((ctx) async {}),
+        ];
+        gate.complete();
+        await jobs.last.done;
+        final elapsed = watch.elapsedMicroseconds;
+        expect(jobs.last.outcome, isA<Done<void>>());
+        await solo.close();
+        return elapsed;
       }
-      expect(solo.queue.clear(), n);
-      final jobs = [
-        for (var i = 0; i < n; i++)
-          solo.enqueue<TestState, void>((ctx) async {}),
-      ];
-      gate.complete();
-      await jobs.last.done;
-      expect(jobs.last.outcome, isA<Done<void>>());
-      expect(watch.elapsed, lessThan(const Duration(seconds: 6)));
-      await solo.close();
+
+      expect(await _scaling(run, 40000), lessThan(10));
     },
-    // Above the bound: the file's timeout would end a slow run before the
-    // bound is read.
-    timeout: const Timeout(Duration(seconds: 30)),
+    // Above the runs: the file's timeout would end them before the ratio is
+    // read.
+    timeout: const Timeout(Duration(minutes: 1)),
   );
 
   test('a policy with a key asks the jobs of its key, not the queue', () async {
     // `droppable`, `keepLatest` and `restart` walked the whole queue on every
     // call: 20 000 calls with as many keys took 17 to 27 seconds each. They
-    // ask the jobs of their own key now, and the three together take well
-    // under a second alone.
-    const n = 20000;
-    final watch = Stopwatch()..start();
-    for (final policy in [
-      Policy.droppable,
-      Policy.keepLatest,
-      Policy.restart,
-    ]) {
-      final solo = TestSolo();
-      final gate = Completer<void>();
-      solo.enqueue<TestState, void>((ctx) => ctx.join(() => gate.future));
-      await Future<void>.delayed(Duration.zero);
-      for (var i = 0; i < n; i++) {
-        solo.enqueue<TestState, void>(key: i, policy: policy, (ctx) async {});
+    // ask the jobs of their own key now. Measured, the ratio is about 1, and
+    // a walk of the queue on each call makes it 12.
+    Future<int> run(int n) async {
+      var elapsed = 0;
+      for (final policy in [
+        Policy.droppable,
+        Policy.keepLatest,
+        Policy.restart,
+      ]) {
+        final solo = TestSolo();
+        final gate = Completer<void>();
+        solo.enqueue<TestState, void>((ctx) => ctx.join(() => gate.future));
+        await Future<void>.delayed(Duration.zero);
+        final watch = Stopwatch()..start();
+        for (var i = 0; i < n; i++) {
+          solo.enqueue<TestState, void>(key: i, policy: policy, (ctx) async {});
+        }
+        expect(solo.queue.length, n);
+        // One key replaced over and over: the jobs it replaced are gone from
+        // what the next call asks.
+        for (var i = 0; i < n; i++) {
+          solo.enqueue<TestState, void>(
+            key: 'same',
+            policy: Policy.keepLatest,
+            (ctx) async {},
+          );
+        }
+        elapsed += watch.elapsedMicroseconds;
+        expect(solo.queue.length, n + 1);
+        gate.complete();
+        await solo.close();
       }
-      expect(solo.queue.length, n);
-      // One key replaced over and over: the jobs it replaced are gone from
-      // what the next call asks.
-      for (var i = 0; i < n; i++) {
-        solo.enqueue<TestState, void>(
-          key: 'same',
-          policy: Policy.keepLatest,
-          (ctx) async {},
-        );
-      }
-      expect(solo.queue.length, n + 1);
-      gate.complete();
-      await solo.close();
+      return elapsed;
     }
-    expect(watch.elapsed, lessThan(const Duration(seconds: 6)));
-  }, timeout: const Timeout(Duration(seconds: 30)));
+
+    expect(await _scaling(run, 20000), lessThan(4));
+  }, timeout: const Timeout(Duration(minutes: 1)));
 
   test('droppable hands back the last job of its key in the queue', () {
     runSolo((solo, journal, async) {
@@ -560,4 +578,19 @@ void main() {
       async.flushTimers();
     });
   });
+}
+
+/// The time [run] takes at [n] over sixteen times what it takes at `n / 16`,
+/// best of three runs each, in turn; one small run first, unmeasured, for the
+/// compiler. Work whose cost per job does not grow with the queue keeps it
+/// to a few; work that walks the queue on every job makes it 16 and more.
+Future<double> _scaling(Future<int> Function(int n) run, int n) async {
+  await run(n ~/ 16);
+  var large = 1 << 62;
+  var small = 1 << 62;
+  for (var i = 0; i < 3; i++) {
+    small = min(small, await run(n ~/ 16));
+    large = min(large, await run(n));
+  }
+  return large / (16 * small);
 }
