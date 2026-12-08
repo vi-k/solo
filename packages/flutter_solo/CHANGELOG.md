@@ -1,4 +1,4 @@
-## Unreleased
+## 2.1.0
 
 This package re-exports `solo`, so the changes of `solo` 2.2.0 and of the core
 under it are this package's too: see
