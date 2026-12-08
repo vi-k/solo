@@ -363,6 +363,159 @@ void main() {
     expect(zone, isEmpty);
   });
 
+  test(
+    'a value the holder the body walked away from took before the job was '
+    'ended by hand in the cascade of its cancellation reaches the holder',
+    () {
+      // The value arrives while the body is gone and goes on the stack, and the
+      // cancellation comes in the microtask between that registration and the
+      // hand-over. The call is no longer waiting for its action, so `finish`
+      // has no wait to end: the holder gets the value, as it did before, and
+      // not a cancellation with the value lost for good.
+      final seen = <String>[];
+      final errors = <Object>[];
+      final zone = <Object>[];
+      runZonedGuarded(() {
+        fakeAsync((async) {
+          final action = Completer<String>.sync();
+          late final ProbeJob<void> job;
+          job = ProbeJob<void>(key: 'job', observer: ErrorObserver(errors), (
+            ctx,
+          ) async {
+            ctx
+                .run(
+                  Job.deferred<void>((ctx) async {
+                    ctx.onCancel(() => job.drop(const Cancelled('by hand')));
+                    await ctx.abandonable(() => delay(50));
+                  }),
+                )
+                .ignore();
+            unawaited(
+              ctx
+                  .abandonable<String>(
+                    () => action.future,
+                    dispose: (value) => seen.add('released $value'),
+                  )
+                  .then(
+                    (value) => seen.add('holder got $value'),
+                    onError: (Object error) => seen.add('holder got $error'),
+                  ),
+            );
+          })..launch();
+          async.flushMicrotasks();
+          // A synchronous completer resumes the call at once: the value is on
+          // the stack and the hand-over waits for a microtask.
+          action.complete('db');
+          job.cancel().ignore();
+          seen.add('${job.outcome}');
+          async.flushTimers();
+        });
+      }, (error, stackTrace) => zone.add(error));
+      expect(seen, ['Cancelled(body: by hand)', 'holder got db']);
+      expect(errors, isEmpty);
+      expect(zone, isEmpty);
+    },
+  );
+
+  test('an error the action throws while a job ended by hand in the cascade '
+      'of its cancellation tells its observer is a late error', () {
+    // The observer hears the end of the job before the waiting call does, and
+    // it fails the action there. The body is told the cancellation the job
+    // accepted, as it would be had the error come a moment later, and the
+    // error goes where a late error of an abandoned call goes.
+    final seen = <String>[];
+    final errors = <Object>[];
+    final zone = <Object>[];
+    runZonedGuarded(() {
+      fakeAsync((async) {
+        final action = Completer<String>.sync();
+        late final ProbeJob<void> job;
+        job = ProbeJob<void>(
+          key: 'job',
+          observer: _OnFinish(errors, (ended) {
+            if (identical(ended, job)) {
+              action.completeError(StateError('operation'));
+            }
+          }),
+          (ctx) async {
+            ctx
+                .run(
+                  Job.deferred<void>((ctx) async {
+                    ctx.onCancel(() => job.drop(const Cancelled('by hand')));
+                    await ctx.abandonable(() => delay(50));
+                  }),
+                )
+                .ignore();
+            try {
+              await ctx.abandonable<String>(() => action.future);
+            } on Object catch (error) {
+              seen.add('body got $error');
+            }
+          },
+        )..launch();
+        async.flushMicrotasks();
+        job.cancel().ignore();
+        async.flushTimers();
+      });
+    }, (error, stackTrace) => zone.add(error));
+    expect(seen, ['body got Cancelled(manual)']);
+    expect(errors, [isA<StateError>()]);
+    expect(zone, [isA<StateError>()]);
+  });
+
+  test('a race that throws as a job ended by hand in the cascade of its '
+      'cancellation tells it does not keep the job from finishing', () {
+    // The race completes its future with the cancellation, and the zone's
+    // error callback runs there. One that throws is reported, and the job
+    // still completes `done` and tells its listeners.
+    final seen = <String>[];
+    final zone = <Object>[];
+    var armed = false;
+    runZonedGuarded(
+      () {
+        fakeAsync((async) {
+          late final ProbeJob<void> job;
+          job = ProbeJob<void>(
+            key: 'job',
+            observer: ErrorObserver.answering([]),
+            (ctx) async {
+              ctx
+                  .run(
+                    Job.deferred<void>((ctx) async {
+                      ctx.onCancel(() {
+                        armed = true;
+                        job.drop(const Cancelled('by hand'));
+                        armed = false;
+                      });
+                      await ctx.abandonable(() => delay(50));
+                    }),
+                  )
+                  .ignore();
+              await ctx
+                  .abandonable<String>(() => Completer<String>().future)
+                  .then<void>((_) {}, onError: (Object _) {});
+            },
+          )..launch();
+          job.whenFinished((outcome) => seen.add('finished $outcome'));
+          async.flushMicrotasks();
+          job.cancel().ignore();
+          job.done.then((_) => seen.add('done'));
+          async.flushTimers();
+        });
+      },
+      (error, stackTrace) => zone.add(error),
+      zoneSpecification: ZoneSpecification(
+        errorCallback: (self, parent, zone, error, stackTrace) {
+          if (armed && error is Cancelled) {
+            throw StateError('error callback');
+          }
+          return parent.errorCallback(zone, error, stackTrace);
+        },
+      ),
+    );
+    expect(seen, ['finished Cancelled(body: by hand)', 'done']);
+  });
+
   for (final walksAway in [true, false]) {
     test('a value taken after a raw callback threw, on a job still waiting '
         'for a child, the body walking away: $walksAway', () {
@@ -1239,4 +1392,24 @@ final class _Slot {
 
 final class _Resource {
   bool closed = false;
+}
+
+/// An observer that runs [onEnd] when a job finishes and collects the errors
+/// it hears; it answers for none of them.
+final class _OnFinish extends JobObserver {
+  final List<Object> errors;
+  final void Function(Job<Object?> job) onEnd;
+
+  _OnFinish(this.errors, this.onEnd);
+
+  @override
+  void onFinish(Job<Object?> job) => onEnd(job);
+
+  @override
+  void onError(
+    Job<Object?> job,
+    Object error,
+    StackTrace stackTrace, {
+    required JobErrorAnswer answer,
+  }) => errors.add(error);
 }

@@ -8,7 +8,11 @@
   pass of that cancellation reaches them, and the call waited until its action
   returned a value, or for ever if it never did, though it promises to end the
   wait when the cancellation arrives. It now ends there with that `Cancelled`,
-  and a value that comes later goes to `dispose` or `discard`.
+  and a value that comes later goes to `dispose` or `discard`. An error the
+  action throws on a cancelled job before the call hears the cancellation, from
+  an `onFinish` of such a `finish` or after a raw callback of
+  `addCancelCallback` threw, no longer reaches the caller either: the call ends
+  with the cancellation, and the error goes to `onError` as a late one.
 
 ## 1.1.1
 

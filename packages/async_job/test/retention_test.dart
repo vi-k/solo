@@ -412,6 +412,26 @@ Future<WeakReference<Payload>> cancelledShared(Job<int> source) async {
   return WeakReference(payload);
 }
 
+/// A job whose call of `abandonable` ends it by hand from inside its action,
+/// with an action that never ends and a `dispose` that holds a payload.
+///
+/// The payload is made in the body, not captured by it: [ProbeJob] keeps its
+/// body for as long as anyone keeps the handle.
+(ProbeJob<void>, WeakReference<Payload>) endedByItsAction() {
+  late final WeakReference<Payload> reference;
+  late final ProbeJob<void> job;
+  job = ProbeJob<void>((ctx) async {
+    final payload = Payload();
+    reference = WeakReference(payload);
+    await ctx.abandonable<void>(() {
+      job.drop(const Done(null));
+      return Completer<void>().future;
+    }, dispose: (_) => payload.bytes.length);
+  });
+  job.launch();
+  return (job, reference);
+}
+
 void main() {
   test('a finished job lets go of its body', () async {
     final (job, capture) = captureInBody();
@@ -423,6 +443,20 @@ void main() {
       reason:
           'the body ran once and will not run again; held on, it keeps '
           'everything it captured for as long as anyone keeps the handle',
+    );
+  });
+
+  test('a job its abandonable action ended lets go of the call', () async {
+    final (job, capture) = endedByItsAction();
+    await job.done;
+    expect(job.outcome, isA<Done<void>>());
+    expect(
+      await collected(capture),
+      isTrue,
+      reason:
+          'the job ended before the call registered its callbacks, and '
+          'nothing will call them; held on, they keep the call for as long '
+          'as anyone keeps the handle',
     );
   });
 

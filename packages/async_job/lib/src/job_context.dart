@@ -1192,6 +1192,10 @@ abstract class JobContextBase implements JobContext {
     // the core announcing it as well would say one error twice.
     final fromFork = _inOwnFork;
     late final void Function() remove;
+    late final void Function() removeRace;
+    // Whether the action has ended, with a value or an error. From then on
+    // the call no longer waits for it, and nothing below is the action's.
+    var ended = false;
     void onCancel() {
       if (!completer.isCompleted) {
         final cancelled = pendingCancel!;
@@ -1213,6 +1217,11 @@ abstract class JobContextBase implements JobContext {
     Future<void> forward() async {
       try {
         final value = await future;
+        ended = true;
+        // `finish` ends the wait of a call still waiting for its action. This
+        // one is not: its value may already be on the stack below, waiting
+        // for a microtask to reach its holder.
+        removeRace();
         if (completer.isCompleted) {
           // The cancellation finished the call first, so the value reaches
           // nobody: cleaned up whatever the outcome, and at once.
@@ -1254,6 +1263,18 @@ abstract class JobContextBase implements JobContext {
           completer.complete(value);
         }
       } on Object catch (error, stackTrace) {
+        if (!ended) {
+          ended = true;
+          removeRace();
+          // The job is marked without this race having heard it, as in the
+          // branch of the value above: an observer told of a job ended by
+          // hand in the cascade failed the action before `finish` reached
+          // this race, or a raw callback threw and stopped the pass. The
+          // caller is told the cancellation, and the error is a late one.
+          if (!completer.isCompleted && pendingCancel != null) {
+            onCancel();
+          }
+        }
         if (!completer.isCompleted && _owner.bodyEnded && !fromFork) {
           // The body is gone, and it is not the one still holding this future.
           // Whatever is -- a `.timeout` that fired, a `Future.any` that took
@@ -1287,12 +1308,18 @@ abstract class JobContextBase implements JobContext {
       }
     }
 
-    final removeCallback = addCancelCallback(onCancel);
-    final removeRace = _owner._races.add(onCancel);
-    remove = () {
-      removeCallback();
-      removeRace();
-    };
+    if (_owner.isFinished) {
+      // The action ended the job: nothing will call a registration, and it
+      // would hold the call until the action ends, if it ever does.
+      remove = removeRace = () {};
+    } else {
+      final removeCallback = addCancelCallback(onCancel);
+      removeRace = _owner._races.add(onCancel);
+      remove = () {
+        removeCallback();
+        removeRace();
+      };
+    }
     // The action may have cancelled this job while it ran: `_markCancelled`
     // already emptied the callbacks, so the registration above would never
     // be called and the body would wait for the full action for nothing.

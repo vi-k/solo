@@ -1591,9 +1591,15 @@ abstract class JobBase<T> implements Job<T> {
     // job accepted cuts the pass of that cancellation short, and the call
     // was promised it: told here, its wait ends with that cancellation, not
     // with a value that may never come.
+    // Guarded as the hook above: a race completes a future, and the error
+    // callback of a zone runs there.
     if (_pendingCancel != null) {
       for (final race in _races.toList()) {
-        race();
+        try {
+          race();
+        } on Object catch (error, stackTrace) {
+          notifyError(error, stackTrace);
+        }
       }
     }
     _races.clear();

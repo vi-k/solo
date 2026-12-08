@@ -370,7 +370,10 @@ wait for good.
 After the job has ended, the fourth row, the release comes first: whoever holds
 the future of a call the body walked away from still gets the value, already
 released. Work started with `ctx.unattended` that waits for the call gets a
-`StateError` instead, since its job is over.
+`StateError` instead, since its job is over. A job that accepted a cancellation
+is the exception: the call ended with that cancellation while the action was
+still running, an engine's `finish` by hand included, and the value only goes
+to its release.
 
 In the last row the value is not late: the body walked away from the call
 without a cancellation, so the value still goes to whoever holds the call's
