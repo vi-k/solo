@@ -1453,8 +1453,6 @@ abstract class JobBase<T> implements Job<T> {
   /// [Job.ignoreFailure] was called, on to the answer. A job that has accepted
   /// a cancellation keeps it: a [Done] handed in is closed by nobody, and a
   /// [Failed] goes on to the answer unless [Job.isCancellationError] names it.
-  /// A [JobContext.abandonable] call still waiting for its action stops
-  /// waiting here with that cancellation, though no `onCancel` callback runs.
   ///
   /// A [Failed] handed in is announced here, once, before [finished] and
   /// [JobObserver.onFinish], so an `onError` that cancels finds the job
