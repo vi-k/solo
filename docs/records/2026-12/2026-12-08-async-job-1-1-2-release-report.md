@@ -1,6 +1,6 @@
-> **Состояние на 2026-12-08:** выпускается по слову владельца «опубликуй
-> async_job 1.1.2»: релизный коммит «Release async_job 1.1.2», аннотированный
-> тег `async_job-v1.1.2`, `git push --follow-tags`, `dart pub publish`.
+> **Состояние на 2026-12-08:** выпущен по слову владельца «опубликуй
+> async_job 1.1.2»: релизный коммит `27542f6d`, тег `async_job-v1.1.2`,
+> на pub.dev 1.1.2; оверрайды выше ядра сняты.
 > **Что это:** подготовка патча `async_job` 1.1.2 — ручной `finish` в каскаде
 > принятой отмены кончает ожидание `abandonable`.
 > **Связанные записи:** `2026-12-08-abandonable-hand-finish-report.md`,
@@ -127,3 +127,22 @@ async_job release is published.». После связки они снимают
 После неё: API pub.dev отдаёт 1.1.2 последней, тег в origin указывает
 на релизный коммит, `gate` и `site` CI по пушу зелёные. Затем — снятие
 оверрайдов выше ядра, шапка этой записи и `docs/handoff.md`.
+
+Связка прошла подряд: релизный коммит `27542f6d` «Release async_job 1.1.2»,
+аннотированный тег `async_job-v1.1.2` на нём, `git push --follow-tags` —
+`origin/main` с `b435d91b` на `27542f6d` вместе с тегом, —
+и `dart pub publish --force` из чистого дерева `packages/async_job`:
+«Successfully uploaded https://pub.dev/packages/async_job version 1.1.2». API
+pub.dev отдаёт 1.1.2 последней, опубликована 2026-12-08T16:16:25Z; тег в origin
+указывает на `27542f6d`. `gate` и `site` CI на `27542f6d` зелёные всеми
+заданиями, `docs` — с правкой dartdoc `finish`.
+
+## Снятие оверрайдов
+
+Все восемь файлов `pubspec_overrides.yaml` удалены и сняты из индекса. После
+`pub get` три корня — генератор сверки, `async_job_lints` и `camera_example` —
+взяли из кеша 1.1.1, и `pub upgrade async_job` поднял их; `pubspec.lock` всех
+восьми называет `async_job` 1.1.2 с pub.dev. Против него: формат и анализ
+чистые; `async_job` +2045, `solo` +3036, пример `solo` +112, `async_job_lints`
++234, `solo_lints` +174, генератор +62, `flutter_solo` +344, его пример +6,
+`camera_example` +291.
