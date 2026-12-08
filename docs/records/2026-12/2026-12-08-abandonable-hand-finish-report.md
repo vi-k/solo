@@ -1,6 +1,6 @@
 > **Состояние на 2026-12-08:** правка в `main`, не выпущена; ревью codex —
-> круги 1 и 2 разобраны, все находки исправлены; третий, последний круг —
-> по дельте.
+> три круга разобраны, все находки исправлены, третий чистый. Ждёт выпуска
+> патча `async_job` 1.1.2.
 > **Что это:** ручной `finish` в каскаде принятой отмены больше не оставляет
 > ожидание `abandonable` висеть до значения действия.
 > **Связанные записи:** `2026-11-25-invariant-checking-plan.md`,
@@ -377,3 +377,63 @@ the caller when the cancellation cannot»: на `420653c2` тело не пол�
 ## Проверки после круга 2
 
 Ядро +2045: тест находки красный на `420653c2`. Формат и анализ чистые.
+
+## Ревью Codex, круг 3
+
+По дельте `420653c2..3f13b6c2`, последний разрешённый круг. Отчёт дословно.
+
+### Прогон
+
+Третий круг по дельте `420653c2..3f13b6c2`, на Dart 3.14.0.
+
+- `git diff 420653c2 3f13b6c2` —
+  `     // The race completes its future with the cancellation, and the zone's`
+- `git diff --check 420653c2 3f13b6c2` — пустой вывод.
+- `cd packages/async_job && dart test` — `00:12 +2045: All tests passed!`
+- `cd packages/async_job && dart analyze --fatal-infos` — `No issues found!`
+- `cd packages/solo && dart test` — `00:09 +3036: All tests passed!`
+- `cd packages/solo && dart analyze --fatal-infos` — `No issues found!`
+- `dart format --output=none --set-exit-if-changed lib/src/job_context.dart
+  test/late_value_test.dart` из `packages/async_job` —
+  `Formatted 2 files (0 changed) in 0.03 seconds.`
+- `python3 tool/check_translations.py` — `no differences`
+- `python3 tool/reflow.py --check` — `every paragraph is filled to 79 columns`
+- `python3 tool/check_line_width.py` —
+  `no Markdown line over 79 columns, no blank line doubled`
+
+В копии пакета в `scratch` команда `dart test test/late_value_test.dart --name
+'an error the action throws while a job ended by hand in the cascade.*(is a
+late error|the cancellation cannot)' --reporter expanded` на исходном коде
+закончилась строкой `00:00 +2: All tests passed!`. После удаления только
+`try/catch` вокруг `onCancel()` прежний тест прошёл, новый упал
+на `Actual: ['done']`. Тело не получило ошибку действия. Код выхода 1,
+последняя строка — `For example, 'dart test --chain-stack-traces'.` После
+возврата исходника повтор той же команды с дополнительной проверкой зоны
+закончился строкой `00:00 +2: All tests passed!`.
+
+Итоговый `git status --short` вернул пустой вывод. Flutter и TLC не запускал.
+Прямое задание назначило Codex ревьюером и потребовало чистого дерева. Поэтому
+отчёт дан в чате, без запуска Opus, обновления `handoff`, записи вердиктов
+и коммита по регламенту `AGENTS.md`.
+
+### Находки
+
+**Новых находок нет.** Когда `onCancel()` бросает, сбой доставки переходит
+из необработанной ошибки `forward` на штатный маршрут `notifyError`. Зонд
+подтвердил, что наблюдатель и зона услышали один и тот же
+`StateError('error callback')` по одному разу, тело получило
+`StateError('operation')`, а `done` завершился. Доставка сбоя в зону
+подчиняется обычным правилам `notifyError` и `JobAnswerer`.
+`packages/async_job/lib/src/job_context.dart`, строка 1278
+
+Когда `onCancel()` выполняется успешно, тело получает `Cancelled(manual)`,
+а ошибка действия проходит по маршруту поздней ошибки к наблюдателю и в зону.
+Тест этой ветки прошёл и на исходнике, и с мутацией.
+`packages/async_job/test/late_value_test.dart`, строка 420
+
+## Итог
+
+Три круга: 2 P1, 1 P2 и 2 Minor в первом, 1 P2 во втором, ни одной в третьем;
+все исправлены и закрыты тестами, которые красные на коде до правки. Ядро
++2045, `solo` +3036. Выпуск — патч `async_job` 1.1.2 по слову владельца;
+оверрайды восьми корней живут до него.
