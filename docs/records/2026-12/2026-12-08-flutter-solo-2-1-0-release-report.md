@@ -116,3 +116,13 @@ flutter_solo 2.1.0», следующим сообщением после док�
 Связка: релизный коммит «Release flutter_solo 2.1.0», аннотированный тег
 `flutter_solo-v2.1.0`, `git push --follow-tags` и `flutter pub publish --force`
 из чистого дерева `packages/flutter_solo`.
+
+Связка прошла подряд: релизный коммит `9a454301` «Release flutter_solo 2.1.0»,
+аннотированный тег `flutter_solo-v2.1.0` на нём, `git push --follow-tags` —
+`origin/main` с `f2e4f75f` на `9a454301` вместе с тегом, —
+и `flutter pub publish --force` из чистого дерева `packages/flutter_solo`:
+«Successfully uploaded https://pub.dev/packages/flutter_solo version 2.1.0».
+API pub.dev отдаёт версию 2.1.0 с датой публикации 2026-12-08 и `solo: ^2.2.0`.
+`gate` и `site` CI на `9a454301` зелёные всеми заданиями; с `floor` пол
+приложения `camera_example` на Flutter 3.44.0 прошёл против `async_job` 1.1.1,
+`solo` 2.2.0 и scopo 1.1.0 с pub.dev.
