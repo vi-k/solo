@@ -5030,6 +5030,37 @@ void main() {
         });
       });
 
+      for (final deadline in [false, true]) {
+        test('a rule that cancels a running job a cancelAll took in its '
+            'section cancels it while the handler still runs, '
+            '${deadline ? 'behind' : 'without'} a deadline, in a $kind', () {
+          fakeAsync((async) {
+            final raw = _raw(kind);
+            final hold = Completer<void>.sync();
+            final root = raw.enqueue(
+              (ctx) => ctx.uncancellable(() => hold.future),
+              key: 'root',
+              timeout: deadline ? const Duration(milliseconds: 3) : null,
+              keepWhile: (state) => state == 0,
+            );
+            async.elapse(const Duration(milliseconds: 10));
+            bool? cancelledInHandler;
+            raw.enqueue((ctx) async {}, key: 'root').whenFinished((_) {
+              raw.setState(1);
+              cancelledInHandler = root.isCancelled;
+              hold.complete();
+            });
+            raw.controller.cancelAll(reason: const _AllReason()).ignore();
+            async.flushMicrotasks();
+            expect(cancelledInHandler, isTrue);
+            expect(
+              (root.outcome! as Cancelled).reason,
+              isA<RulesCancelReason>(),
+            );
+          });
+        });
+      }
+
       test('a deadline lands when a handed-over root leaves its section, in '
           'a $kind', () {
         fakeAsync((async) {

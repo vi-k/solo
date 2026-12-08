@@ -3164,6 +3164,70 @@ void main() {
       });
     });
 
+    test('a group an override of startChild runs while a group turns a branch '
+        'away keeps both refusals apart, and a child it starts is its own', () {
+      final zone = <Object>[];
+      fakeAsync((async) {
+        final a = freshDoom();
+        final b = freshDoom();
+        Cancelled? answer = a;
+        var nested = false;
+        late ChildJob<void> turned;
+        late ChildJob<void> foreign;
+        late ChildJob<void> after;
+        late ChildJob<void> innerFirst;
+        late ChildJob<void> innerSecond;
+        late ChildJob<void> independent;
+        Object? outerError;
+        Object? innerError;
+        late HookedJob<void> root;
+        runZonedGuarded(() {
+          root = HookedJob<void>((ctx) async {
+            turned = ctx.child((_) async {});
+            foreign = ctx.child((_) async {});
+            after = ctx.child((_) async {});
+            innerFirst = ctx.child((_) async {});
+            innerSecond = ctx.child((_) async {});
+            independent = ctx.child((_) async {});
+            ctx
+              ..refusal = ((_) => answer)
+              ..startHook = (child) {
+                if (identical(child, foreign)) {
+                  throw ArgumentError('foreign');
+                }
+                if (identical(child, turned) && !nested) {
+                  nested = true;
+                  answer = b;
+                  try {
+                    ctx.runAll([innerFirst, innerSecond]).ignore();
+                  } on Object catch (e) {
+                    innerError = e;
+                  }
+                  answer = null;
+                  ctx.start(independent);
+                }
+                return false;
+              };
+            try {
+              await ctx.runAll([turned, foreign, after]);
+            } on Object catch (e) {
+              outerError = e;
+            }
+          })..launch();
+        }, (e, _) => zone.add(e));
+        async.elapse(const Duration(days: 1));
+        expect(innerError, same(b));
+        expectTurnedAway(innerFirst, b);
+        expectTurnedAway(innerSecond, b);
+        expect(independent.outcome, isA<Done<void>>());
+        expectTurnedAway(turned, a);
+        expectTurnedAway(after, a);
+        expect(outerError, isA<ArgumentError>());
+        expect(root.outcome, isA<Done<void>>());
+        expect(zone, isEmpty);
+      });
+    });
+
     for (final atOnce in [false, true]) {
       test('a start of a handle the group turns away, from the code its '
           'refusal runs, gives the body that refusal as a start does '

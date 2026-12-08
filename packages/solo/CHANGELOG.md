@@ -78,19 +78,21 @@ package's too: see
   running job that enters such a section during the call. Once it leaves the
   section during the call, they no longer find it. A running job whose section
   holds back its own `timeout` keeps the reason of the call right behind the
-  deadline, instead of the one a handler asked. In both, a cancellation of its
-  `keepWhile` rule that a handler brings about takes the place of what the
-  section holds back at once, the deadline and the call among it, as it does
-  without the call. A descendant of a running job the call cancels ends with
-  the cascade when a handler cancels it also if it started during the call, or
-  if the call took the running job over from another call. A child that code
-  starts under a running job a cancelling `close()` or `cancelAll` is about to
-  cancel does not start: `run`, `start`, `each` and `runAll` turn it away with
+  deadline, instead of the one a handler asked. In both, if the running job was
+  in the section when the call took it, a cancellation of its `keepWhile` rule
+  that a handler brings about takes the place of what the section holds back at
+  once, the deadline and the call among it, as it does without the call. A
+  descendant of a running job the call cancels ends with the cascade when a
+  handler cancels it also if it started during the call, or if the call took
+  the running job over from another call. A child that code starts under a
+  running job a cancelling `close()` or `cancelAll` is about to cancel does not
+  start: `run`, `start`, `each` and `runAll` turn it away with
   `Cancelled(parent)` and throw the cancellation the running job is about to
   end with, as they do after the call; a body that lets it out ends the running
   job with it. Under a descendant of the running job they throw one made ahead
   of the cascade, with the same chain of reasons: the descendant ends with
-  another, which the cascade makes.
+  another, which the cascade makes, unless its body lets that refusal out
+  before the cascade comes and ends it with that very refusal.
 - When the cancellation of one running job throws — a cascade down a chain of
   children deep enough to overflow the stack — `close()` and `cancelAll` still
   cancel every other running job. The first error comes out of the call once
