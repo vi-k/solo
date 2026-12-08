@@ -414,6 +414,36 @@ void main() {
     timeout: const Timeout(Duration(minutes: 1)),
   );
 
+  test(
+    'the pump takes the head of a long queue without a walk of it',
+    () async {
+      // Only the run of the queued jobs is timed: in the test above the
+      // queueing and the clear hide a walk of the queue at each take, which
+      // brings its ratio to 6, under its bound. Measured, the ratio here is
+      // about 1.3, and such a walk makes it 6 to 8.
+      Future<int> run(int n) async {
+        final solo = TestSolo();
+        final gate = Completer<void>();
+        solo.enqueue<TestState, void>((ctx) => ctx.join(() => gate.future));
+        await Future<void>.delayed(Duration.zero);
+        final jobs = [
+          for (var i = 0; i < n; i++)
+            solo.enqueue<TestState, void>((ctx) async {}),
+        ];
+        final watch = Stopwatch()..start();
+        gate.complete();
+        await jobs.last.done;
+        final elapsed = watch.elapsedMicroseconds;
+        expect(jobs.last.outcome, isA<Done<void>>());
+        await solo.close();
+        return elapsed;
+      }
+
+      expect(await _scaling(run, 40000), lessThan(3));
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
+
   test('a policy with a key asks the jobs of its key, not the queue', () async {
     // `droppable`, `keepLatest` and `restart` walked the whole queue on every
     // call: 20 000 calls with as many keys took 17 to 27 seconds each. They
