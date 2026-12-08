@@ -65,6 +65,42 @@ README и `extending.md` называют `1.1.0` и `>=1.0.0 <1.1.0` тольк
 
 ## Чем проверено
 
+На копии дерева на `ea0b6cb2`, коммите подготовки, — Dart 3.14.0 и Flutter
+3.50.0, локально, шаги гейта по `.github/workflows/gate.yml`:
+
+- задание `dart`: формат — «0 changed», `dart analyze --fatal-infos` везде «No
+  issues found!», `dart doc --dry-run` у ядра, `solo` и обоих линтов — «Found 0
+  warnings and 0 errors.»; `async_job` +2034, `solo` +3026, пример `solo` +112,
+  `async_job_lints` +234, `solo_lints` +174; `tool/plugin_probe.py` — «ok
+  solo_lints, async_job_lints»; пакеты выше ядра — с оверрайдами дерева,
+  то есть против 1.1.1;
+- генератор сверки `model/solo/trace`: формат, анализ, +62;
+- задание `flutter`: анализ чистый, `flutter_solo` +344, его пример +6,
+  `camera_example` +291. Первый `flutter analyze` пакета `flutter_solo` нашёл
+  1629 замечаний в `camera_example`: скрипт проверки звал его
+  до `flutter pub get` приложения, а анализ пакета обходит и приложение; после
+  него — «No issues found!»;
+- задание `docs`: заливка, ширина, ссылки, dartdoc, переводы, сборка сайта (100
+  страниц) и `build_site_test.py` — зелёные;
+- `dart pub publish --dry-run` в `packages/async_job` — «Package has 0
+  warnings.»;
+- раскладка архивов и прогон на полу Flutter 3.38.1 с Dart 3.10.0 — «every
+  archive passes its gate on the floor: 7 roots», `async_job` +2034, `solo`
+  +3010 и 16 пропущенных, `solo_lints` +143 — с третьего прогона. Первый
+  кончился «red: solo», причина не сохранилась: скрипт оставил только хвост
+  вывода. Второй — «red: async_job»: `chains_rakes_test.dart`, «The code of the
+  page ctx.run does not take the continuation: the error the page quotes»,
+  получил одну и ту же ошибку анализатора дважды при одной ожидаемой. Нагрузка
+  машины тогда — около 50; при нагрузке около 12 этот тест прошёл на полу 10
+  раз из 10 и на Dart 3.14.0 — 10 из 10, третий прогон пола — зелёный. Тест
+  и `compile_errors.dart` с 1.1.0 не менялись; разбор — отдельной работой
+  по слову владельца;
+- дерево копии после прогонов не сдвинулось.
+
+Задание `snippets`, стенд экранов `flutter_snippets.py` и пол приложения
+`camera_example` на Flutter 3.44.0 локально не гонялись: код страниц
+и приложения с 1.1.0 не менялся; их проверит CI на пуше связки.
+
 ## Связка
 
 Перед связкой, тем же заходом: дерево чистое, `main` не отстаёт
