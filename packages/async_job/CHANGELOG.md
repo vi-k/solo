@@ -1,3 +1,15 @@
+## Unreleased
+
+### Fixed
+
+- A job an engine ends by hand with `finish` from inside the cascade of a
+  cancellation it accepted no longer leaves a `JobContext.abandonable` call
+  waiting for its action. `finish` drops the `onCancel` callbacks before the
+  pass of that cancellation reaches them, and the call waited until its action
+  returned a value, or for ever if it never did, though it promises to end the
+  wait when the cancellation arrives. It now ends there with that `Cancelled`,
+  and a value that comes later goes to `dispose` or `discard`.
+
 ## 1.1.1
 
 ### Fixed

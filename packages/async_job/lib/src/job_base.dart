@@ -212,6 +212,11 @@ abstract class JobBase<T> implements Job<T> {
   bool _finishTold = false;
   final _finishListeners = _Callbacks<void Function(Outcome<T>)>();
   final _onCancel = _Callbacks<void Function()>();
+
+  /// The callbacks of the `abandonable` calls in flight, also among
+  /// [_onCancel]: [finish] tells them a cancellation the job accepted when it
+  /// cut the pass of that cancellation short.
+  final _races = _Callbacks<void Function()>();
   final _cleanups = <_Cleanup>[];
 
   /// The registrations the first pass of the unwinding has put aside.
@@ -1448,6 +1453,8 @@ abstract class JobBase<T> implements Job<T> {
   /// [Job.ignoreFailure] was called, on to the answer. A job that has accepted
   /// a cancellation keeps it: a [Done] handed in is closed by nobody, and a
   /// [Failed] goes on to the answer unless [Job.isCancellationError] names it.
+  /// A [JobContext.abandonable] call still waiting for its action stops
+  /// waiting here with that cancellation, though no `onCancel` callback runs.
   ///
   /// A [Failed] handed in is announced here, once, before [finished] and
   /// [JobObserver.onFinish], so an `onError` that cancels finds the job
@@ -1578,6 +1585,18 @@ abstract class JobBase<T> implements Job<T> {
     // Nothing will call them: `cancelWith` turns around on a finished job.
     // They hold whatever the body gave them — a subscription, a buffer, a
     // token — for as long as anyone holds the handle.
+    //
+    // An `abandonable` call in flight is not one of them to drop. An engine
+    // that ends a job by hand from inside the cascade of a cancellation the
+    // job accepted cuts the pass of that cancellation short, and the call
+    // was promised it: told here, its wait ends with that cancellation, not
+    // with a value that may never come.
+    if (_pendingCancel != null) {
+      for (final race in _races.toList()) {
+        race();
+      }
+    }
+    _races.clear();
     _onCancel.clear();
     // Nor will anything run the cleanups of a job an engine ended by hand
     // before its unwinding: the core's route turns around on a job that is

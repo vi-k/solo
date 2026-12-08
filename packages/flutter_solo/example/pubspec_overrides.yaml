@@ -1,0 +1,7 @@
+# Until the next async_job release is published.
+# The overrides of the package above do not reach here: pub applies only
+# the ones of the package it resolves, and a path dependency brings its
+# `pubspec.yaml` alone.
+dependency_overrides:
+  async_job:
+    path: ../../async_job

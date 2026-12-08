@@ -1218,11 +1218,11 @@ abstract class JobContextBase implements JobContext {
           // nobody: cleaned up whatever the outcome, and at once.
           _releaseAbandoned(dispose, discard, value);
         } else if (pendingCancel != null) {
-          // The job is marked without this race having heard it: the pass
-          // over the callbacks never reached it. An engine ended the job by
-          // hand while its cancellation went down to the children, and
-          // `finish` dropped the callbacks; or a raw callback registered before
-          // this one threw and stopped the pass. Whoever waits for the value
+          // The job is marked without this race having heard it: a raw
+          // callback registered before this one threw and stopped the pass.
+          // (An engine that ends the job by hand in the cascade of the
+          // cancellation cuts the pass short too, but `finish` tells the
+          // race itself.) Whoever waits for the value
           // -- the body, work handed over with `unattended`, or the holder of
           // a future the body walked away from -- gets what the race would
           // have given it: the cancellation that arrived while the call was in
@@ -1287,7 +1287,12 @@ abstract class JobContextBase implements JobContext {
       }
     }
 
-    remove = addCancelCallback(onCancel);
+    final removeCallback = addCancelCallback(onCancel);
+    final removeRace = _owner._races.add(onCancel);
+    remove = () {
+      removeCallback();
+      removeRace();
+    };
     // The action may have cancelled this job while it ran: `_markCancelled`
     // already emptied the callbacks, so the registration above would never
     // be called and the body would wait for the full action for nothing.

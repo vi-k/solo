@@ -245,72 +245,82 @@ void main() {
   });
 
   for (final catches in [true, false]) {
-    test('a value taken after the job was ended by hand in the cascade of its '
-        'cancellation, the body catching: $catches', () {
-      // The job is marked, but the callback of the race went with `finish`
-      // before the pass reached it. The body is told the cancellation that
-      // arrived while its call was in flight, as the race would have told it:
-      // a body that lets it through raises nothing for anyone to hear.
-      final seen = <String>[];
-      final errors = <Object>[];
-      final zone = <Object>[];
-      runZonedGuarded(() {
-        fakeAsync((async) {
-          final action = Completer<String>();
-          late final ProbeJob<void> job;
-          job = ProbeJob<void>(key: 'job', observer: ErrorObserver(errors), (
-            ctx,
-          ) async {
-            ctx
-                .run(
-                  Job.deferred<void>((ctx) async {
-                    ctx.onCancel(() => job.drop(const Cancelled('by hand')));
-                    await ctx.abandonable(() => delay(50));
-                  }),
-                )
-                .ignore();
-            try {
-              final value = await ctx.abandonable<String>(
-                () => action.future,
-                dispose: (value) => seen.add('released $value'),
-              );
-              seen.add('got $value');
-            } on Object catch (error) {
-              seen.add('$error');
-              if (!catches) {
-                rethrow;
+    for (final comes in [true, false]) {
+      test('a call in flight on a job ended by hand in the cascade of its '
+          'cancellation ends its wait at once, the body catching: $catches, '
+          'the value coming: $comes', () {
+        // The job is marked, and `finish` cut the pass of that cancellation
+        // short before it reached the callback of the race. The call was
+        // promised the cancellation all the same: its wait ends with it at
+        // once, as the race would have ended it, and not when a value comes,
+        // if one ever does. A body that lets it through raises nothing for
+        // anyone to hear; the value goes to `dispose` when it comes.
+        final seen = <String>[];
+        final errors = <Object>[];
+        final zone = <Object>[];
+        runZonedGuarded(() {
+          fakeAsync((async) {
+            void note(String what) =>
+                seen.add('${async.elapsed.inMilliseconds} $what');
+            final action = Completer<String>();
+            late final ProbeJob<void> job;
+            job = ProbeJob<void>(key: 'job', observer: ErrorObserver(errors), (
+              ctx,
+            ) async {
+              ctx
+                  .run(
+                    Job.deferred<void>((ctx) async {
+                      ctx.onCancel(() => job.drop(const Cancelled('by hand')));
+                      await ctx.abandonable(() => delay(50));
+                    }),
+                  )
+                  .ignore();
+              try {
+                final value = await ctx.abandonable<String>(
+                  () => action.future,
+                  dispose: (value) => note('released $value'),
+                );
+                note('got $value');
+              } on Object catch (error) {
+                note('$error');
+                if (!catches) {
+                  rethrow;
+                }
               }
-            }
-          })..launch();
-          async.flushMicrotasks();
-          job.cancel().ignore();
-          seen.add('${job.outcome}');
-          action.complete('db');
-          async.flushTimers();
-        });
-      }, (error, stackTrace) => zone.add(error));
-      expect(seen, [
-        'Cancelled(body: by hand)',
-        'released db',
-        'Cancelled(manual)',
-      ]);
-      expect(errors, isEmpty);
-      expect(zone, isEmpty);
-    });
+            })..launch();
+            async.flushMicrotasks();
+            job.cancel().ignore();
+            note('${job.outcome}');
+            async.elapse(const Duration(seconds: 1));
+            if (comes) action.complete('db');
+            async.flushTimers();
+          });
+        }, (error, stackTrace) => zone.add(error));
+        expect(seen, [
+          '0 Cancelled(body: by hand)',
+          '0 Cancelled(manual)',
+          if (comes) '1000 released db',
+        ]);
+        expect(errors, isEmpty);
+        expect(zone, isEmpty);
+      });
+    }
   }
 
-  test('a value a holder the body walked away from takes after the job was '
-      'ended by hand in the cascade of its cancellation', () {
+  test('a call a holder the body walked away from waits for, on a job ended '
+      'by hand in the cascade of its cancellation, ends at once', () {
     // The body does not wait for the call, and the job does not end with it:
     // it waits for its child, whose callback ends it by hand in the cascade
     // of the cancellation. The holder of the call's future is told the
-    // cancellation, as the race would have told it, and not handed a value
-    // already released.
+    // cancellation at once, as the race would have told it, and the value
+    // goes to `dispose` when it comes.
     final seen = <String>[];
     final errors = <Object>[];
     final zone = <Object>[];
     runZonedGuarded(() {
       fakeAsync((async) {
+        void note(String what) =>
+            seen.add('${async.elapsed.inMilliseconds} $what');
         final action = Completer<String>();
         late final ProbeJob<void> job;
         job = ProbeJob<void>(key: 'job', observer: ErrorObserver(errors), (
@@ -328,25 +338,26 @@ void main() {
             ctx
                 .abandonable<String>(
                   () => action.future,
-                  dispose: (value) => seen.add('released $value'),
+                  dispose: (value) => note('released $value'),
                 )
                 .then(
-                  (value) => seen.add('holder got $value'),
-                  onError: (Object error) => seen.add('holder got $error'),
+                  (value) => note('holder got $value'),
+                  onError: (Object error) => note('holder got $error'),
                 ),
           );
         })..launch();
         async.flushMicrotasks();
         job.cancel().ignore();
-        seen.add('${job.outcome}');
+        note('${job.outcome}');
+        async.elapse(const Duration(seconds: 1));
         action.complete('db');
         async.flushTimers();
       });
     }, (error, stackTrace) => zone.add(error));
     expect(seen, [
-      'Cancelled(body: by hand)',
-      'released db',
-      'holder got Cancelled(manual)',
+      '0 Cancelled(body: by hand)',
+      '0 holder got Cancelled(manual)',
+      '1000 released db',
     ]);
     expect(errors, isEmpty);
     expect(zone, isEmpty);

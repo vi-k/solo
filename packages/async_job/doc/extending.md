@@ -214,6 +214,9 @@ runs neither pass again, and what is left is dropped unrun.
 A job that has accepted a cancellation ends `Cancelled` whatever `finish` is
 handed. A `Done` or a `Failed` gives way to the cancellation the job accepted,
 and a value handed in goes nowhere. Only another `Cancelled` handed in stands.
+A call to `abandonable` still waiting for its action hears the cancellation the
+job accepted from `finish`, as it would have heard it from the pass over the
+callbacks that `finish` cuts short, and a value that comes later is released.
 
 On any job finished by hand, a failure of the body, thrown before `finish` or
 after, is in no outcome unless it is the very one handed in. `onError` hears

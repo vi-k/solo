@@ -1,0 +1,4 @@
+# Until the next async_job release is published.
+dependency_overrides:
+  async_job:
+    path: ../async_job
