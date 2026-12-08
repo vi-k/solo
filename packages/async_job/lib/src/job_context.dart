@@ -1271,8 +1271,16 @@ abstract class JobContextBase implements JobContext {
           // hand in the cascade failed the action before `finish` reached
           // this race, or a raw callback threw and stopped the pass. The
           // caller is told the cancellation, and the error is a late one.
+          //
+          // Telling it can fail where the zone's error callback throws. The
+          // failure is reported, and the caller then gets the error of the
+          // action below rather than waiting for good.
           if (!completer.isCompleted && pendingCancel != null) {
-            onCancel();
+            try {
+              onCancel();
+            } on Object catch (failure, failureTrace) {
+              notifyError(failure, failureTrace);
+            }
           }
         }
         if (!completer.isCompleted && _owner.bodyEnded && !fromFork) {

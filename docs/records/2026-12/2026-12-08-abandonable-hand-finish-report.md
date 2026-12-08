@@ -1,5 +1,6 @@
 > **Состояние на 2026-12-08:** правка в `main`, не выпущена; ревью codex —
-> первый круг разобран, все пять находок исправлены; второй круг по дельте.
+> круги 1 и 2 разобраны, все находки исправлены; третий, последний круг —
+> по дельте.
 > **Что это:** ручной `finish` в каскаде принятой отмены больше не оставляет
 > ожидание `abandonable` висеть до значения действия.
 > **Связанные записи:** `2026-11-25-invariant-checking-plan.md`,
@@ -267,3 +268,112 @@ call» в `retention_test.dart` красный без правки.
 Ядро +2044: четыре новых теста, три в `late_value_test.dart` и один
 в `retention_test.dart`; каждый красный на `521964ef`. Формат и анализ чистые;
 `solo` +3036, `async_job_lints` +234, `solo_lints` +174, `flutter_solo` +344.
+
+## Ревью Codex, круг 2
+
+По дельте `521964ef..420653c2`, та же модель, с каталогами песочницы:
+`dart test` шёл штатно. Отчёт дословно.
+
+### Прогон
+
+Второй круг по `521964ef..420653c2`. Последняя строка
+`git diff 521964ef 420653c2` — `     final capture = captureInListener(job);`.
+`git diff --check 521964ef 420653c2` и итоговый `git status --short` вернули
+пустой вывод. Зонды и мутации запускал в `scratch`.
+
+- `cd packages/async_job && dart test` — `00:08 +2044: All tests passed!`
+- `cd packages/async_job && dart analyze --fatal-infos` — `No issues found!`
+- `cd packages/solo && dart test` — `00:08 +3036: All tests passed!`
+- `cd packages/solo && dart analyze --fatal-infos` — обе попытки завершились
+  с кодом 4. Последняя непустая строка обеих попыток —
+  `<asynchronous suspension>`, за ней две пустые строки. Отказ песочницы
+  дословно:
+
+```text
+An error occurred while handling initialized notification: PathAccessException: Creation failed, path = '/Users/user/.dartServer/.plugin_manager/7412d22112b5c5f02bb6d9573de25a07' (OS Error: Operation not permitted, errno = 1)
+```
+
+- `python3 tool/check_translations.py` — `no differences`
+- `python3 tool/reflow.py --check` — `every paragraph is filled to 79 columns`
+- `python3 tool/check_line_width.py` —
+  `no Markdown line over 79 columns, no blank line doubled`
+
+`dart test test/late_value_test.dart test/retention_test.dart --name <четыре
+новых теста> --reporter expanded` на исходном коде закончил строкой
+`00:00 +4: All tests passed!`. Все четыре запрошенные мутации дали три прохода
+и одно падение. Последняя строка каждого красного прогона —
+`For example, 'dart test --chain-stack-traces'.`
+
+- Без ранних `removeRace()` в `forward` держатель получил `Cancelled(manual)`
+  вместо `db`.
+- Без новой ветки ошибки тело получило `StateError(operation)` вместо отмены.
+  Удаление только вызова `onCancel()` из этой ветки дало то же падение.
+- Без `try` в `finish` пропали `whenFinished` и `done`.
+- Без проверки `_owner.isFinished` тест удержания показал, что объект остался
+  достижимым. Последняя строка `python3 round2_mutations.py` —
+  `Mutation runs recorded.`
+
+`dart --packages=.dart_tool/package_config.json test/round2_probe.dart`
+закончил строкой `Passed 26 behavior probes.` Проверил тело, внешнего держателя
+future и `unattended`. После принятой отмены каждому дошла та же `Cancelled`,
+обычная ошибка действия была объявлена один раз, собственная отмена задачи
+прошла без объявления. Без принятой отмены держатель получил исходную ошибку,
+а правило её объявления после выхода тела сохранилось. При `finish(Done)` и при
+`finish(Cancelled)` без принятой отмены дошли значение без уборки или исходная
+ошибка, а значение с уборкой освободилось и вызов вернул `StateError`.
+С принятой отменой ожидание завершилось сразу, позднее значение освободилось,
+поздняя ошибка была объявлена. Зонды `_keepOnStack` и `_keepLate` получили
+ошибку регистрации уборки. При обходе проверки `ended` оба вместо неё получили
+отмену и упали.
+
+`python3 round2_compare.py` закончил строкой `Comparison runs recorded.` Зонные
+прогоны текущей ревизии, `521964ef` и пробной правки завершились строкой
+`Zone probes recorded.` Их результаты приведены в находке. Flutter и TLC
+не запускал.
+
+Прямое задание назначило Codex ревьюером и потребовало чистого дерева. Поэтому
+отчёт дан в чате. Правила о запуске Opus, обновлении `handoff`, записи
+вердиктов и коммите уступили заданию.
+
+### Находки
+
+#### P2 — `abandonable` зависает и теряет ошибку действия, если доставка отмены бросает
+
+В `JobContextBase._race.forward` новая ветка снимает гонку из `_races` и зовёт
+`onCancel()` прямо из `catch`. Если `Completer.completeError` вызывает
+бросающий `Zone.errorCallback`, completer остаётся незавершённым. Исключение
+выходит из `forward` до объявления исходной ошибки. Обход в `JobBase.finish`
+уже не видит снятую гонку. `packages/async_job/lib/src/job_context.dart`,
+строка 1265, `packages/async_job/lib/src/job_base.dart`, строка 1597
+
+Зонд с одной гонкой завершал действие через
+`Completer.sync.completeError(StateError('operation'))` внутри `onFinish`. Зона
+один раз бросала на `Cancelled`, как в новом штатном тесте. На `521964ef`
+ожидающий получил `StateError(operation)` и `done` завершился. На `420653c2`
+`done` тоже завершился, но ожидающий остался без ответа. Наблюдатель не услышал
+ошибку действия, а зона получила только ошибку колбэка. Отдельный зонд
+с незавершающимся действием показал, что защита в `finish` сохраняет `done`
+и уведомления, но оставляет ожидающего висеть, если первая попытка доставки
+бросила.
+
+Стоит обработать сбой в самом `onCancel`: если зонный колбэк сорвал
+`completeError` до завершения completer, повторить доставку принятой отмены без
+этого перехватчика. Затем сообщить об ошибке колбэка и провести исходную ошибку
+действия по маршруту поздней ошибки. Проба с повтором через `Zone.root.run`
+доставила `Cancelled(manual)` и передала наблюдателю обе ошибки. Штатный тест
+стоит дополнить проверкой, что само ожидание завершилось.
+
+**Вердикт:** принято, P2 подтверждён тестом «an error the action throws while a
+job ended by hand in the cascade of its cancellation tells its observer reaches
+the caller when the cancellation cannot»: на `420653c2` тело не получало
+ничего. Исправлено проще предложенного: сбой доставки отмены в ветке ошибки
+`forward` уходит в `notifyError`, и вызов получает ошибку действия, как
+на `521964ef`; повтора через `Zone.root` нет. Ожидание, которое `finish`
+не смог кончить из-за того же сбоя, остаётся до конца действия, как до правки:
+зона, чей колбэк ошибок бросает, ломает всякое `completeError`.
+
+Других находок в дельте нет.
+
+## Проверки после круга 2
+
+Ядро +2045: тест находки красный на `420653c2`. Формат и анализ чистые.

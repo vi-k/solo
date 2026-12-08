@@ -463,6 +463,69 @@ void main() {
     expect(zone, [isA<StateError>()]);
   });
 
+  test('an error the action throws while a job ended by hand in the cascade '
+      'of its cancellation tells its observer reaches the caller when the '
+      'cancellation cannot', () {
+    // The race tells the caller the cancellation, and the zone's error
+    // callback throws there. The caller is not left waiting for good: it gets
+    // the error of the action, as it did before the race told it anything, and
+    // the throw of the callback is reported.
+    final seen = <String>[];
+    final errors = <Object>[];
+    final zone = <Object>[];
+    var armed = false;
+    runZonedGuarded(
+      () {
+        fakeAsync((async) {
+          final action = Completer<String>.sync();
+          late final ProbeJob<void> job;
+          job = ProbeJob<void>(
+            key: 'job',
+            observer: _OnFinish(errors, (ended) {
+              if (identical(ended, job)) {
+                armed = true;
+                action.completeError(StateError('operation'));
+                armed = false;
+              }
+            }),
+            (ctx) async {
+              ctx
+                  .run(
+                    Job.deferred<void>((ctx) async {
+                      ctx.onCancel(() => job.drop(const Cancelled('by hand')));
+                      await ctx.abandonable(() => delay(50));
+                    }),
+                  )
+                  .ignore();
+              try {
+                await ctx.abandonable<String>(() => action.future);
+              } on Object catch (error) {
+                seen.add('body got $error');
+              }
+            },
+          )..launch();
+          job.done.then((_) => seen.add('done'));
+          async.flushMicrotasks();
+          job.cancel().ignore();
+          async.flushTimers();
+        });
+      },
+      (error, stackTrace) => zone.add(error),
+      zoneSpecification: ZoneSpecification(
+        errorCallback: (self, parent, zone, error, stackTrace) {
+          if (armed && error is Cancelled) {
+            throw StateError('error callback');
+          }
+          return parent.errorCallback(zone, error, stackTrace);
+        },
+      ),
+    );
+    expect(seen, ['body got Bad state: operation', 'done']);
+    expect(errors, [
+      isA<StateError>().having((e) => e.message, 'message', 'error callback'),
+    ]);
+  });
+
   test('a race that throws as a job ended by hand in the cascade of its '
       'cancellation tells it does not keep the job from finishing', () {
     // The race completes its future with the cancellation, and the zone's
