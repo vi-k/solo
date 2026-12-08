@@ -45,17 +45,11 @@ Future<List<String>> _analyze(
       '--format=machine',
       directory.path,
     ]);
-    // A line of the machine format: severity, type, code, file, line,
-    // column, length and the message, set apart by `|`; a `|` of the message
-    // comes escaped.
-    final found = [
-      for (final line in LineSplitter.split('${result.stdout}'))
-        if (line.startsWith('$severity|'))
-          [
-            if (withCode) '${line.split('|')[2].toLowerCase()}:',
-            line.split('|').skip(7).join('|').replaceAll(r'\|', '|').trim(),
-          ].join(' '),
-    ];
+    final found = machineMessages(
+      '${result.stdout}',
+      severity,
+      withCode: withCode,
+    );
     // The analyzer exits with 0, with 2 on a warning and with 3 on an error;
     // any other code means it did not run, and so does a 3 with no error to
     // show.
@@ -70,4 +64,30 @@ Future<List<String>> _analyze(
   } finally {
     await directory.delete(recursive: true);
   }
+}
+
+/// The messages of the lines of [severity] in [output], the machine format
+/// of `dart analyze`, each with its code first when [withCode] is set.
+///
+/// A line the analyzer repeats whole is taken once. The analyzer of Dart
+/// 3.10.0 now and then prints one diagnostic twice, the place and the
+/// message alike, and a test that waits for one error then sees two. Two
+/// different diagnostics differ in at least one field, so none is lost.
+List<String> machineMessages(
+  String output,
+  String severity, {
+  bool withCode = false,
+}) {
+  final seen = <String>{};
+  return [
+    // A line of the machine format: severity, type, code, file, line,
+    // column, length and the message, set apart by `|`; a `|` of the message
+    // comes escaped.
+    for (final line in LineSplitter.split(output))
+      if (line.startsWith('$severity|') && seen.add(line))
+        [
+          if (withCode) '${line.split('|')[2].toLowerCase()}:',
+          line.split('|').skip(7).join('|').replaceAll(r'\|', '|').trim(),
+        ].join(' '),
+  ];
 }
