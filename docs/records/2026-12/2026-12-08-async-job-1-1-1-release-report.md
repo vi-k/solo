@@ -1,5 +1,7 @@
-> **Состояние на 2026-12-08:** выпускается по слову владельца «опубликуй
-> async_job 1.1.1»; подготовка — `ea0b6cb2`.
+> **Состояние на 2026-12-08:** выпущено по слову владельца «опубликуй
+> async_job 1.1.1»: релизный коммит `48578d12`, тег `async_job-v1.1.1`,
+> на pub.dev 1.1.1; подготовка — `ea0b6cb2`; оверрайды на ядро сняты, кроме
+> `flutter_solo` и `camera_example`, которые ждут scopo.
 > **Что это:** подготовка патча `async_job` 1.1.1 — `join` с `onCancel`
 > снимает колбэк один раз.
 > **Связанные записи:** `2026-12-07-async-job-1-1-0-release-report.md`,
@@ -195,3 +197,26 @@ queue» (8,84 с) и «a policy with a key asks the jobs of its key, not the que
 подготовки `ea0b6cb2` в архив ядра вошла правка помощника `compile_errors.dart`
 (`146acbfa`); раскладка и пол на ней прогнаны (выше),
 `dart pub publish --dry-run` — «Package has 0 warnings.».
+
+## Как прошло
+
+Связка прошла подряд: релизный коммит `48578d12` «Release async_job 1.1.1»,
+аннотированный тег `async_job-v1.1.1` на нём, `git push --follow-tags` —
+`origin/main` с `08a995de` на `48578d12` вместе с тегом, —
+и `dart pub publish --force` из чистого дерева `packages/async_job`:
+«Successfully uploaded https://pub.dev/packages/async_job version 1.1.1». API
+pub.dev отдаёт 1.1.1 последней, тег в origin указывает на `48578d12`, `gate`
+(прогон 48052928024) и `site` (48052927879) по пушу зелёные.
+
+## После выпуска
+
+Оверрайды на `async_job` сняты у шести корней: `solo`, его пример, генератор
+сверки `model/solo/trace`, `async_job_lints`, `solo_lints` и пример
+`flutter_solo`. Каждый после `pub get` берёт `async_job` 1.1.1 с pub.dev
+(`source: hosted` в `pubspec.lock`), пример `flutter_solo` — ещё и `solo` 2.2.0
+оттуда же. Анализ везде чистый; тесты: `solo` +3029, его пример +112, генератор
++62, `async_job_lints` +234, `solo_lints` +174, пример `flutter_solo` +6.
+
+`flutter_solo` и `camera_example` держат оверрайд на ядро из дерева дальше:
+scopo 1.0.0 держит `async_job` ниже 1.1.0. Первая строка у них теперь называет
+одно условие — выход scopo под ядро 1.1.
