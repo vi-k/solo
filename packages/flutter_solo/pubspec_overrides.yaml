@@ -1,6 +1,0 @@
-# Until a scopo for async_job 1.1 is published: scopo 1.0.0 holds
-# async_job below 1.1.0, and without this pub picks async_job 1.0.6 and
-# solo 2.1.1.
-dependency_overrides:
-  async_job:
-    path: ../async_job

@@ -1,3 +1,19 @@
+## Unreleased
+
+This package re-exports `solo`, so the changes of `solo` 2.2.0 and of the core
+under it are this package's too: see
+[the `solo` changelog](https://github.com/vi-k/solo/blob/main/packages/solo/CHANGELOG.md).
+
+### Added
+
+- Requires `solo` 2.2 (`^2.2.0`), and re-exports what it adds.
+
+### Documentation
+
+- The README shows a client that can stop its request waited for with
+  `ctx.join`, whose `onCancel` cancels its token, next to `abandonable`, which
+  leaves the request running.
+
 ## 2.0.2
 
 ### Documentation
