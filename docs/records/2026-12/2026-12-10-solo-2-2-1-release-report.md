@@ -1,7 +1,8 @@
 > **Состояние на 2026-12-10:** выпущено по слову владельца «опубликуй solo
 > 2.2.1»: релизный коммит «Release solo 2.2.1», тег `solo-v2.2.1`. Подготовка
 > — `43a15013` по слову «отправь main и готовь выпуск solo 2.2.1»; `livep`
-> по слову владельца зелёный на `94e7544a`.
+> по слову владельца зелёный на `94e7544a`. На pub.dev 2.2.1; оверрайды
+> на `solo` у пяти корней сняты.
 > **Что это:** подготовка патча `solo` 2.2.1 — запись после закрытия
 > из отладочной строки и пропавшее предупреждение о перезаписи чужой линии.
 > **Связанные записи:**
@@ -129,3 +130,33 @@ green», эталон не изменился; подготовка код не 
 последней, тег в origin указывает на релизный коммит, `gate` и `site` CI
 по пушу зелёные. Затем — снятие оверрайдов на `solo`, шапка этой записи
 и `docs/handoff.md`.
+
+## Как прошло
+
+Перед связкой: дерево чистое, `main` впереди `origin/main` на три коммита
+и не отстаёт, тега `solo-v2.2.1` нет ни локально, ни в origin, API pub.dev —
+`solo` 2.2.0.
+
+Связка прошла подряд: релизный коммит `15ed4a7c` «Release solo 2.2.1» — шапка
+этой записи, — аннотированный тег `solo-v2.2.1` на нём,
+`git push --follow-tags` — `origin/main` с `1dcc7e22` на `15ed4a7c` вместе
+с тегом, — и `dart pub publish --force` из чистого дерева `packages/solo`:
+«Successfully uploaded https://pub.dev/packages/solo version 2.2.1». API
+pub.dev отдаёт 2.2.1 последней, тег в origin указывает на `15ed4a7c`.
+
+## После выпуска
+
+Коммитом «chore: drop the overrides on solo after 2.2.1» удалены все пять
+файлов: у `async_job_lints`, `solo_lints`, `flutter_solo`, его примера
+и `camera_example` оверрайд держал один `solo`. `dart pub get` у линтов
+и `flutter pub get` у трёх Flutter-корней, камера первой; во всех пяти
+`pubspec.lock` — `solo` 2.2.1 из `hosted`.
+
+Анализ везде «No issues found!», `flutter analyze` у трёх Flutter-корней тоже;
+`async_job_lints` +234, `solo_lints` +174, `tool/plugin_probe.py` — «ok
+solo_lints, async_job_lints»; `flutter_solo` +344, его пример +6,
+`camera_example` +291.
+
+С выпуском на pub.dev дошёл и раздел 2.2.0 `CHANGELOG.md`, поправленный
+2026-12-08 по находкам 7–10 «Повторного ревью охвата»
+`2026-12-02-solo-call-claims-report.md`.
