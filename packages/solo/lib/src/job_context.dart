@@ -338,8 +338,9 @@ final class _SoloContext<S extends Object, W extends S, R>
     // another lane, another pool or another job of the own pool wrote
     // meanwhile, and nothing else says so: the write is legal, and a
     // snapshot from the server is written over on purpose.
+    final said = _solo._stateRevision;
     _solo._sayWroteSince(_job);
-    _solo._setState(next, emitter: _job, emitted: true);
+    _solo._setState(next, emitter: _job, emittedAfter: said);
     // The write is a checkpoint on both sides: hooks, observers and
     // listeners run inside `_setState` and may cancel this job — through a
     // reentrant `externalSetState` or through a parent going down with it.

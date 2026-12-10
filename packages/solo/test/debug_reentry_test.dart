@@ -213,6 +213,25 @@ final class _TwoLanes extends SoloLanes<int> {
   void setState(int state) => externalSetState(state);
 }
 
+/// A controller with the lanes [a], [b] and [c], over an `int` state from
+/// `0`.
+final class _ThreeLanes extends SoloLanes<int> {
+  _ThreeLanes() : super(0) {
+    a = lane('a');
+    b = lane('b');
+    c = lane('c');
+  }
+
+  /// The lane `a`.
+  late final SoloQueueOwner<int> a;
+
+  /// The lane `b`.
+  late final SoloQueueOwner<int> b;
+
+  /// The lane `c`.
+  late final SoloQueueOwner<int> c;
+}
+
 /// The line of `Job(reload)` writing over a write of the lane `b`.
 const _overB =
     'Job(reload) emit over a write of lane b made after Job(reload) last '
@@ -716,7 +735,7 @@ void main() {
         final controller = _Solo();
         final heard = <String>[];
         Object? error;
-        _lines((async, lines) {
+        final lines = _lines((async, lines) {
           controller.addChangeListener((p, c) => heard.add('$p->$c'));
           var nested = false;
           Solo.debug = (said) {
@@ -737,8 +756,20 @@ void main() {
         expect(controller.isFinished, isTrue);
         expect(controller.currentState, 0);
         expect(heard, isEmpty);
+        // A write refused before the state line does not say it.
+        if (line != 'state: 1') expect(lines, isNot(contains('state: 1')));
       });
     }
+    test('a state set once closing has finished says no line', () {
+      final controller = _Solo();
+      final lines = _lines((async, lines) {
+        unawaited(controller.close());
+        async.flushMicrotasks();
+        lines.clear();
+        expect(() => controller.externalSetState(1), throwsStateError);
+      });
+      expect(lines, isEmpty);
+    });
     test('an emit over a write of another lane made from its state line '
         'says so', () {
       final lines = _lines((async, lines) {
@@ -813,6 +844,164 @@ void main() {
             if (line.contains('emit over')) line,
         ],
         [_overB],
+      );
+    });
+    test('an emit over writes made from the lines of its own warnings says '
+        'each', () {
+      final lines = _lines((async, lines) {
+        final controller = _ThreeLanes();
+        final gate = Completer<void>();
+        // Synchronous, so a callback wakes the job it completes at once.
+        final first = Completer<void>.sync();
+        final second = Completer<void>.sync();
+        controller.a.enqueue<int, void>(key: 'reload', (ctx) async {
+          final saved = ctx.state;
+          await ctx.join(() => gate.future);
+          ctx.emit(saved + 1);
+        });
+        controller.b.enqueue<int, void>(
+          key: 'like',
+          (ctx) async => ctx.emit(ctx.state + 10),
+        );
+        async.flushMicrotasks();
+        controller.c.enqueue<int, void>(key: 'late', (ctx) async {
+          await first.future;
+          ctx.emit(ctx.state + 10);
+        });
+        controller.b.enqueue<int, void>(key: 'later', (ctx) async {
+          await second.future;
+          ctx.emit(ctx.state + 10);
+        });
+        async.flushMicrotasks();
+        Solo.debug = (line) {
+          lines.add(line);
+          if (!line.startsWith('Job(reload) emit over')) return;
+          if (!first.isCompleted) {
+            first.complete();
+          } else if (!second.isCompleted) {
+            second.complete();
+          }
+        };
+        gate.complete();
+        async.flushMicrotasks();
+        expect(controller.currentState, 1);
+      });
+      expect(
+        [
+          for (final line in lines)
+            if (line.startsWith('Job(reload) emit over'))
+              line.split(' made')[0],
+        ],
+        [
+          'Job(reload) emit over a write of lane b',
+          'Job(reload) emit over a write of lane c',
+          'Job(reload) emit over a write of lane b',
+        ],
+      );
+    });
+    test('an emit whose state line makes the job read again says nothing '
+        'of what it read', () {
+      final lines = _lines((async, lines) {
+        final controller = _TwoLanes();
+        final gate = Completer<void>();
+        final woken = Completer<void>.sync();
+        late void Function(int) emitAgain;
+        controller.a.enqueue<int, void>(key: 'reload', (ctx) async {
+          final saved = ctx.state;
+          emitAgain = ctx.emit;
+          await ctx.join(() => gate.future);
+          ctx.emit(saved + 1);
+        });
+        controller.b.enqueue<int, void>(key: 'like', (ctx) async {
+          await woken.future;
+          ctx.emit(ctx.state + 10);
+        });
+        async.flushMicrotasks();
+        // A write before the emit, so the revision it starts from is not 0.
+        controller.setState(5);
+        var nested = false;
+        Solo.debug = (line) {
+          lines.add(line);
+          if (nested || line != 'state: 1') return;
+          nested = true;
+          woken.complete();
+          // The emit written over `b` says so and leaves the job having read
+          // the state: the outer one has nothing left to say.
+          emitAgain(3);
+        };
+        gate.complete();
+        async.flushMicrotasks();
+        expect(controller.currentState, 1);
+      });
+      expect(
+        [
+          for (final line in lines)
+            if (line.contains('emit over')) line,
+        ],
+        [_overB],
+      );
+    });
+    test('a correction over a write made from its state line says nothing '
+        'of it', () {
+      final lines = _lines((async, lines) {
+        final controller = _TwoLanes();
+        final gate = Completer<void>();
+        final woken = Completer<void>.sync();
+        final job = controller.a.enqueue<int, void>(key: 'reload', (ctx) async {
+          // Read, so the job has a revision to be told about.
+          ctx.state;
+          await ctx.join(() => gate.future);
+        }, ifCancelled: (state, cancelled) => 1);
+        controller.b.enqueue<int, void>(key: 'like', (ctx) async {
+          await woken.future;
+          ctx.emit(ctx.state + 10);
+        });
+        async.flushMicrotasks();
+        Solo.debug = (line) {
+          lines.add(line);
+          if (line == 'state: 1' && !woken.isCompleted) woken.complete();
+        };
+        job.cancel();
+        gate.complete();
+        async.flushMicrotasks();
+        expect(controller.currentState, 1);
+      });
+      expect(lines, contains('state: 10'));
+      expect([
+        for (final line in lines)
+          if (line.contains('emit over')) line,
+      ], isEmpty);
+    });
+    test('an emit over a write of another root of its pool made from its '
+        'state line says so', () {
+      final lines = _lines((async, lines) {
+        final controller = _Lanes(pool: true);
+        final gate = Completer<void>();
+        final woken = Completer<void>.sync();
+        controller.q.enqueue<int, void>(key: 'A', (ctx) async {
+          final saved = ctx.state;
+          await ctx.join(() => gate.future);
+          ctx.emit(saved + 1);
+        });
+        controller.q.enqueue<int, void>(key: 'B', (ctx) async {
+          await woken.future;
+          ctx.emit(ctx.state + 10);
+        });
+        async.flushMicrotasks();
+        Solo.debug = (line) {
+          lines.add(line);
+          if (line == 'state: 1' && !woken.isCompleted) woken.complete();
+        };
+        gate.complete();
+        async.flushMicrotasks();
+        expect(controller.currentState, 1);
+      });
+      expect(
+        [
+          for (final line in lines)
+            if (line.contains('emit over')) line.split(' made')[0],
+        ],
+        ['Job(A) emit over a write of another job of pool q'],
       );
     });
   });

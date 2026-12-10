@@ -925,7 +925,7 @@ abstract class SoloController<S extends Object> {
     S next, {
     required _SoloJob<S, S, Object?>? emitter,
     bool correction = false,
-    bool emitted = false,
+    int? emittedAfter,
   }) {
     // A change asks every running job's `keepWhile` again, and a rule that
     // writes the state while it answers asks itself again: one that writes
@@ -942,7 +942,6 @@ abstract class SoloController<S extends Object> {
     // that line, or of the line below, can still let closing finish by
     // flushing the microtasks of a `fakeAsync`: checked after each again.
     _checkWritable(emitter);
-    final before = _stateRevision;
     // Said before the state moves: a write its callback makes goes through
     // whole before this one, so the listeners hear the changes in the order
     // the controller took them.
@@ -951,9 +950,18 @@ abstract class SoloController<S extends Object> {
     // A write its callback makes can take the right of a correction away,
     // as a write from the handler itself can: the correction is dropped.
     if (correction && !emitter!._mayCorrectState) return;
-    // A lane its callback woke can write too: the emit said before the line
-    // what it writes over, and says here what came during the line.
-    if (emitted) _sayWroteSince(emitter!, after: before);
+    // An emit has said what it writes over up to the revision
+    // [emittedAfter]. A lane, a pool or another root of its own pool that a
+    // callback woke can write after it: the one of this line, of the
+    // emit's own warning, or of a warning said here. Said here, until no
+    // more comes.
+    if (emittedAfter != null) {
+      for (var said = emittedAfter; said != _stateRevision;) {
+        final now = _stateRevision;
+        _sayWroteSince(emitter!, after: said);
+        said = now;
+      }
+    }
     final previous = _state;
     _state = next;
     final revision = ++_stateRevision;
@@ -1908,9 +1916,9 @@ abstract class SoloController<S extends Object> {
   }
 
   /// The name of the lane or pool that wrote the state last after [job]
-  /// last saw it, and by whom; `null` when none did, when [job] has not
-  /// read the state, in a [Solo], and with [Solo.debug] off, which is the
-  /// only one to ask.
+  /// last saw it and after the revision [after], and by whom; `null` when
+  /// none did, when [job] has not read the state, in a [Solo], and with
+  /// [Solo.debug] off, which is the only one to ask.
   ///
   /// The own lane of [job] does not count; its own pool counts by the
   /// writes of its other roots, a root and its children being one work.
