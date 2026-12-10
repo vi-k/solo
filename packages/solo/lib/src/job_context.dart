@@ -338,25 +338,8 @@ final class _SoloContext<S extends Object, W extends S, R>
     // another lane, another pool or another job of the own pool wrote
     // meanwhile, and nothing else says so: the write is legal, and a
     // snapshot from the server is written over on purpose.
-    if (_solo._wroteSinceSeen(_job) case (:final name, :final by)?) {
-      SoloController._debug(
-        () => switch (by) {
-          _Wrote.lane =>
-            '$_job emit over a write of lane $name made after $_job last '
-                'read the state: read ctx.state after the wait, or this write '
-                'undoes the work of $name',
-          _Wrote.pool =>
-            '$_job emit over a write of pool $name made after $_job last '
-                'read the state: read ctx.state after the wait, or this write '
-                'undoes the work of $name',
-          _Wrote.ownPool =>
-            '$_job emit over a write of another job of pool $name made after '
-                '$_job last read the state: read ctx.state after the wait, or '
-                'this write undoes the work of that job',
-        },
-      );
-    }
-    _solo._setState(next, emitter: _job);
+    _solo._sayWroteSince(_job);
+    _solo._setState(next, emitter: _job, emitted: true);
     // The write is a checkpoint on both sides: hooks, observers and
     // listeners run inside `_setState` and may cancel this job — through a
     // reentrant `externalSetState` or through a parent going down with it.

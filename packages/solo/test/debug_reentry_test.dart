@@ -208,7 +208,16 @@ final class _TwoLanes extends SoloLanes<int> {
 
   /// The lane `b`.
   late final SoloQueueOwner<int> b;
+
+  /// [externalSetState], open to the tests.
+  void setState(int state) => externalSetState(state);
 }
+
+/// The line of `Job(reload)` writing over a write of the lane `b`.
+const _overB =
+    'Job(reload) emit over a write of lane b made after Job(reload) last '
+    'read the state: read ctx.state after the wait, or this write undoes the '
+    'work of b';
 
 /// A chain of [depth] children below [ctx], the last of which waits for
 /// [gate]: deep enough that a cascade down it overflows the stack. Each
@@ -701,6 +710,111 @@ void main() {
         expect(errors, hasLength(kind == 'ifFailed' ? 1 : 0));
       });
     }
+    for (final line in ['externalSetState: 1', 'state: 1']) {
+      test('a state set after the line "$line" finished closing is '
+          'refused', () {
+        final controller = _Solo();
+        final heard = <String>[];
+        Object? error;
+        _lines((async, lines) {
+          controller.addChangeListener((p, c) => heard.add('$p->$c'));
+          var nested = false;
+          Solo.debug = (said) {
+            lines.add(said);
+            if (nested || said != line) return;
+            nested = true;
+            // Only a flush inside the callback lets the close finish here.
+            unawaited(controller.close());
+            async.flushMicrotasks();
+          };
+          try {
+            controller.externalSetState(1);
+          } on Object catch (e) {
+            error = e;
+          }
+        });
+        expect(error, isA<StateError>());
+        expect(controller.isFinished, isTrue);
+        expect(controller.currentState, 0);
+        expect(heard, isEmpty);
+      });
+    }
+    test('an emit over a write of another lane made from its state line '
+        'says so', () {
+      final lines = _lines((async, lines) {
+        final controller = _TwoLanes();
+        final gate = Completer<void>();
+        // Synchronous, so the callback of the line wakes the job of the
+        // other lane without a flush.
+        final woken = Completer<void>.sync();
+        controller.a.enqueue<int, void>(key: 'reload', (ctx) async {
+          final saved = ctx.state;
+          await ctx.join(() => gate.future);
+          ctx.emit(saved + 1);
+        });
+        controller.b.enqueue<int, void>(key: 'like', (ctx) async {
+          await woken.future;
+          ctx.emit(ctx.state + 10);
+        });
+        async.flushMicrotasks();
+        Solo.debug = (line) {
+          lines.add(line);
+          if (line == 'state: 1' && !woken.isCompleted) woken.complete();
+        };
+        gate.complete();
+        async.flushMicrotasks();
+        expect(controller.currentState, 1);
+      });
+      expect(
+        [
+          for (final line in lines)
+            if (line.contains(' emit') || line.startsWith('state:')) line,
+        ],
+        [
+          'Job(reload) emit: 1',
+          'state: 1',
+          'Job(like) emit: 10',
+          'state: 10',
+          _overB,
+        ],
+      );
+    });
+    test('an emit told of a write before its state line is told once, '
+        'whatever the line writes', () {
+      late _TwoLanes controller;
+      final lines = _lines((async, lines) {
+        controller = _TwoLanes();
+        final gate = Completer<void>();
+        controller.a.enqueue<int, void>(key: 'reload', (ctx) async {
+          final saved = ctx.state;
+          await ctx.join(() => gate.future);
+          ctx.emit(saved + 1);
+        });
+        async.flushMicrotasks();
+        controller.b.enqueue<int, void>(
+          key: 'like',
+          (ctx) async => ctx.emit(ctx.state + 10),
+        );
+        async.flushMicrotasks();
+        var nested = false;
+        Solo.debug = (line) {
+          lines.add(line);
+          if (nested || line != 'state: 1') return;
+          nested = true;
+          controller.setState(5);
+        };
+        gate.complete();
+        async.flushMicrotasks();
+      });
+      expect(controller.currentState, 1);
+      expect(
+        [
+          for (final line in lines)
+            if (line.contains('emit over')) line,
+        ],
+        [_overB],
+      );
+    });
   });
   group('cancel from the lines that end a job', () {
     for (final kind in _kinds) {

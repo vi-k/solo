@@ -1,3 +1,16 @@
+## Unreleased
+
+### Fixed
+
+- `externalSetState` throws its `StateError` when a `Solo.debug` callback on
+  its line, or on the `state:` line it says next, lets closing finish by
+  flushing the microtasks of a `fakeAsync`. The state of the closed controller
+  moved instead, or an assertion failed.
+- An `emit` over a write of another lane or pool gets its `emit over a write`
+  line from `Solo.debug` when that write comes from a job a callback on the
+  `state:` line of the `emit` woke, as it does when the write comes before the
+  `emit`.
+
 ## 2.2.0
 
 This package re-exports `async_job` whole, so the changes of the core are this

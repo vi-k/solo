@@ -482,9 +482,7 @@ abstract class SoloController<S extends Object> {
   /// finish in between.
   @protected
   void externalSetState(S state) {
-    if (_finished) {
-      throw StateError('$runtimeType has finished closing, cannot set state');
-    }
+    _checkWritable(null);
     _debug(() => 'externalSetState: $state');
     _setState(state, emitter: null);
   }
@@ -912,10 +910,22 @@ abstract class SoloController<S extends Object> {
   @protected
   void onClose() {}
 
+  /// Throws for a write that arrives once closing has finished.
+  ///
+  /// None can arrive from a job: a job that could still emit is a job
+  /// `close` is waiting for. That one is asserted rather than checked, so a
+  /// path that ever lets it through shows up as the defect it is.
+  void _checkWritable(_SoloJob<S, S, Object?>? emitter) {
+    if (!_finished) return;
+    assert(emitter == null, 'the state of a closed controller is final');
+    throw StateError('$runtimeType has finished closing, cannot set state');
+  }
+
   void _setState(
     S next, {
     required _SoloJob<S, S, Object?>? emitter,
     bool correction = false,
+    bool emitted = false,
   }) {
     // A change asks every running job's `keepWhile` again, and a rule that
     // writes the state while it answers asks itself again: one that writes
@@ -927,19 +937,23 @@ abstract class SoloController<S extends Object> {
         'answering; a rule answers about the state, it does not change it',
       );
     }
-    // Every write comes through here, and none can arrive once closing has
-    // finished: `externalSetState` throws before the call, and a job that
-    // could still emit is a job `close` is waiting for. Asserted rather
-    // than checked, so a path that ever lets a write through shows up as
-    // the defect it is instead of moving a state that is final.
-    assert(!_finished, 'the state of a closed controller is final');
+    // Every write comes through here, and none may move a state that is
+    // final. `externalSetState` checks before its line, but the callback of
+    // that line, or of the line below, can still let closing finish by
+    // flushing the microtasks of a `fakeAsync`: checked after each again.
+    _checkWritable(emitter);
+    final before = _stateRevision;
     // Said before the state moves: a write its callback makes goes through
     // whole before this one, so the listeners hear the changes in the order
     // the controller took them.
     _debug(() => 'state: $next');
+    _checkWritable(emitter);
     // A write its callback makes can take the right of a correction away,
     // as a write from the handler itself can: the correction is dropped.
     if (correction && !emitter!._mayCorrectState) return;
+    // A lane its callback woke can write too: the emit said before the line
+    // what it writes over, and says here what came during the line.
+    if (emitted) _sayWroteSince(emitter!, after: before);
     final previous = _state;
     _state = next;
     final revision = ++_stateRevision;
@@ -1869,6 +1883,30 @@ abstract class SoloController<S extends Object> {
     return _stepEnd;
   }
 
+  /// Says, with [Solo.debug] set, that [job] writes over a write of another
+  /// lane or pool made after it last read the state, counting the writes
+  /// after the revision [after] only.
+  void _sayWroteSince(_SoloJob<S, S, Object?> job, {int after = 0}) {
+    if (_wroteSinceSeen(job, after: after) case (:final name, :final by)?) {
+      _debug(
+        () => switch (by) {
+          _Wrote.lane =>
+            '$job emit over a write of lane $name made after $job last '
+                'read the state: read ctx.state after the wait, or this write '
+                'undoes the work of $name',
+          _Wrote.pool =>
+            '$job emit over a write of pool $name made after $job last '
+                'read the state: read ctx.state after the wait, or this write '
+                'undoes the work of $name',
+          _Wrote.ownPool =>
+            '$job emit over a write of another job of pool $name made after '
+                '$job last read the state: read ctx.state after the wait, or '
+                'this write undoes the work of that job',
+        },
+      );
+    }
+  }
+
   /// The name of the lane or pool that wrote the state last after [job]
   /// last saw it, and by whom; `null` when none did, when [job] has not
   /// read the state, in a [Solo], and with [Solo.debug] off, which is the
@@ -1876,10 +1914,14 @@ abstract class SoloController<S extends Object> {
   ///
   /// The own lane of [job] does not count; its own pool counts by the
   /// writes of its other roots, a root and its children being one work.
-  ({String name, _Wrote by})? _wroteSinceSeen(_SoloJob<S, S, Object?> job) {
-    final seen = job._seenRevision;
+  ({String name, _Wrote by})? _wroteSinceSeen(
+    _SoloJob<S, S, Object?> job, {
+    int after = 0,
+  }) {
+    final read = job._seenRevision;
     final own = job._execution;
-    if (Solo.debug == null || seen == null || own?.id == null) return null;
+    if (Solo.debug == null || read == null || own?.id == null) return null;
+    final seen = read > after ? read : after;
     _SoloLaneCore<S>? latest;
     var latestWrite = 0;
     for (final core in _cores) {
