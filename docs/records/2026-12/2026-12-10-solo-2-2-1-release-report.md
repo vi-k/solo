@@ -142,7 +142,8 @@ green», эталон не изменился; подготовка код не 
 `git push --follow-tags` — `origin/main` с `1dcc7e22` на `15ed4a7c` вместе
 с тегом, — и `dart pub publish --force` из чистого дерева `packages/solo`:
 «Successfully uploaded https://pub.dev/packages/solo version 2.2.1». API
-pub.dev отдаёт 2.2.1 последней, тег в origin указывает на `15ed4a7c`.
+pub.dev отдаёт 2.2.1 последней, тег в origin указывает на `15ed4a7c`, `gate`
+(прогон 48609391289) и `site` (48609391091) по пушу зелёные.
 
 ## После выпуска
 
@@ -155,7 +156,10 @@ pub.dev отдаёт 2.2.1 последней, тег в origin указывае
 Анализ везде «No issues found!», `flutter analyze` у трёх Flutter-корней тоже;
 `async_job_lints` +234, `solo_lints` +174, `tool/plugin_probe.py` — «ok
 solo_lints, async_job_lints»; `flutter_solo` +344, его пример +6,
-`camera_example` +291.
+`camera_example` +291. Пол Flutter 3.38.1 на коммите снятия — «every archive
+passes its gate on the floor: 7 roots»: `async_job` +2045, `solo` +3029 и 16
+пропущенных, пример `solo` +112, `async_job_lints` +234, `solo_lints` +143,
+`flutter_solo` +344, его пример +6.
 
 С выпуском на pub.dev дошёл и раздел 2.2.0 `CHANGELOG.md`, поправленный
 2026-12-08 по находкам 7–10 «Повторного ревью охвата»
