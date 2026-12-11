@@ -11,8 +11,32 @@ extension WorldOracles on World {
   // rule holds, and not after `close(cancel)`.
   void startedChecks(Tracked t) {
     if (!t.isRoot) return;
-    for (final o in jobs) {
-      if (o != t && o.isRoot && o.started && !o.job.isFinished) {
+    // Running beside it in its place: every root of a `Solo`, the roots of
+    // its lane, or of its pool.
+    final beside = [
+      for (final o in jobs)
+        if (o != t &&
+            o.isRoot &&
+            o.started &&
+            !o.job.isFinished &&
+            o.dest == t.dest)
+          o,
+    ];
+    if (t.dest == 1 && ctl is LanesCtl) {
+      if (beside.length >= 2) {
+        violate(
+          'S1',
+          '${t.name} starts in a pool of 2 beside ${beside.join(', ')}',
+        );
+      }
+      final key = t.spec!.key;
+      for (final o in beside) {
+        if (key != null && o.spec!.key == key) {
+          violate('S1', '${t.name} starts beside ${o.name} of key $key');
+        }
+      }
+    } else {
+      for (final o in beside) {
         violate('S1', '${t.name} starts while ${o.name} still runs');
       }
     }
@@ -58,24 +82,46 @@ extension WorldOracles on World {
       violate('S5', '${t.name} finished ${t.finishes} times');
     }
     // [S13] `cancellable: false` turns down every request once held, but
-    // the job's own rules, and in the queue `close(cancel)` and
-    // `clear(force: true)`.
+    // the job's own rules, and in the queue `close(cancel)`,
+    // `clear(force: true)` and `cancelAll(force: true)`. Read off the
+    // outcome: a job taken out of the queue ends `Cancelled` without
+    // accepting anything.
     final reason = t.markReason;
     final spec = t.spec;
     if (spec != null &&
         !spec.cancellable &&
         t.held &&
-        reason != null &&
-        reason is! RulesCancelReason) {
+        outcome is Cancelled &&
+        outcome.reason is! RulesCancelReason) {
+      final during = t.markedDuring ?? event;
       final allowed =
           !t.started &&
-          (t.markedDuring!.startsWith('close(cancel') ||
-              t.markedDuring == 'clear(force: true)');
+          (outcome.reason is ClosedCancelReason ||
+              during.startsWith('clear(force: true') ||
+              during == 'cancelAll(force: true)');
       if (!allowed) {
         violate(
           'S13',
-          '${t.name} (cancellable: false) accepted ${reason.name} '
-              'during ${t.markedDuring}',
+          '${t.name} (cancellable: false) ended $outcome during $during',
+        );
+      }
+    }
+    // [S15] A deadline that runs out while the body runs ends the job
+    // `Cancelled` with its reason, unless a cancellation was asked for
+    // before: the first request wins. A section the body waits for holds
+    // it back to its end, and the job ends with it all the same; the rules
+    // of the job go through the section and may come first.
+    if (t.deadlineHit) {
+      final ok =
+          outcome is Cancelled &&
+          (t.askedBefore ||
+              outcome.reason is TimeoutCancelReason ||
+              (t.deadlineHeld && outcome.reason is RulesCancelReason));
+      if (!ok) {
+        violate(
+          'S15',
+          '${t.name} ran out of time'
+              '${t.askedBefore ? ' after a request' : ''} and ended $outcome',
         );
       }
     }

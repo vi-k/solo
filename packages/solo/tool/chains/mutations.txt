@@ -1,0 +1,106 @@
+# Calibration of the chains on solo: each row a break of solo that its
+# oracle must catch, written anew on the code of HEAD. Format:
+# tool/invariants.py. S3 has no row: the core ends a job that accepted a
+# cancellation Cancelled whatever an engine hands it, and no line of solo
+# decides that outcome.
+
+# A Solo whose pump misses the job it runs. Two jobs at once is the break,
+# and S1 sees it in a sixth of the seeds; close(drain) returning over the
+# running job comes first.
+S1 lib/src/solo.dart seeds=0..99999 expect=S9
+-     if (core.current != null) return _stepEnd;
++     if (core.current != null && core.id != null) return _stepEnd;
+
+S1L lib/src/solo.dart seeds=0..99999 expect=S1
+-     if (core.current != null) return _stepEnd;
++     if (core.current != null && core.id == null) return _stepEnd;
+
+S1P lib/src/solo.dart seeds=0..99999 expect=S1
+-     while (!core.isFull) {
++     while (true) {
+
+S1K lib/src/queue.dart seeds=0..99999 expect=S1
+-     if (entry.previous != null || held) return;
++     if (entry.previous != null) return;
+
+S1C lib/src/job.dart seeds=0..99999 expect=S1
+-     if (canStart != null && !canStart(state)) {
++     if (false) {
+
+S2 lib/src/solo.dart seeds=0..99999 expect=S2
+-         if (!canCancel) continue;
++         continue;
+
+S4 lib/src/solo.dart seeds=0..99999 expect=S4
+-     SoloController._callHook(
+-       () => _solo.onError(job, error, stackTrace, answer: heard),
+-     );
+
+S5 lib/src/solo.dart seeds=0..99999 expect=S5
+-     SoloController._callHook(() => _solo.onFinish(job));
++     SoloController._callHook(() => _solo.onFinish(job));
++     SoloController._callHook(() => _solo.onFinish(job));
+
+S6 lib/src/job_context.dart seeds=0..99999 expect=S6
+-     if (_job.isFinished) {
+-       throw StateError(
+-         '$_job has already finished, cannot emit; code that outlived the '
+-         'body called it: await that code in the body, or take a stream with '
+-         'ctx.each',
+-       );
+-     }
+-     throwIfFinished('emit');
+
+S7 lib/src/job.dart seeds=0..99999 expect=S7
+-     super.cancelWith(cancelled, rejectable: rejectable);
++     super.cancelWith(
++       cancelled,
++       rejectable: rejectable && (!cancellable || !inUncancellableSection),
++     );
+
+# A close that ends by two roads completes twice, and the StateError goes
+# to the zone. The two roads need a drain stopped by a plain close at the
+# moment its pump has found the queues empty, and the chains do not get
+# there; the other roads of solo into the zone start at code of the caller
+# that throws, and the chains run none.
+S8 lib/src/solo.dart seeds=0..99999 expect=miss why=the chains do not end a close by two roads
+-     if (completer.isCompleted) {
+-       return;
+-     }
+
+S9 lib/src/solo.dart seeds=0..99999 expect=S9
+-     final queued = [for (final core in _cores) ...core.queue._drain()];
++     final queued = <_SoloJob<S, S, Object?>>[];
+
+S10 lib/src/solo.dart seeds=0..99999 expect=S10
+-         [final cancel] => cancel,
++         [_] => Future<void>.value(),
+
+S11 patch=mutations/S11.patch seeds=0..99999 expect=S11
+
+S12 lib/src/solo.dart seeds=0..99999 expect=S12
+-     if (!_finished) return;
++     return;
+
+S13 lib/src/job.dart seeds=0..99999 expect=S13
+-       if (!cancellable && rejectable) {
++       if (false) {
+
+S14 lib/src/job.dart seeds=0..99999 expect=S14
+-     if (!_bodyEntered || !_mayCorrectState) return;
++     if (!_mayCorrectState) return;
+
+S15 lib/src/solo.dart seeds=0..99999 expect=S15
+-     cancellable: cancellable,
+-     timeout: timeout,
+-     describe: describe,
+-     observer: _jobObserver,
++     cancellable: cancellable,
++     timeout: null,
++     describe: describe,
++     observer: _jobObserver,
+
+# R221 reverts e0568bd9: a pass of the pump runs inside another when the
+# caller's code in it flushes the microtasks, as a fakeAsync test can. No
+# code of the chains does; test/debug_reentry_test.dart holds it.
+R221 patch=mutations/R221.patch seeds=0..99999 expect=miss why=no code of the chains flushes the microtasks inside a pass

@@ -27,13 +27,13 @@ final class ChainsResult {
 
 /// Runs [s] and returns the world it leaves.
 World run(Scenario s) {
-  final w = World();
+  final w = World(lanes: s.lanes);
   fakeAsync((async) {
     runZonedGuarded(
       () {
         for (final e in s.events) {
           w.apply(e, s);
-          async.elapse(Duration.zero);
+          async.elapse(e is Tick ? const Duration(seconds: 1) : Duration.zero);
           w.checkBetweenEvents(e is External);
         }
         w.event = 'drain';
@@ -58,6 +58,16 @@ World run(Scenario s) {
         async.flushTimers();
         for (final t in w.jobs) {
           if (!t.job.isFinished) w.violate('S5', '${t.name} never ended');
+          // A value that arrived after its call was walked away from is
+          // released on arrival, once.
+          for (final id in t.arrived) {
+            if (t.disposed[id] != 1) {
+              w.violate(
+                'S5',
+                'g$id of ${t.name} disposed ${t.disposed[id] ?? 0} times',
+              );
+            }
+          }
         }
         if (!w.closeReturned) w.violate('S9', 'close never returned');
       },
@@ -85,14 +95,14 @@ Scenario shrink(Scenario s) {
     changed = false;
     for (var i = 0; i < events.length; i++) {
       final fewer = [...events]..removeAt(i);
-      if (run(Scenario(s.specs, fewer)).violations.isNotEmpty) {
+      if (run(Scenario(s.specs, fewer, lanes: s.lanes)).violations.isNotEmpty) {
         events = fewer;
         changed = true;
         break;
       }
     }
   }
-  return Scenario(s.specs, events);
+  return Scenario(s.specs, events, lanes: s.lanes);
 }
 
 final _label = RegExp(r'^\[(S\d+)\] ');

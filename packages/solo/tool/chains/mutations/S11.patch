@@ -1,0 +1,26 @@
+--- a/lib/src/solo.dart
++++ b/lib/src/solo.dart
+@@ -1257,11 +1257,6 @@
+       throw ArgumentError('Policy.${policy.name} requires a job key');
+     }
+     final queue = core.queue;
+-    if (impl._taken ||
+-        impl._jobStatus != JobStatus.created ||
+-        queue._has(impl)) {
+-      throw StateError('$impl has already been enqueued or run');
+-    }
+     // Looked up before the job is marked as enqueued, and the answer reused
+     // below: a key shared with a job of another result type is the caller's
+     // mistake, and `enqueueJob` must not bury the job it then refuses to hand
+@@ -1300,11 +1295,6 @@
+     // Asked again: the searches above run the key's `==` and `hashCode`,
+     // the caller's code, and that code may have taken the job meanwhile —
+     // started it as a child, or queued it.
+-    if (impl._taken ||
+-        impl._jobStatus != JobStatus.created ||
+-        queue._has(impl)) {
+-      throw StateError('$impl has already been enqueued or run');
+-    }
+     // Set before anything can go wrong below: a job dropped by a closed
+     // controller has been enqueued too, and one handle is one enqueue.
+     impl._taken = true;
