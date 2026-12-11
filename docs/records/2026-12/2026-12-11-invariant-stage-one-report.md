@@ -1,7 +1,7 @@
 > **Состояние на 2026-12-11:** сделано в `main`, коммиты `b797734e`,
-> `1f1116a1`, `1c5c435d`, `abdc7817`, `dd5393db`, `5de76e95` и правка
-> по первому кругу ревью; не отправлено. Круг ревью по дельте и вопрос
-> владельцу об `isCancelled` открыты.
+> `1f1116a1`, `1c5c435d`, `abdc7817`, `dd5393db`, `5de76e95`, правки
+> по первому и второму кругам ревью; не отправлено. Третий круг ревью
+> и вопрос владельцу об `isCancelled` открыты.
 > **Что это:** отчёт об исполнении плана ступени 1 проверки инвариантов:
 > перенос перебора ядра и цепочек `solo` в дерево, их словари, калибровка,
 > задания CI.
@@ -404,3 +404,51 @@ copies; `R221.patch` has reversed `--- b/` and `+++ a/` headers.
 
 Четыре P2 исправлены, с ними и Minor. Правка P2 меняет оракулы, поэтому
 по правилу кругов нужен круг по дельте.
+
+## Ревью работы, второй круг
+
+Круг по дельте `5de76e95..34bb1422`: свежий агент Claude Opus без истории,
+на копии дерева на `34bb1422`, только чтение; задание — дефекты правки и P1/P2
+в тронутом коде. P1 нет. Ревьюер перепроверил зондами, что четыре P2 первого
+круга закрыты: `timeout ~/ 2` ловится `S15`, урезание под поломкой S1 не теряет
+метку ни на одном из 300 seed, на чистом коде 3,4 млн сценариев без нарушений,
+в том числе без ложного `S15` от суженного `asked`.
+
+### P2
+
+**1. The chains leak memory across seeds, so the `full` tier grows without
+bound in one process** (predates the delta, in touched code). `runner.dart:29`
+builds the `World` outside `fakeAsync`; `SoloLanes` schedules its sealing
+microtask in the root zone, which never runs in the synchronous loop, and that
+microtask holds the controller, the world, every job and the journal. Measured
+on clean code: 400000 seeds — 3.4 GB max RSS, 1200000 — 8.9 GB. The weekly
+`full` tier on a CI runner will likely swap or be OOM-killed.
+
+Вердикт: принято. Мир строится внутри `fakeAsync`, и микрозадача контроллера
+идёт на первом `elapse`. Тест `a run leaves nothing in the zone around it`
+считает микрозадачи, поставленные во внешнюю зону, и падает на прежнем коде (1
+вместо 0). Замер: 400000 и 1200000 сценариев — 53 МБ, было 3,4 ГБ; 400000 идут
+11,8 с вместо 15,8. Перебор ядра такой утечки не имеет: `push` — 51 МБ, граница
+B — 53 МБ.
+
+### Minor
+
+**M1. Ctrl-C leaves the tier process running.** `run_streamed` starts the tier
+in a session of its own, and its `finally` only cancels the timer: an exception
+in the reading loop leaves the group running, out of reach of SIGINT.
+
+Вердикт: принято; на исключении группа убивается и дожидается. Тест
+`test_interrupted_tier_leaves_no_process` падает на прежнем коде.
+
+**M2. The push ceiling sits above the gate step's limit, against its own
+comment.** `TIER_CEILING_S["push"] = 600` per tool, while the step has six
+minutes for both tools.
+
+Вердикт: принято; потолок `push` — 150 с на инструмент. Тест
+`test_push_ceiling_fits_the_gate_step` сверяет его с шагом `gate.yml` и падает
+на прежнем значении.
+
+### Итог круга
+
+P2 исправлена, поэтому нужен третий круг — последний разрешённый, по дельте
+этой правки.

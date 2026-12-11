@@ -494,8 +494,9 @@ def _tables(tool: Tool, repo: pathlib.Path) -> tuple[list[Row], list[Known]]:
 
 
 # A tier is cut off well under the ceiling of its CI job, so the lines it
-# printed, its seed-base among them, still reach the log.
-TIER_CEILING_S = {"push": 600, "full": 3000}
+# printed, its seed-base among them, still reach the log. Both tools run in
+# the one step of the gate, six minutes long.
+TIER_CEILING_S = {"push": 150, "full": 3000}
 
 
 def run_streamed(cmd: list[str], cwd: pathlib.Path, ceiling_s: float) -> Proc:
@@ -520,6 +521,11 @@ def run_streamed(cmd: list[str], cwd: pathlib.Path, ceiling_s: float) -> Proc:
             print(line, end="", flush=True)
             lines.append(line)
         p.wait()
+    except BaseException:
+        # Ctrl-C does not reach a group of its own: take it down here.
+        _kill_group(p.pid)
+        p.wait()
+        raise
     finally:
         timer.cancel()
     why = f"timeout after {ceiling_s} s" if fired.is_set() else None

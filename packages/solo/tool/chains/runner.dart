@@ -26,9 +26,12 @@ final class ChainsResult {
 
 /// Runs [s] and returns the world it leaves.
 World run(Scenario s) {
-  final w = World(lanes: s.lanes);
+  late final World w;
   fakeAsync((async) {
-    w.clock = () => async.elapsed;
+    // Inside the fake zone: a controller schedules microtasks of its own,
+    // and in the real zone of a loop that never yields they would keep
+    // every world of the run alive.
+    w = World(lanes: s.lanes)..clock = () => async.elapsed;
     runZonedGuarded(
       () {
         for (final e in s.events) {

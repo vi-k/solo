@@ -10,12 +10,16 @@ package it was compiled in, so a mutation of that file changes what the fake
 tool does, as a mutation of the core changes what the explorer finds.
 """
 
+import os
 import pathlib
+import re
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -325,6 +329,47 @@ class RunsTiers(Fixture):
         )
         self.assertTrue(errors)
         self.assertIn("timeout", errors[0])
+
+    def test_interrupted_tier_leaves_no_process(self):
+        # The tier runs in a group of its own, out of reach of Ctrl-C: an
+        # exception while its lines are read must take the group down.
+        pidfile = self.root / "pid"
+        def boom(*args, **kwargs):
+            raise KeyboardInterrupt
+
+        invariants.print = boom
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                invariants.run_streamed(
+                    ["sh", "-c", f"echo $$ > {pidfile}; echo start; sleep 30"],
+                    self.root,
+                    60,
+                )
+        finally:
+            del invariants.print
+        pid = int(pidfile.read_text())
+        # A killed orphan of the group is reaped by init a moment later.
+        for _ in range(20):
+            try:
+                os.killpg(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+        os.killpg(pid, signal.SIGKILL)
+        self.fail("the group of the tier outlived the exception")
+
+    def test_push_ceiling_fits_the_gate_step(self):
+        # Both tools run in the one step: the script must cut a hung tier
+        # before Actions does, or the log says nothing about which.
+        gate = (invariants.ROOT / ".github/workflows/gate.yml").read_text()
+        step = re.search(
+            r"name: The invariants hold\n\s+timeout-minutes: (\d+)", gate
+        )
+        self.assertIsNotNone(step)
+        limit_s = int(step[1]) * 60
+        self.assertLess(
+            invariants.TIER_CEILING_S["push"] * len(invariants.TOOLS), limit_s
+        )
 
     def test_missing_entry_is_red(self):
         (self.repo / "packages/solo/tool/chains.dart").unlink()
