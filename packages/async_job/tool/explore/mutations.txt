@@ -69,3 +69,11 @@ M19 lib/src/job_base.dart run=DIAP expect=C7
 M10 lib/src/job_context.dart run=AB,ABP expect=miss why=a probe found it, the explorer does not reach the call the body walked away from
 -         } else if (pendingCancel != null) {
 +         } else if (pendingCancel != null && (fromFork || !_owner.bodyEnded)) {
+
+# The words of stage one. Each row: a break only its word reaches.
+R111 patch=mutations/R111.patch run=CB expect=C21
+R112 patch=mutations/R112.patch run=HC expect=C23
+R110 patch=mutations/R110.patch run=RF expect=C26
+HT1 lib/src/job_base.dart run=HT expect=C25
+-    return held != null && _isOwnTimeout(held);
++    return held != null && held.reason is TimeoutCancelReason;

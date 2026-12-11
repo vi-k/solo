@@ -2,6 +2,8 @@
 
 final class Config {
   int steps = 2; // steps of a body before its end
+  // Steps of work handed over with `unattended`; `steps` if unset.
+  int? workSteps;
   int depth = 1; // levels of children below the root
   int jobs = 2; // jobs in all, the root included
   int events = 6; // events a path may hold
@@ -17,6 +19,10 @@ final class Config {
   bool loose = false; // `ctx.uncancellable` the body does not await
   bool rule = false; // a domain whose `check()` refuses once a rule closes
   bool answer = false; // an answering observer, a filter and envelopes
+  bool cancelcb = false; // `join` with `onCancel`
+  bool handcascade = false; // a child ends its parent by hand when cancelled
+  bool refuse = false; // a domain that answers `childRefusal` itself
+  bool handtimeout = false; // a cancel with a `TimeoutCancelReason` by hand
   bool stopFirst = false;
   bool deepen = true; // raise the event bound one by one
   List<int>? path; // play this one path and tell what happened
@@ -38,6 +44,8 @@ final class Config {
       switch (args[i]) {
         case '--steps':
           c.steps = next();
+        case '--work-steps':
+          c.workSteps = next();
         case '--depth':
           c.depth = next();
         case '--jobs':
@@ -69,6 +77,14 @@ final class Config {
                 c.rule = true;
               case 'answer':
                 c.answer = true;
+              case 'cancelcb':
+                c.cancelcb = true;
+              case 'handcascade':
+                c.handcascade = true;
+              case 'refuse':
+                c.refuse = true;
+              case 'handtimeout':
+                c.handtimeout = true;
               default:
                 throw FormatException('unknown word $w');
             }
@@ -90,13 +106,22 @@ final class Config {
 
   @override
   String toString() =>
-      'steps=$steps depth=$depth jobs=$jobs events=$events disrupt=$disrupt '
+      'steps=$steps workSteps=${workSteps ?? steps} depth=$depth jobs=$jobs '
+      'events=$events disrupt=$disrupt '
       'preempt=$preempt branches=$branches hand=$hand aband=$aband '
       'free=$free all=$all timeout=$timeout disc=$disc loose=$loose '
-      'rule=$rule answer=$answer';
+      'rule=$rule answer=$answer cancelcb=$cancelcb '
+      'handcascade=$handcascade refuse=$refuse handtimeout=$handtimeout';
 }
 
 const _d = '--depth 1 --disrupt 2';
+
+// A parent whose work waits in `abandonable` while its child runs: the work
+// takes one step, and the child ends its parent by hand in place of the
+// events that would.
+const _hc = '--steps 2 --work-steps 1 --jobs 2 --no-hand';
+
+const _ht = 'timeout,handtimeout';
 
 /// Every named bound, by the arguments it stands for. The bounds of the three
 /// records of 2026-11-26, as their tables give them, and `S` and `TOS` of
@@ -132,6 +157,14 @@ const Map<String, String> bounds = {
   'ANF': '--with answer,free --steps 1 --jobs 3 --events 3 --preempt 1 $_d',
   'ANA': '--with answer,all --steps 1 --jobs 3 --events 3 $_d',
   'DIAP': '--with disc,all --steps 1 --jobs 3 --events 3 --preempt 1 $_d',
+  'CB': '--with cancelcb --steps 2 --jobs 2 --events 3 $_d',
+  'CBP': '--with cancelcb --steps 2 --jobs 2 --events 2 --preempt 1 $_d',
+  'HC': '--with aband,free,handcascade $_hc --events 1 $_d',
+  'HCP': '--with aband,free,handcascade $_hc --events 1 --preempt 1 $_d',
+  'RF': '--with refuse --steps 2 --jobs 2 --events 3 $_d',
+  'RFP': '--with refuse --steps 2 --jobs 2 --events 2 --preempt 1 $_d',
+  'HT': '--with $_ht --steps 1 --jobs 2 --events 4 $_d',
+  'HTP': '--with $_ht --steps 2 --jobs 2 --events 2 --preempt 1 $_d',
 };
 
 /// The bounds of the gate: together within half a minute of an executable.
@@ -145,6 +178,10 @@ const List<String> pushBounds = [
   'RUA',
   'ANF',
   'FRP',
+  'CB',
+  'HC',
+  'RF',
+  'HT',
 ];
 
 /// The bounds of the weekly run: all of them but the one of the test.

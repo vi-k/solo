@@ -1,6 +1,6 @@
 // The oracles of the explorer, each tagged with its number: [C1] to [C20]
-// as the records of 2026-11-26 number them, [C0] for a run that broke the
-// explorer itself.
+// as the records of 2026-11-26 number them, [C21] to [C26] of the words of
+// stage one, [C0] for a run that broke the explorer itself.
 
 import 'dart:async';
 import 'dart:collection';
@@ -17,6 +17,7 @@ extension RunOracles on Run1 {
       ..finishOrder = clock++
       ..outcomeAtFinish ??= job.outcome
       ..finishedClosed = ruleClosed;
+    rec.markedAtFinish = rec.job.marked;
     if (rec.timer case final t? when t.active) {
       note('C14', '$rec finished with its deadline still armed');
     }
@@ -113,6 +114,29 @@ extension RunOracles on Run1 {
             Cancelled() => o is Cancelled,
           };
           if (!ok) note('C4', '$rec finished by hand with $handed, ended $o');
+        }
+      }
+      // A child the domain turned away with a refusal of its own ends with
+      // the parent's cancellation caused by that very refusal, and `run`
+      // throws the refusal itself; its body never starts.
+      if (rec.refusal case final r?) {
+        final caused =
+            o is Cancelled &&
+            o.reason is ParentCancelReason &&
+            identical((o.reason as ParentCancelReason).cause, r);
+        if (!caused) note('C24', '$rec, turned away with $r, ended $o');
+        if (!identical(rec.runThrew, r)) {
+          note('C24', 'run of $rec threw ${rec.runThrew}, not $r');
+        }
+        if (rec.ran) note('C24', '$rec was turned away and its body ran');
+      }
+      // A child let in after its parent ended does not start its body: it
+      // ends with the error of a start that came too late, or turned away.
+      if (rec.overAtAsk) {
+        if (rec.ran) {
+          note('C26', '$rec was let in after its parent ended and ran');
+        } else if (o is! Cancelled && !(o is Failed && o.error is StateError)) {
+          note('C26', '$rec was let in after its parent ended and ended $o');
         }
       }
       final p = rec.parent;

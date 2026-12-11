@@ -122,6 +122,15 @@ final class Free extends Step {
   String toString() => 'free$shape';
 }
 
+/// `join` with `onCancel`: the action hands over the future of a gate, or a
+/// value at once.
+final class CbJoin extends Step {
+  CbJoin({required this.ready});
+  final bool ready;
+  @override
+  String toString() => ready ? 'cbready' : 'cbjoin';
+}
+
 final class Shape {
   Shape(this.steps, this.throws, {this.timed = false});
   final List<Step> steps;
@@ -159,6 +168,17 @@ final class Rec {
   bool cancelledLive = false; // cancel() came while the body ran
   int looseActive = 0; // sections the body did not await, running
   bool finishedClosed = false; // it finished after the rule closed
+  int abandWaiting = 0; // `abandonable` calls the body or its work awaits
+  bool ran = false; // its body started
+  // How it answers a cancellation it accepts: 0 not at all, 1 a
+  // `whenCancelled` listener, 2 an `onCancel` of its body that ends its
+  // parent by hand.
+  int cascade = 0;
+  Rec? asking; // the child its `run` step is starting
+  Cancelled? refusal; // the domain's own refusal it was turned away with
+  Object? runThrew; // what the `run` that started it threw
+  bool overAtAsk = false; // its parent ended by hand while asked about it
+  bool markedAtFinish = false; // it had accepted a cancellation by its end
   @override
   String toString() => 'j$id';
 }
@@ -238,6 +258,13 @@ final class Hand extends Event {
   String toString() => 'finish $rec by hand $kind';
 }
 
+final class CancelT extends Event {
+  CancelT(this.rec);
+  final Rec rec;
+  @override
+  String toString() => 'cancel $rec with a timeout reason made by hand';
+}
+
 final class CloseRule extends Event {
   @override
   String toString() => 'the rule closes';
@@ -292,6 +319,8 @@ final class Run1 {
   // What `onError` was told, and what `onUnanswered` was asked.
   final told = <(Rec, Object, JobErrorAnswer)>[];
   final answers = <(Rec, Object)>[];
+  // The reasons of `TimeoutCancelReason` the scenario made by hand.
+  final handMade = Set<Object>.identity();
 
   void violate(String label, String message) {
     violations.add('[$label] $message');
@@ -305,7 +334,7 @@ final class Run1 {
 
   Shape shape(int depth, {bool work = false}) {
     final timed = !work && cfg.timeout && path.choose(2) == 1;
-    final n = path.choose(cfg.steps + 1);
+    final n = path.choose((work ? cfg.workSteps ?? cfg.steps : cfg.steps) + 1);
     final steps = <Step>[];
     for (var i = 0; i < n; i++) {
       final room = depth < cfg.depth ? cfg.jobs - jobsMade : 0;
@@ -314,6 +343,7 @@ final class Run1 {
         'hold',
         if (cfg.aband) 'aband',
         if (cfg.disc) 'disc',
+        if (cfg.cancelcb) ...['cbjoin', 'cbready'],
         if (!work) ...[
           'shield',
           if (cfg.loose) 'loose',
@@ -331,6 +361,10 @@ final class Run1 {
           steps.add(Aband());
         case 'disc':
           steps.add(Disc());
+        case 'cbjoin':
+          steps.add(CbJoin(ready: false));
+        case 'cbready':
+          steps.add(CbJoin(ready: true));
         case 'loose':
           steps.add(Loose());
         case 'shield':
@@ -356,13 +390,60 @@ final class Run1 {
       (ctx) => body(rec, s, ctx),
       () => started(rec, s),
       () => rule(rec),
+      refusal: cfg.refuse ? (ctx, core) => refusal(rec, ctx, core) : null,
       observer: obs,
       timeout: s.timed ? const Duration(seconds: 1) : null,
     );
     rec.job = job;
     byJob[job] = rec;
     job.whenCancelled((_) => rec.accepted = true);
+    if (parent != null && cfg.handcascade) {
+      rec.cascade = path.choose(3);
+      if (rec.cascade == 1) job.whenCancelled((_) => cascadeHand(rec));
+    }
     return rec;
+  }
+
+  // An engine that ends the parent by hand when the child accepts a
+  // cancellation: from inside the cascade, when the parent's own
+  // cancellation brought it.
+  void cascadeHand(Rec rec) {
+    final p = rec.parent!;
+    if (p.job.isFinished) return;
+    log.add('  $rec ends $p by hand');
+    handFinish(p, 'done');
+  }
+
+  // The domain's answer to `childRefusal` for the child a `run` step starts:
+  // the core's, a refusal of its own, or the core's after an engine ended the
+  // job by hand while it answered. Any other ask gets the core's.
+  Cancelled? refusal(Rec rec, XContext ctx, Cancelled? core) {
+    final child = rec.asking;
+    final own = ctx.own;
+    if (own != null) {
+      if (child != null) child.refusal ??= own;
+      return own;
+    }
+    if (child == null || rec.job.isFinished || rec.job.marked) {
+      return core;
+    }
+    switch (path.choose(3)) {
+      case 1:
+        final mine = ctx.own = Cancelled.by(
+          reason: const ManualCancelReason(),
+          stackTrace: StackTrace.current,
+        );
+        child.refusal = mine;
+        log.add('  $rec refuses $child');
+        return mine;
+      case 2:
+        log.add('  $rec ends by hand, asked about $child');
+        child.overAtAsk = true;
+        handFinish(rec, 'done');
+        return core;
+      default:
+        return core;
+    }
   }
 
   // The core arms the deadline right before `started`.
@@ -438,7 +519,25 @@ final class Run1 {
     return envelope;
   }
 
+  // Inside a section `holdsOwnTimeout` says whether the held request is the
+  // job's own deadline: not one with a `TimeoutCancelReason` made by hand.
+  void checkHeldTimeout(Rec rec, String where) {
+    final held = rec.job.held;
+    final own =
+        held != null &&
+        held.reason is TimeoutCancelReason &&
+        !handMade.contains(held.reason);
+    if (rec.job.ownTimeoutHeld != own) {
+      note(
+        'C25',
+        '$rec holds $held and holdsOwnTimeout says '
+            '${rec.job.ownTimeoutHeld} ($where)',
+      );
+    }
+  }
+
   void checkShield(Rec rec, String where) {
+    if (cfg.timeout || cfg.handtimeout) checkHeldTimeout(rec, where);
     // A section the body walked away from may outlive its job, and a job
     // that ended Cancelled is cancelled for good.
     if (rec.shield > 0 &&
@@ -465,7 +564,9 @@ final class Run1 {
   };
 
   Future<Object?> body(Rec rec, Shape s, JobContext ctx) async {
+    rec.ran = true;
     try {
+      if (rec.cascade == 2) ctx.onCancel(() => cascadeHand(rec));
       await play(rec, s.steps, ctx, work: false);
       if (s.throws) {
         final e = BodyError(rec.id);
@@ -520,7 +621,12 @@ final class Run1 {
           final g = newGate(rec, 'aband');
           final r = Res(resCount++, work ? 'work' : 'aband');
           rec.res.add(r);
-          await ctx.abandonable<Res>(resource(g, r), dispose: dispose);
+          rec.abandWaiting++;
+          try {
+            await ctx.abandonable<Res>(resource(g, r), dispose: dispose);
+          } finally {
+            rec.abandWaiting--;
+          }
           r.registered = true;
         case Shield():
           final g = newGate(rec, 'shield');
@@ -560,7 +666,15 @@ final class Run1 {
         case Run(:final shape):
           final child = newRec(rec, shape);
           if (rec.job.isFinished) child.turnedAway = true;
-          await ctx.run(child.job);
+          rec.asking = child;
+          try {
+            await ctx.run(child.job);
+          } on Object catch (e) {
+            child.runThrew = e;
+            rethrow;
+          } finally {
+            rec.asking = null;
+          }
           afterCall(rec, child.finishedClosed, 'run');
         case All(:final shapes):
           final branches = [for (final s in shapes) newRec(rec, s)];
@@ -589,6 +703,8 @@ final class Run1 {
             rethrow;
           }
           afterCall(rec, closedAtCall, 'runAll');
+        case CbJoin(:final ready):
+          await cbJoin(rec, ready, ctx as XContext);
         case Free(:final shape):
           anyWork = true;
           ctx.unattended(() async {
@@ -599,6 +715,86 @@ final class Run1 {
               throw e;
             }
           });
+      }
+    }
+  }
+
+  Future<void> cbJoin(Rec rec, bool ready, XContext ctx) async {
+    final g = ready ? null : newGate(rec, 'cb');
+    final w = CbWatch((w) {
+      if (w.removes > 1) {
+        note(
+          'C21',
+          '$rec: the remover of an onCancel of join was called '
+              '${w.removes} times',
+        );
+      }
+    });
+    ctx.arm = w;
+    final Future<Object?> f;
+    try {
+      f = ctx.join<Object?>(
+        () {
+          if (g == null) return 'r';
+          g.taken = true;
+          return g.c.future;
+        },
+        onCancel: () {
+          w.heard++;
+          if (w.removes > 0) w.heardAfterRemove = true;
+        },
+      );
+    } finally {
+      ctx.arm = null;
+    }
+    try {
+      await f;
+    } finally {
+      cbChecks(rec, w);
+    }
+  }
+
+  // `onCancel` of `join` hears a cancellation the job accepts while the call
+  // waits, once, and nothing once the call is over; the remover of its
+  // registration is called once.
+  void cbChecks(Rec rec, CbWatch w) {
+    if (!w.registered) return;
+    if (w.removes == 0) {
+      note('C21', '$rec: the remover of an onCancel of join was never called');
+    }
+    if (w.heard > 1) {
+      note('C22', '$rec: onCancel of join heard ${w.heard} times');
+    }
+    if (w.heardAfterRemove) {
+      note('C22', '$rec: onCancel of join heard after the call ended');
+    }
+    if (!rec.hand && w.markedAtRemove && w.heard == 0) {
+      note(
+        'C22',
+        '$rec accepted a cancellation while join waited, and its onCancel '
+            'never heard it',
+      );
+    }
+    if (w.heard > 0 && !w.markedAtRemove) {
+      note('C22', '$rec: onCancel of join heard a cancellation not accepted');
+    }
+  }
+
+  // A job that has accepted a cancellation has told every `abandonable` call
+  // of its body and of its work: none of them still waits once the
+  // microtasks of an event are over. Accepted before it ended: an engine
+  // that ends a job by hand with no cancellation accepted drops nothing, and
+  // a body that throws a cancellation out after that marks the job too late
+  // to tell anyone.
+  void checkRaces() {
+    for (final rec in recs) {
+      final accepted = rec.job.isFinished ? rec.markedAtFinish : rec.job.marked;
+      if (rec.abandWaiting > 0 && accepted) {
+        note(
+          'C23',
+          '$rec is marked cancelled and an abandonable call of it still '
+              'waits',
+        );
       }
     }
   }
@@ -640,6 +836,7 @@ final class Run1 {
       for (final rec in recs) {
         if (rec.job.isFinished || rec.turnedAway) continue;
         ev.add(Cancel(rec));
+        if (cfg.handtimeout) ev.add(CancelT(rec));
         if (cfg.hand) {
           ev
             ..add(Hand(rec, 'done'))
@@ -689,36 +886,22 @@ final class Run1 {
           });
         case Hand(:final rec, :final kind):
           disruptLeft--;
-          anyHand = true;
-          final job = rec.job;
-          final outcome = handOutcome(rec, kind);
-          if (!rec.hand && !job.isFinished) {
-            rec
-              ..handFirst = true
-              ..markBefore = job.isCancelled
-              ..handed = outcome;
-            final unwinding = rec.res.any((r) => r.disposed > 0);
-            final g = rec.group;
-            // A branch whose group has not decided stands between its two
-            // passes: the second one, of `discard`, never comes. Any other
-            // unwinding goes on and decides by what the body did.
-            final between = g != null && g.values == null && g.thrown == null;
-            for (final r in rec.res) {
-              r.keptByHand = r.registered && !unwinding;
-              if (unwinding &&
-                  r.kind == 'disc' &&
-                  r.registered &&
-                  r.disposed == 0) {
-                r.handExpect = between || rec.bodyReturned ? 0 : 1;
-              }
-            }
+          handFinish(rec, kind);
+        case CancelT(:final rec):
+          disruptLeft--;
+          if (!rec.bodyEnded &&
+              !rec.job.isFinished &&
+              !rec.hand &&
+              rec.looseActive == 0) {
+            rec.cancelledLive = true;
           }
-          rec.hand = true;
-          try {
-            job.drop(outcome);
-          } on Object catch (error) {
-            note('C0', 'finish of $rec threw $error');
-          }
+          // A fresh reason: the core tells its own deadline by identity.
+          // ignore: prefer_const_constructors
+          final reason = TimeoutCancelReason(const Duration(seconds: 1));
+          handMade.add(reason);
+          rec.job.cancelBy(
+            Cancelled.by(reason: reason, stackTrace: StackTrace.current),
+          );
         case Expire(:final timer):
           disruptLeft--;
           final owner = timer.owner!;
@@ -732,6 +915,38 @@ final class Run1 {
           timer.f();
       }
     });
+  }
+
+  // An engine ends the job by hand: an event of the path, or the answer of
+  // the domain to one.
+  void handFinish(Rec rec, String kind) {
+    anyHand = true;
+    final job = rec.job;
+    final outcome = handOutcome(rec, kind);
+    if (!rec.hand && !job.isFinished) {
+      rec
+        ..handFirst = true
+        ..markBefore = job.isCancelled
+        ..handed = outcome;
+      final unwinding = rec.res.any((r) => r.disposed > 0);
+      final g = rec.group;
+      // A branch whose group has not decided stands between its two
+      // passes: the second one, of `discard`, never comes. Any other
+      // unwinding goes on and decides by what the body did.
+      final between = g != null && g.values == null && g.thrown == null;
+      for (final r in rec.res) {
+        r.keptByHand = r.registered && !unwinding;
+        if (unwinding && r.kind == 'disc' && r.registered && r.disposed == 0) {
+          r.handExpect = between || rec.bodyReturned ? 0 : 1;
+        }
+      }
+    }
+    rec.hand = true;
+    try {
+      job.drop(outcome);
+    } on Object catch (error) {
+      note('C0', 'finish of $rec threw $error');
+    }
   }
 
   Outcome<Object?> handOutcome(Rec rec, String kind) => switch (kind) {
@@ -782,6 +997,7 @@ final class Run1 {
       if (ev.isEmpty) break;
       apply(ev[path.choose(ev.length)]);
       flush();
+      checkRaces();
       stopIfNoted();
     }
     for (var i = 0; i < gates.length; i++) {

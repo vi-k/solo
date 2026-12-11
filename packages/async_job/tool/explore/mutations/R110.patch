@@ -1,0 +1,10 @@
+--- a/lib/src/job_context.dart
++++ b/lib/src/job_context.dart
+@@ -1648,7 +1648,6 @@
+         // now would run past the end of the body. Refused as a start after
+         // the body has ended is, and inside the `try`: the child ends with the
+         // error, as one a rule throws at does.
+-        _checkStillOpen('run a child');
+         // Up before the child joins the list and down once its start has
+         // returned, by a store both times.
+         child._startInFlight = true;

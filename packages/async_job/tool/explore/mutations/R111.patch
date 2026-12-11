@@ -1,0 +1,10 @@
+--- a/lib/src/job_context.dart
++++ b/lib/src/job_context.dart
+@@ -816,7 +816,6 @@
+       // may not take a second call.
+       if (pending is! Future<T>) {
+         final early = remove;
+-        remove = null;
+         early?.call();
+       }
+       result = await pending;

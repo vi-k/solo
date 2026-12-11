@@ -1,0 +1,18 @@
+--- a/lib/src/job_base.dart
++++ b/lib/src/job_base.dart
+@@ -1591,15 +1591,6 @@
+     // with a value that may never come.
+     // Guarded as the hook above: a race completes a future, and the error
+     // callback of a zone runs there.
+-    if (_pendingCancel != null) {
+-      for (final race in _races.toList()) {
+-        try {
+-          race();
+-        } on Object catch (error, stackTrace) {
+-          notifyError(error, stackTrace);
+-        }
+-      }
+-    }
+     _races.clear();
+     _onCancel.clear();
+     // Nor will anything run the cleanups of a job an engine ended by hand
