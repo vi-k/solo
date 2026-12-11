@@ -61,9 +61,12 @@
   дважды: без слова она не ловится, со словом ловится. Поэтому `invariants.py`
   копирует `packages/async_job` и `packages/solo` из рабочего дерева
   в `<tmp>/packages/` без `.dart_tool` и `build`, а незакоммиченное видно.
-  Дерево делят параллельные сессии, поэтому прогон печатает в шапке
-  `git status --porcelain` обоих `lib/` и отказывает, если там есть правки, без
-  ключа `--allow-dirty-lib`. Цена, если не так: нужен коммит перед замером.
+  Дерево делят параллельные сессии, поэтому каждый прогон печатает в шапке
+  `git status --porcelain` обоих `lib/`. Полный прогон `mutations` при правках
+  там отказывает без ключа `--allow-dirty-lib`: чужая правка сдвинула бы основу
+  под мутантом. `push`, `full` и `mutations --check` идут на дереве как есть —
+  их и гоняют до коммита после правки `lib/`. Цена, если не так: нужен коммит
+  перед замером.
 - **Оракулы помечены.** Каждое сообщение нарушения начинается с метки
   в квадратных скобках: `[C4]` у ядра, `[S3]` у `solo`. Строка калибровки
   и строка `known.txt` называют метку, а не текст. Номера ядра `C1`–`C20` —
@@ -291,7 +294,7 @@ git commit -m "test: explore the event orders of the core in its tool"
   - `python3 tool/invariants.py full [--tool core|solo]`;
   - `python3 tool/invariants.py mutations [--tool core|solo] [--only ID]...
     [--jobs N] [--check]`;
-  - общий ключ `--allow-dirty-lib`;
+  - ключ `--allow-dirty-lib` у `mutations` (без `--check`);
   - команда `dart` берётся из переменной `INVARIANTS_DART` (по умолчанию
     `dart`): тесты подставляют поддельную;
   - формат строки калибровки (общий для обоих инструментов), блок на мутацию:
@@ -359,7 +362,9 @@ git commit -m "test: explore the event orders of the core in its tool"
 - `test_known_violation_is_green`, `test_unknown_violation_is_red`,
   `test_known_line_not_reproduced_is_red`,
   `test_known_line_of_other_tier_is_not_judged`;
-- `test_dirty_lib_refused`, `test_dirty_lib_allowed_with_flag`;
+- `test_dirty_lib_refused_by_mutations`, `test_dirty_lib_allowed_with_flag`,
+  `test_dirty_lib_runs_push_and_check` — `push` и `mutations --check`
+  на грязном `lib/` идут и печатают шапку;
 - `test_copy_leaves_tree_alone` — после прогона в дереве нет новых файлов,
   а временный каталог удалён.
 
@@ -460,9 +465,24 @@ git commit -m "test: calibrate the core explorer against mutations of the core"
   чист. Родитель в это время ждёт `abandonable`, пока ребёнок идёт; тело ждёт
   шаги по одному, поэтому это работа `unattended`: граница `HC` —
   `--with aband,free,handcascade`, `--jobs` не меньше 2, форма вроде
-  `root [free[aband] run[wait]]`. `C23` — тело или работа `unattended`, ждущие
-  `abandonable`, кончают ожидание, когда их задача кончилась: к концу пути
-  ни одно такое ожидание не висит. Строка `R112 … run=HC expect=C23`.
+  `root [free[aband] run[wait]]`. `C23` — по метке, а не по концу задачи:
+  работу `unattended` ядро не ждёт, а `finish` будит гонки `abandonable` только
+  при метке отмены (`_pendingCancel != null`), поэтому ожидание на кончившейся
+  задаче без метки законно висит. `XJob` даёт оракулу `pendingCancel != null`
+  (не `rec.accepted`: его ставит и ручной `finish(Cancelled)` без метки).
+  Оракул проверяется после `flush()` каждого события основного цикла
+  `Run1.run`, до того как конец пути откроет все ворота: у отмеченной задачи
+  после слива микрозадач события нет висящего ожидания `abandonable` ни её
+  тела, ни её работы `unattended`. На откате `R112` ожидание дожидается конца
+  пути и кончается там меткой, как на `HEAD`, — проверка в конце его не видит.
+  Строка `R112 … run=HC expect=C23`.
+
+  Ручной `finish`, который зовёт код домена — колбэк ребёнка в `handcascade`,
+  ответ `childRefusal` в `refuse`, — идёт той же процедурой, что событие `Hand`
+  прототипа: ставит `rec.hand`, `anyHand`, `handFirst`, `markBefore`, `handed`,
+  `keptByHand` и `handExpect`, от которых зависят прежние оракулы («$p finished
+  before its child» и ошибки зоны «has already finished, cannot»). Бюджета
+  `--disrupt` он не тратит: это не событие пути, а ответ на него.
 - `refuse` — `XContext` переопределяет `childRefusal` по контракту dartdoc:
   отдаёт `super.childRefusal` или свою отмену. Своя отмена — один экземпляр
   на задачу, пока ответ стоит; домен заставляет задачу принять его
@@ -482,7 +502,10 @@ git commit -m "test: calibrate the core explorer against mutations of the core"
   придержанная отмена несёт причину своего дедлайна задачи, а не созданную
   руками (по тождеству экземпляра). Строка `HT1` — в `holdsOwnTimeout`
   `job_base.dart` `return held != null && _isOwnTimeout(held);` →
-  `return held != null;`, `expect=C25`.
+  `return held != null && held.reason is TimeoutCancelReason;`, `expect=C25`:
+  от `HEAD` её отличает только придержанная `TimeoutCancelReason`, созданная
+  руками, без своего дедлайна впереди. Замена на `held != null` поймалась бы
+  и простой отменой в секции, без слова.
 
 Для каждого слова — один цикл:
 
@@ -513,6 +536,9 @@ Expected: `violations 0` на обеих, выход 0.
 Run: `python3 tool/invariants.py mutations --tool core --only <ID>`
 
 Expected: строка поймана меткой `expect=`.
+
+У `HT1` ещё: с оракулом `C25` на месте строка с `run=TO,TOS` не ловится —
+значит, её ловит само слово, а не любой придержанный дедлайн.
 
 Если чистое ядро даёт нарушение — разбор: ошибка оракула правится с разбором
 в отчёте; дефект ядра — строка в `known.txt`, зонд и вопрос владельцу, работа
@@ -695,9 +721,10 @@ git commit -m "test: run random chains of job bodies on solo in its tool"
 заново на нынешнем коде: поломка правила, которое оракул стережёт (номера строк
 прототипа — на `1ded8216`, сами 55 мутантов в записи не сохранены). Для `S1` —
 три строки: место пула, ключ пула и линия. Откат `e0568bd9` (`R221`, вложенный
-проход насоса; заплатка `git show e0568bd9 -- packages/solo/lib | git apply -R`
-ложится чисто) — строкой с `expect=S1`, а если словарь до него не дойдёт —
-`expect=miss` с причиной.
+проход насоса; в файле — обратная заплатка с путями от пакета,
+`git show -R --relative=packages/solo e0568bd9 -- packages/solo/lib`, она
+ложится на `HEAD` чисто) — строкой с `expect=S1`, а если словарь до него
+не дойдёт — `expect=miss` с причиной.
 
 Run: `nice -n 20 python3 tool/invariants.py mutations --tool solo --jobs 3`
 
@@ -1000,3 +1027,105 @@ one-sided.
 Две P1 и одиннадцать P2 исправлены правкой плана, Minor тоже. Правка P1 меняет
 задачу 3, поэтому по правилу кругов нужен круг по дельте: дефекты, внесённые
 этой правкой, и P1/P2.
+
+## Ревью плана, второй круг
+
+Круг по дельте `68880a78..3c7bd213`: свежий агент Claude Opus без истории,
+на копии дерева на `3c7bd213`, только чтение; задание — дефекты правки и P1/P2.
+P1 сверена по коду: `finish` будит гонки `abandonable` только при
+`_pendingCancel != null`, гонка, поставленная после метки, сразу зовёт
+`onCancel()`.
+
+### Что ревьюер проверил запуском
+
+Зонды на копиях `packages/async_job`, `dart run`:
+
+- R112, откат руками — снять в `finish` блок
+  `if (_pendingCancel != null) { for (final race in _races.toList()) … }`;
+  ложится. Тело `ctx.unattended(() => ctx.abandonable(gate))`, затем возврат:
+  на `HEAD` задача кончается `Done(1)`, ожидание работы висит. Тело ждёт
+  `abandonable(gate)`, движок кончает задачу `finish(Done)` руками без метки:
+  на `HEAD` — `Done(7)`, ожидание тела висит. Форма
+  `root [free[aband] run[wait]]`, `whenCancelled` или `ctx.onCancel` ребёнка
+  зовёт `root.finish(Cancelled)` в каскаде `root.cancel()`: на `HEAD` ожидание
+  работы кончилось до открытия ворот; на откате — нет, а после открытия ворот
+  кончается меткой `Cancelled(manual)`, как на `HEAD`.
+- R110, `HEAD` и `HEAD` без `_checkStillOpen('run a child');`; `childRefusal`
+  кончает родителя руками на первом вопросе и отвечает `super.childRefusal`
+  (`null`). `HEAD`: ребёнок кончается
+  `Failed(StateError: … has already finished, cannot run a child)`, тело
+  не идёт, `run` бросает этот `StateError`. Откат: тело идёт, ребёнок кончается
+  `Done(2)`.
+
+Чтением: R111 (`remove = null;`, `job_context.dart:819`, единственная) и `HT1`
+(`return held != null && _isOwnTimeout(held);`, `job_base.dart:1186`,
+единственная) ложатся; `refuse`/`C24`, `C26`/`R110`, `cancelcb`/`C21`/`R111`,
+довод `handcascade` и границы шага 1 сходятся с кодом; интерфейсы задач 1 и 2
+противоречий не дают.
+
+### Находки
+
+**1. P1: oracle C23, as revised, fires on the clean core and cannot catch
+R112.** "когда их задача кончилась" was introduced by this revision; the old
+text and the design say "приняла отмену". It is false on HEAD, as probes A and
+A2 show: `unattended` work is never waited for, and `finish` tells races only
+when `_pendingCancel != null` (job_base.dart:1587-1602). So every HC path like
+`root [free[aband]]`, and every `Hand` event without a prior mark, leaves a
+legitimate pending wait on a finished job. "к концу пути" cannot see R112: the
+prototype opens all gates before `endChecks`, and on the revert `forward()`'s
+`else if (pendingCancel != null) { onCancel(); ... }` branch then ends the wait
+with the mark, the same as HEAD. Change: define C23 by the mark (XJob exposes
+`pendingCancel != null`, not `rec.accepted`, which `whenCancelled` also sets on
+an unmarked `finish(Cancelled)` by hand); check it after each event's `flush()`
+in the main loop of `Run1.run`, before the end phase opens the gates: "a job
+that has been marked has no `abandonable` wait of its body or its `unattended`
+work pending once the microtasks after the event are drained". By the code this
+holds on HEAD; on the revert it fires on the first `cancel root` path of the
+form.
+
+Вердикт: принято как предложено; задача 3, `C23`.
+
+**2. P2: a finish by hand from domain code must go through the `Hand`
+bookkeeping, or clean-core alarms appear and the rows get caught by the wrong
+label.** The prototype's `apply(Hand)` sets `rec.hand`, `anyHand`, `handFirst`,
+`markBefore`, `handed`, `keptByHand` and `handExpect`, and several oracles
+depend on them ("$p finished before its child" is skipped only when `p.hand`;
+zone errors "has already finished, cannot" are allowed only when `anyHand`).
+Without it, HC and RF raise alarms on HEAD, and on the R110 mutant "j0 finished
+before its child j1" can come before C26. Change: say that domain-initiated
+hand finishes go through the same routine as the `Hand` event, and spend no
+`--disrupt` budget unless intended.
+
+Вердикт: принято как предложено; абзац после слова `handcascade`.
+
+**3. P2: HT1 does not measure the `handtimeout` word.** With
+`return held != null;`, C25 fires on any held cancellation that is not the
+job's own deadline, including a plain `Cancel` inside a `shield`; TO or a bound
+without `timeout` catches HT1 without a hand-made `TimeoutCancelReason`.
+Change: make HT1 `return held != null && held.reason is TimeoutCancelReason;`;
+in step 3 confirm HT1 is missed on TO,TOS with C25 in place.
+
+Вердикт: принято как предложено.
+
+**4. P2: `--allow-dirty-lib` as a "common" key contradicts the main local
+workflow.** Task 6 and the design tell agents to run `push` after editing
+`lib/`, before committing, which means always with a dirty `lib/`; the flag
+would be passed every time and stop guarding. Change: refuse only full mutation
+runs; `push`, `full` and `mutations --check` run on the tree as it is and only
+print the `git status` header; pin this per subcommand.
+
+Вердикт: принято как предложено; решение 2, интерфейс и тесты задачи 2.
+
+**Minor.** The R221 hint in Task 5 invites storing a forward patch with
+root-relative paths, while Task 2 checks patches with
+`--directory=packages/<pkg>` and applies them forward. Say that the stored file
+is the reverse, package-relative patch, e.g.
+`git show -R --relative=packages/solo e0568bd9 -- packages/solo/lib`.
+
+Вердикт: принято как предложено.
+
+### Итог круга
+
+Тяжесть падает: первый круг — 2 P1 и 11 P2, второй — 1 P1 и 3 P2. Правка P1
+меняет оракул, поэтому нужен третий круг — последний разрешённый, по дельте
+`3c7bd213..` этой правки.
