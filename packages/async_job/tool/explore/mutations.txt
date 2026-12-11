@@ -1,0 +1,71 @@
+# Calibration of the explorer of the core: each row a break of the core
+# that its oracle must catch. Format: tool/invariants.py. K1-K7, M08, M11,
+# M12, M19 and M10 are the mutants of the records of 2026-11-26, the text
+# taken anew from the code of HEAD; their bounds are the ones the records
+# caught them on.
+
+K1 lib/src/job_base.dart run=A expect=C2
+-         : (_pendingCancel ?? outcome);
++         : outcome;
+
+K2 lib/src/job_base.dart run=A expect=C9
+-         if (_uncancellableDepth > 0 && rejectable) {
++         if (false) {
+
+K3 lib/src/job_base.dart run=TO,LOT expect=C14
+-       cancelWith(Cancelled.by(reason: reason, stackTrace: _timeoutTrace));
++       reason.toString();
+
+K4 lib/src/job_context.dart run=FRP,RUF expect=C16
+-   void _unattendedError(Object error, StackTrace stackTrace) {
+-     if (_isOwnCancellation(error)) {
+-       return;
+-     }
+-     notifyError(error, stackTrace);
++   void _unattendedError(Object error, StackTrace stackTrace) {
++     if (_isOwnCancellation(error)) {
++       return;
++     }
+
+K5 lib/src/job_context.dart run=DI expect=C18
+-     addCleanup(() => disposer(value), always: dispose != null, value: value);
++     addCleanup(() => disposer(value), always: true, value: value);
+
+K6 lib/src/job_context.dart run=RU expect=C19
+-     try {
+-       check();
+-     } on Object {
+-       // Whatever the checkpoint threw, the value stops here: it reaches no
++     try {
++     } on Object {
++       // Whatever the checkpoint threw, the value stops here: it reaches no
+
+K7 lib/src/job_base.dart run=AN expect=C20
+-             !_askIsCancellationError(isCancellationError, failure),
++             true,
+
+M08 lib/src/job_context.dart run=RUF expect=C19
+-     if (_owner.bodyEnded && _inOwnFork) {
++     if (_inOwnFork) {
+
+M11 lib/src/job_base.dart run=AN expect=C20
+-         if (unmatched[i] && identical(verdicts[i].failure, failure)) {
++         if (identical(verdicts[i].failure, failure)) {
+
+M12 lib/src/job_base.dart run=AN expect=C20
+-         if (unmatched[i] && identical(verdicts[i].failure, failure)) {
++         if (unmatched[i]) {
+
+M19 lib/src/job_base.dart run=DIAP expect=C7
+-         _committedByGroup = await hold.beforeOutcome();
+-         _betweenPasses = false;
+-         if (isFinished) {
++         _committedByGroup = await hold.beforeOutcome();
++         _betweenPasses = false;
++         if (false) {
+
+# M10 reverts e501fe10 on the code of HEAD: the holder of a call the
+# body walked away from gets the released value, not the cancellation.
+M10 lib/src/job_context.dart run=AB,ABP expect=miss why=a probe found it, the explorer does not reach the call the body walked away from
+-         } else if (pendingCancel != null) {
++         } else if (pendingCancel != null && (fromFork || !_owner.bodyEnded)) {

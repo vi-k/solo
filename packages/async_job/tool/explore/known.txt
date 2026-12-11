@@ -1,0 +1,2 @@
+# Known violations of the explorer of the core: one a tier finds on the
+# clean core, held here until the owner decides. Format: tool/invariants.py.

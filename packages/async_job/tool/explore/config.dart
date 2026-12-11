@@ -100,7 +100,8 @@ const _d = '--depth 1 --disrupt 2';
 
 /// Every named bound, by the arguments it stands for. The bounds of the three
 /// records of 2026-11-26, as their tables give them, and `S` and `TOS` of
-/// this tool: `S` for the test of the entry, `TOS` a small one with deadlines.
+/// this tool: `S` for the test of the entry, and `TOS`, `ABS`, `DIS`, `LOS`,
+/// small ones of their words for the gate.
 const Map<String, String> bounds = {
   'S': '--steps 1 --depth 1 --jobs 1 --events 2 --disrupt 1',
   'A': '--steps 2 --jobs 2 --events 5 $_d',
@@ -109,6 +110,9 @@ const Map<String, String> bounds = {
   'AB': '--with aband --steps 2 --jobs 2 --events 5 $_d',
   'TO': '--with timeout --steps 2 --jobs 2 --events 5 $_d',
   'TOS': '--with timeout --steps 1 --jobs 2 --events 4 $_d',
+  'ABS': '--with aband --steps 2 --jobs 2 --events 3 $_d',
+  'DIS': '--with disc --steps 2 --jobs 2 --events 3 $_d',
+  'LOS': '--with loose --steps 2 --jobs 2 --events 3 $_d',
   'AL1': '--with all --steps 1 --jobs 3 --events 4 $_d',
   'FRP': '--with free --steps 1 --jobs 2 --events 3 --preempt 1 $_d',
   'ABP': '--with aband --steps 2 --jobs 2 --events 4 --preempt 1 $_d',
@@ -133,17 +137,14 @@ const Map<String, String> bounds = {
 /// The bounds of the gate: together within half a minute of an executable.
 const List<String> pushBounds = [
   'A',
-  'P',
-  'AB',
   'TOS',
-  'DI',
-  'LO',
-  'RU',
+  'ABS',
+  'DIS',
+  'LOS',
   'RUF',
   'RUA',
   'ANF',
   'FRP',
-  'AL1',
 ];
 
 /// The bounds of the weekly run: all of them but the one of the test.
