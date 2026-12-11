@@ -13,6 +13,13 @@ name: model-full
 # caught or missed as `model/solo/trace/mutations.txt` says. It is the one
 # item that needs Dart, for the generator of `model/solo/trace/`.
 #
+# `invariants` is a job of its own, outside the matrix of the model: it needs
+# Dart and no Java. `full` walks the larger bounds of the explorer of
+# `packages/async_job/tool/` and runs the chains of `packages/solo/tool/` on
+# fresh seeds for its minutes and on the seeds of `seeds.txt`; `mutations`
+# runs the table of breaks of each package, every row caught by its oracle
+# or missed as the row says.
+#
 # `livep`, the full liveness of the pool, is in neither workflow: it needs
 # more than the six hours a job may take on this runner. It is run by hand
 # before a release that changed the pump, and after a change to the model.
@@ -96,3 +103,26 @@ jobs:
           path: ${{ runner.temp }}/model-logs
           retention-days: 7
           if-no-files-found: ignore
+
+  invariants:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        item: [full, mutations]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      # The copies of the two packages resolve offline from this cache.
+      - name: Dependencies
+        run: |
+          (cd packages/async_job && dart pub get)
+          (cd packages/solo && dart pub get)
+
+      - name: The ${{ matrix.item }} tier
+        run: python3 tool/invariants.py ${{ matrix.item }}

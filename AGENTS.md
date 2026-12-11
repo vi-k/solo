@@ -246,7 +246,7 @@
 от scopo во время работы, тогда как `flutter_solo` — только в тестах.
 Подробности в `docs/conventions.md`.
 
-Те же команды гоняет CI — `.github/workflows/gate.yml`, семь заданий: `dart`
+Те же команды гоняет CI — `.github/workflows/gate.yml`, восемь заданий: `dart`
 (ядро, его пример, `async_job_lints` и `solo_lints`, без Flutter в PATH — так
 проверяется заодно и обещание «никакого Flutter в ядре»; шаг «Plugins» гоняет
 оба плагина из дерева через сервер анализа, `tool/plugin_probe.py`), `flutter`
@@ -263,9 +263,10 @@
 `archive_floor_test.py`, тесты раннера модели `model_check_test.py`
 и `model_trace_test.py` — и сборка сайта со своим сторожем
 `build_site_test.py`), `model` (модель очереди `solo` на TLC, о ней ниже)
-и `trace` (сверка журнала кода моделью, тоже ниже). Триггеры: push в `main`,
-pull request и ручной запуск. Прогон перед коммитом это не отменяет: CI говорит
-уже после того, как правка в `main`.
+`trace` (сверка журнала кода моделью, тоже ниже) и `invariants` (перебор ядра
+и цепочки `solo`, о них в конце раздела). Триггеры: push в `main`, pull request
+и ручной запуск. Прогон перед коммитом это не отменяет: CI говорит уже после
+того, как правка в `main`.
 
 `floor` проверяет не дерево, а то, что получит пользователь: архив, без
 dev-зависимостей, на полу. `tool/archive_floor.py stage <каталог>` раскладывает
@@ -389,6 +390,44 @@ python3 tool/model_check.py trace push                # задание trace
 python3 tool/model_check.py trace check FILE --mut NAME
 python3 tool/model_check.py trace full                # пункт model-full.yml
 python3 tool/model_check.py trace update-reference
+```
+
+Инварианты кода проверяют два инструмента в `tool/` своих пакетов. Перебор
+`packages/async_job/tool/explore.dart` проходит все порядки событий нескольких
+задач ядра до своей границы, цепочки `packages/solo/tool/chains.dart` гоняют
+на `solo` случайные цепочки тел по seed. Каждое нарушение помечено оракулом:
+`[Cn]` у ядра, `[Sn]` у `solo`; какой оракул стережёт какой инвариант, пишет
+раздел «Инварианты» `docs/architecture.md`. Гоняет оба `tool/invariants.py`:
+ярус `push` — задание `invariants` гейта, вместе с тестами скрипта
+`tool/invariants_test.py`; ярус `full` и калибровка `mutations` — задание
+`invariants` в `model-full.yml`, раз в неделю. `full` ядра проходит большие
+границы, `full` `solo` — двадцать минут seed от даты прогона и все seed
+из `seeds.txt`.
+
+Калибровка — таблица поломок `mutations.txt` у каждого инструмента. Строка
+кладёт поломку в копию обоих пакетов вне дерева, собирает инструмент там
+и требует, чтобы её поймал названный оракул, а строка `expect=miss` — чтобы
+не поймал никто, с причиной в `why=`. Формат строк — в начале
+`tool/invariants.py`. `known.txt` инструмента — известные нарушения на чистом
+коде: строка называет прогон, оракул и запись с вопросом владельцу.
+
+Когда гонять руками: после правки `packages/async_job/lib/` или
+`packages/solo/lib/src/` — `push` до коммита; после правки инструмента или его
+таблиц — `mutations`. Полная калибровка отказывает на грязном `lib/`, потому
+что копия взяла бы и чужие правки; ключ `--allow-dirty-lib` снимает отказ,
+когда грязь своя. Намеренная перемена поведения правит оракул и таблицу тем же
+коммитом. Нарушение на чистом коде — сперва разбор: ошибка оракула правится
+в инструменте, дефект кода идёт строкой в `known.txt` и вопросом владельцу,
+а код по нему без слова владельца не правят. Seed, на котором `full` нашёл
+нарушение, после разбора ложится в `seeds.txt`, чтобы его гонял и `push`. Код
+инструментов проверяется как код пакета: `dart format`
+и `dart analyze --fatal-infos` из папки пакета берут и `tool/`.
+
+```sh
+python3 tool/invariants.py push               # задание invariants
+python3 tool/invariants.py full --tool core   # пункт model-full.yml
+nice -n 20 python3 tool/invariants.py mutations --tool solo --jobs 3
+python3 tool/invariants.py mutations --check  # ложатся ли строки на код
 ```
 
 ## Оверрайды разработки

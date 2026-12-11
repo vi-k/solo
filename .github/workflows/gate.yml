@@ -16,7 +16,7 @@ name: gate
 # without a commit. That is the same news the maintainer would get on the
 # next local run, a few days earlier.
 #
-# Seven jobs rather than one, and the split is the point. `dart` never
+# Eight jobs rather than one, and the split is the point. `dart` never
 # installs Flutter: that is what keeps `solo` and `async_job` the pure Dart
 # they promise to be, because a stray `package:flutter` import would stop
 # resolving there and nowhere else. `flutter` covers the package that needs it,
@@ -32,7 +32,9 @@ name: gate
 # SDK the app admits. `model` needs Java and no Dart: it runs TLC on the
 # model of the solo queue in `model/solo/`. `trace` needs both: the real
 # queue writes logs under `fake_async`, and TLC checks them against the
-# model.
+# model. `invariants` needs Dart and no Java: it walks the event orders of
+# the core and runs random chains of job bodies on `solo`, each in the
+# package's own `tool/`.
 #
 # What `floor` proves is what `dart`, `flutter` and `snippets` cannot. They
 # resolve the tree: every file in it, the dev dependencies along with the rest,
@@ -712,6 +714,48 @@ jobs:
           path: ${{ runner.temp }}/trace-logs
           retention-days: 7
           if-no-files-found: ignore
+
+      - name: Nothing drifted
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+
+  # The invariants of the core and of `solo` against the code as it is.
+  # `invariants.py push` runs the explorer of `packages/async_job/tool/` on
+  # its push bounds, every event order of a few jobs up to the bound, and
+  # the chains of `packages/solo/tool/` on a fixed range of seeds, each run
+  # under its oracles. What it proves is narrow: no oracle fires on these
+  # orders and these scenarios, not on every run. Whether the oracles see a
+  # break at all is the calibration, `invariants.py mutations`, which runs
+  # each package's table of breaks weekly in `model-full.yml` along with the
+  # larger `full` tier. The unit tests of the script run here rather than in
+  # `docs`: the script calls Dart, and `docs` has none.
+  invariants:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Toolchain
+        run: dart --version
+
+      # The script copies both packages and resolves the copies offline:
+      # this fills the cache they resolve from.
+      - name: Dependencies
+        run: |
+          (cd packages/async_job && dart pub get)
+          (cd packages/solo && dart pub get)
+
+      - name: The script
+        run: python3 -m unittest tool/invariants_test.py
+
+      - name: The invariants hold
+        timeout-minutes: 6
+        run: python3 tool/invariants.py push
 
       - name: Nothing drifted
         run: |
