@@ -10,8 +10,8 @@ Date:   Fri Dec 11 15:25:30 2026 +0500
 
 diff --git b/lib/src/solo.dart a/lib/src/solo.dart
 index e054931e..bbd28d71 100644
---- b/lib/src/solo.dart
-+++ a/lib/src/solo.dart
+--- a/lib/src/solo.dart
++++ b/lib/src/solo.dart
 @@ -149,12 +149,6 @@ abstract class SoloController<S extends Object> {
  
    bool _pumpScheduled = false;

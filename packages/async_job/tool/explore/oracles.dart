@@ -7,7 +7,6 @@ import 'dart:collection';
 
 import 'package:async_job/engine.dart';
 
-import 'oracles.dart';
 import 'scenario.dart';
 
 extension RunOracles on Run1 {

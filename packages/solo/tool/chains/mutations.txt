@@ -4,10 +4,7 @@
 # cancellation Cancelled whatever an engine hands it, and no line of solo
 # decides that outcome.
 
-# A Solo whose pump misses the job it runs. Two jobs at once is the break,
-# and S1 sees it in a sixth of the seeds; close(drain) returning over the
-# running job comes first.
-S1 lib/src/solo.dart seeds=0..99999 expect=S9
+S1 lib/src/solo.dart seeds=0..99999 expect=S1
 -     if (core.current != null) return _stepEnd;
 +     if (core.current != null && core.id != null) return _stepEnd;
 
@@ -58,12 +55,14 @@ S7 lib/src/job.dart seeds=0..99999 expect=S7
 +       rejectable: rejectable && (!cancellable || !inUncancellableSection),
 +     );
 
+S8 lib/src/solo.dart seeds=0..99999 expect=S8
+-     _solo.onUnanswered(job, error, stackTrace);
+
 # A close that ends by two roads completes twice, and the StateError goes
 # to the zone. The two roads need a drain stopped by a plain close at the
 # moment its pump has found the queues empty, and the chains do not get
-# there; the other roads of solo into the zone start at code of the caller
-# that throws, and the chains run none.
-S8 lib/src/solo.dart seeds=0..99999 expect=miss why=the chains do not end a close by two roads
+# there.
+S8Z lib/src/solo.dart seeds=0..99999 expect=miss why=the chains do not end a close by two roads
 -     if (completer.isCompleted) {
 -       return;
 -     }
@@ -97,6 +96,16 @@ S15 lib/src/solo.dart seeds=0..99999 expect=S15
 -     observer: _jobObserver,
 +     cancellable: cancellable,
 +     timeout: null,
++     describe: describe,
++     observer: _jobObserver,
+
+S15E lib/src/solo.dart seeds=0..99999 expect=S15
+-     cancellable: cancellable,
+-     timeout: timeout,
+-     describe: describe,
+-     observer: _jobObserver,
++     cancellable: cancellable,
++     timeout: timeout == null ? null : const Duration(milliseconds: 1),
 +     describe: describe,
 +     observer: _jobObserver,
 

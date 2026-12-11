@@ -4,7 +4,6 @@
 import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
-import 'package:solo/solo.dart';
 
 import 'oracles.dart';
 import 'scenario.dart';
@@ -29,6 +28,7 @@ final class ChainsResult {
 World run(Scenario s) {
   final w = World(lanes: s.lanes);
   fakeAsync((async) {
+    w.clock = () => async.elapsed;
     runZonedGuarded(
       () {
         for (final e in s.events) {
@@ -70,14 +70,13 @@ World run(Scenario s) {
           }
         }
         if (!w.closeReturned) w.violate('S9', 'close never returned');
+        w.checkUnanswered();
       },
       (error, stack) {
-        // [S8] Only the errors of the bodies and the gates, and
-        // cancellations, reach the zone.
-        final text = '$error';
-        if (error is Cancelled ||
-            text.contains(' failed') ||
-            text.contains(' broke')) {
+        // [S8] The zone hears only the error of a gate whose call the body
+        // walked away from: every failure of a job is answered in
+        // `onUnanswered`, and a cancellation never comes.
+        if (w.gateErrors.contains(error)) {
           w.log('zone: $error');
         } else {
           w.violate('S8', 'zone: $error');
@@ -88,14 +87,17 @@ World run(Scenario s) {
   return w;
 }
 
-/// Drops events one at a time while the scenario still violates something.
-Scenario shrink(Scenario s) {
+/// Drops events one at a time while the scenario still breaks the oracle
+/// [label]. Another oracle's violation does not count: the cut would drift
+/// to it and report a seed under an oracle it did not first break.
+Scenario shrink(Scenario s, String label) {
   var events = s.events;
   for (var changed = true; changed;) {
     changed = false;
     for (var i = 0; i < events.length; i++) {
       final fewer = [...events]..removeAt(i);
-      if (run(Scenario(s.specs, fewer, lanes: s.lanes)).violations.isNotEmpty) {
+      final w = run(Scenario(s.specs, fewer, lanes: s.lanes));
+      if (w.violations.any((v) => _labelOf(v) == label)) {
         events = fewer;
         changed = true;
         break;
@@ -106,6 +108,9 @@ Scenario shrink(Scenario s) {
 }
 
 final _label = RegExp(r'^\[(S\d+)\] ');
+
+String _labelOf(String violation) =>
+    _label.firstMatch(violation)?.group(1) ?? 'S0';
 
 /// Runs the scenarios of [count] seeds from [seedBase], then those of
 /// [extraSeeds], or as many from [seedBase] as [budget] allows when it is
@@ -139,12 +144,14 @@ ChainsResult runChains({
     scenarios++;
     final world = run(s);
     if (world.violations.isEmpty) continue;
-    final small = shrink(s);
+    // The oracle the seed broke first, on the whole scenario.
+    final label = _labelOf(world.violations.first);
+    final small = shrink(s, label);
     final w = run(small);
-    final first = w.violations.isEmpty
-        ? world.violations.first
-        : w.violations.first;
-    final label = _label.firstMatch(first)?.group(1) ?? 'S0';
+    final first = w.violations.firstWhere(
+      (v) => _labelOf(v) == label,
+      orElse: () => world.violations.first,
+    );
     final text = first.replaceFirst(_label, '');
     violations.add(ChainViolation(label, seed, text));
     if (out != null) {

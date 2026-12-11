@@ -1,0 +1,20 @@
+--- a/lib/src/job_context.dart
++++ b/lib/src/job_context.dart
+@@ -1485,7 +1485,7 @@
+       pending = _turningAwayWith;
+     } else {
+       try {
+-        pending = childRefusal;
++        pending = (childRefusal, _owner.pendingCancel).$2;
+       } on Object catch (error, stackTrace) {
+         // Code of a domain, and the child is adopted already: ended, not
+         // left half-adopted, as a rule that throws ends it.
+@@ -1639,7 +1639,7 @@
+       // answer may itself accept a cancellation and answer `null`: the job
+       // has accepted it, and it turns the child away all the same. Off the
+       // field, not the getter: a domain may override that.
+-      markedWhileAsking = childRefusal ?? _owner._pendingCancel;
++      markedWhileAsking = (childRefusal, _owner._pendingCancel).$2;
+       if (markedWhileAsking == null) {
+         // The rule and the refusal may also have ended the body of this job,
+         // or the job, while answering: a rule that completes what the body

@@ -45,6 +45,8 @@ rules = open("@MODE@").read().split("\n")
 args = sys.argv[1:]
 tiers = {"push": ["A", "B"], "full": ["A", "B", "C"]}
 if args[:1] == ["--list-tier"]:
+    if any(r.split()[:1] == ["listfail"] for r in rules):
+        sys.exit(3)
     print("\n".join(tiers[args[1]]))
     sys.exit(0)
 if args[:1] == ["--tier"]:
@@ -278,6 +280,91 @@ class ChecksRows(Fixture):
         )
         self.assertEqual(len(errors), 1)
         self.assertIn("known", errors[0])
+
+    def test_row_on_a_range_holding_a_known_seed_is_red(self):
+        # A seed of known.txt inside the range of a row: under --stop-first
+        # the row would meet the known violation, not its own break.
+        known = invariants.read_known("50 S4 2026-12-11-x-report.md\n")
+        errors = self.check(
+            """\
+            S1 lib/src/x.dart seeds=0..99 expect=S1
+            -   finish(outcome);
+            +   finish(other);
+            """,
+            known,
+        )
+        self.assertEqual(len(errors), 1)
+        self.assertIn("known", errors[0])
+
+    def test_row_outside_lib_is_red(self):
+        # A row restores only lib/ of the copy: a break elsewhere would leak
+        # into the rows after it.
+        write(self.repo / "packages/async_job/pubspec.yaml", "name: x\n")
+        errors = self.check(
+            """\
+            P1 pubspec.yaml run=A expect=C4
+            - name: x
+            + name: y
+            """
+        )
+        self.assertEqual(len(errors), 1)
+        self.assertIn("lib/", errors[0])
+
+
+class RunsTiers(Fixture):
+    def test_list_tier_failure_is_red(self):
+        self.mode("listfail\n")
+        errors = invariants.run_tier(self.tool, "push", self.repo, self.dart)
+        self.assertTrue(errors)
+        self.assertIn("list-tier", errors[0])
+
+    def test_hung_tier_is_killed_and_red(self):
+        self.mode("sleep\n")
+        errors = invariants.run_tier(
+            self.tool, "push", self.repo, self.dart, ceiling_s=2
+        )
+        self.assertTrue(errors)
+        self.assertIn("timeout", errors[0])
+
+    def test_missing_entry_is_red(self):
+        (self.repo / "packages/solo/tool/chains.dart").unlink()
+        errors = invariants.missing_entries(
+            list(invariants.TOOLS.values()), self.repo
+        )
+        self.assertEqual(len(errors), 1)
+        self.assertIn("solo", errors[0])
+
+    def test_failed_copy_leaves_no_copy_behind(self):
+        made, removed = [], []
+        real_make, real_remove = invariants.make_copy, invariants.remove_copy
+
+        def make(repo, dart):
+            if made:
+                raise RuntimeError("no room")
+            made.append(real_make(repo, dart))
+            return made[-1]
+
+        def remove(copy):
+            removed.append(copy)
+            real_remove(copy)
+
+        invariants.make_copy, invariants.remove_copy = make, remove
+        try:
+            write(
+                self.repo / "packages/async_job/tool/explore/mutations.txt",
+                textwrap.dedent(ROW.format(runs="A", expect="C4"))
+                + "\n"
+                + textwrap.dedent(ROW.format(runs="B", expect="C4")).replace(
+                    "K1", "K2"
+                ),
+            )
+            with self.assertRaises(RuntimeError):
+                invariants.run_mutations(
+                    self.tool, self.repo, self.dart, [], jobs=2
+                )
+        finally:
+            invariants.make_copy, invariants.remove_copy = real_make, real_remove
+        self.assertEqual(removed, made)
 
 
 ROW = """\

@@ -1,6 +1,7 @@
 > **Состояние на 2026-12-11:** сделано в `main`, коммиты `b797734e`,
-> `1f1116a1`, `1c5c435d`, `abdc7817`, `dd5393db` и коммит CI с документами;
-> не отправлено. Финальное ревью и вопрос владельцу об `isCancelled` открыты.
+> `1f1116a1`, `1c5c435d`, `abdc7817`, `dd5393db`, `5de76e95` и правка
+> по первому кругу ревью; не отправлено. Круг ревью по дельте и вопрос
+> владельцу об `isCancelled` открыты.
 > **Что это:** отчёт об исполнении плана ступени 1 проверки инвариантов:
 > перенос перебора ядра и цепочек `solo` в дерево, их словари, калибровка,
 > задания CI.
@@ -99,7 +100,7 @@ dartdoc обещает возврат, когда кончилась кажда�
 
 ## Калибровка ядра
 
-`packages/async_job/tool/explore/mutations.txt`, 16 строк, все зелёные:
+`packages/async_job/tool/explore/mutations.txt`, 18 строк, все зелёные:
 
 | Строка | Прогон | Итог |
 |---|---|---|
@@ -119,6 +120,8 @@ dartdoc обещает возврат, когда кончилась кажда�
 | R112 | HC | `C23` |
 | R110 | RF | `C26` |
 | HT1 | HT | `C25` |
+| C24 | RF | `C24` |
+| C22 | CB | `C22` |
 
 До слов задачи 3 строки R111 (A, P), R112 (AB, FR), R110 (RU, RUF) и HT1 (TO,
 TOS) не ловились, со словами каждая ловится своим оракулом. HT1 на TO и TOS
@@ -126,17 +129,20 @@ TOS) не ловились, со словами каждая ловится св
 от кода только на придержанной `TimeoutCancelReason`, сделанной руками.
 
 M10 — откат условия `(fromFork || !_owner.bodyEnded)`: зонд его нашёл,
-а перебор не доходит до вызова, от которого тело ушло.
+а перебор не доходит до вызова, от которого тело ушло. Строки C22 и C24
+добавлены по ревью: C22 — `onCancel` вызова `join` не ставится, C24 — ответ
+домена спрошен и отброшен в обоих местах, где ядро его спрашивает; одно место
+без другого маскируется.
 
 ## Калибровка `solo`
 
-`packages/solo/tool/chains/mutations.txt`, 19 строк на seed `0..99999`, все
+`packages/solo/tool/chains/mutations.txt`, 21 строка на seed `0..99999`, все
 зелёные. Копия скрипта разрешает `async_job` с pub.dev: оверрайдов у `solo`
 нет, поэтому строки ломают только код `packages/solo`.
 
 | Строка | Поломка | Итог |
 |---|---|---|
-| S1 | насос `Solo` не видит идущую задачу | `S9` |
+| S1 | насос `Solo` не видит идущую задачу | `S1` |
 | S1L | насос линии не видит идущую задачу | `S1` |
 | S1P | пул не считает места | `S1` |
 | S1K | пул не держит ключ | `S1` |
@@ -146,7 +152,8 @@ M10 — откат условия `(fromFork || !_owner.bodyEnded)`: зонд е
 | S5 | `onFinish` зовётся дважды | `S5` |
 | S6 | `emit` после конца проходит | `S6` |
 | S7 | секция не держит отмену отменяемой задачи | `S7` |
-| S8 | закрытие двумя путями завершается дважды | промах с причиной |
+| S8 | `onUnanswered` контроллера не зовётся | `S8` |
+| S8Z | закрытие двумя путями завершается дважды | промах с причиной |
 | S9 | `close` не снимает очередь | `S9` |
 | S10 | `cancelAll` возвращается сразу | `S10` |
 | S11 | повторная постановка не отказывает | `S11` |
@@ -154,25 +161,30 @@ M10 — откат условия `(fromFork || !_owner.bodyEnded)`: зонд е
 | S13 | очередь не отказывает за `cancellable: false` | `S13` |
 | S14 | поправка состояния до входа в тело | `S14` |
 | S15 | дедлайн не доходит до ядра | `S15` |
+| S15E | дедлайн срабатывает через 1 мс | `S15` |
 | R221 | откат `e0568bd9`, вложенный проход насоса | промах с причиной |
 
 До словаря задачи 5 не ловились строки линии, места и ключа пула, `S10`, `S13`
 и `S15`, а `S1` и `S7` ловились чужой меткой. Со словарём каждая ловится или
 промахивается так, как говорит строка.
 
-**`S1` ловит `S9`.** Насос `Solo`, слепой к идущей задаче, пускает вторую
-рядом, и `S1` видит это в 3514 сидах из 20000; первым же сидом приходит
-`close(drain)`, вернувшийся над идущей задачей. Строка помечена `S9`, а `S1`
-калибруют строки линии, пула и `canStart`.
+**Метка — у полного сценария.** Нарушение называется оракулом, который seed
+сломал первым на полном сценарии, а урезание держит нарушение именно этого
+оракула. Прежде урезание держало любое и могло съехать на чужое: строка S1
+числилась пойманной `S9`, хотя seed 2 без урезания говорит
+`[S1] j1 starts while j0 still runs`.
 
 **`S7` уже, чем `rejectable: false`.** Такая поломка ломает заодно отказ
 `cancellable: false`, и первым её видит `S13`. Строка пробивает секцию только
 у задач, которые сами принимают отмену.
 
-**`S8` — промах.** Все дороги `solo` в зону начинаются с чужого кода, который
-бросает: слушатель, хук, `isExpectedError`, — или с закрытия, которое кончилось
-двумя путями. Ни того, ни другого в словаре нет. Поломка `_takeFirst`, которая
-пускает задачу дважды, зацикливает прогон.
+**`S8` — зона и `onUnanswered`.** Зона слышит только ошибку ворот, от вызова
+которых тело ушло, — сверка по тождеству. Корень, кончившийся `Failed`, слышен
+в `onUnanswered` ровно раз, и ни одна задача не слышит там одну ошибку дважды.
+Строка S8 убирает вызов `onUnanswered` контроллера из наблюдателя `solo`. S8Z —
+промах: закрытие кончается двумя путями, только когда осушение остановлено
+простым `close` в тот момент, когда его насос нашёл очереди пустыми, а цепочки
+туда не доходят.
 
 **`R221` — промах.** Вложенный проход насоса случается, когда чужой код внутри
 прохода прокручивает микрозадачи, как умеет тест на `fakeAsync`. Цепочки этого
@@ -266,6 +278,129 @@ later: outcome Done(hand), isCancelled true
 - задача 4: проверка, что `restart` отменяет идущую задачу своего ключа, ушла
   вместе с оракулами формы очереди; `S14` проверяет только направление «пишет
   лишь с правом»; цепочки получили `--list-tier`;
-- задача 5: решения о строках `S1`, `S7`, `S8`, `R221` и `S3` — выше; `S15`
-  шире плана (первая просьба, правило сквозь секцию); `S13` и `S10`
-  по `doc/reference.md` и dartdoc `cancelAll`; `pushCount` оставлен 400000.
+- задача 5: решения о строках `S7`, `R221` и `S3` — выше; `S15` шире плана
+  (первая просьба, правило сквозь секцию); `S13` и `S10` по `doc/reference.md`
+  и dartdoc `cancelAll`; `pushCount` оставлен 400000.
+
+## Ревью работы, первый круг
+
+Полный круг: свежий агент Claude Opus без истории работы, на копии дерева
+на `5de76e95`, только чтение. Codex не звали: его пул исчерпан до 2026-12-14
+08:48. Ревьюер прогнал анализ обоих инструментов, 34 теста скрипта, `push`
+(ядро 16,8 с, `solo` 20,3 с), строки R111, M10 и S1 по одной и зонды поломок
+в своей копии. P1 нет: задания CI, по его оценке, работают на чистом раннере
+и укладываются в свои потолки.
+
+### P2
+
+**1. S15 only catches a deadline that comes late; one that comes early
+passes.** S15 judges only jobs with `deadlineHit`; nothing checks that a job
+which ended `Cancelled(TimeoutCancelReason)` had reached its deadline. Probe:
+`timeout: timeout == null ? null : const Duration(milliseconds: 1)` in
+`lib/src/solo.dart` gave 0 violations on seeds 0..99999, `timeout ~/ 2` too.
+Related Minor: `askedBefore` is too broad — `asked` is set on a running job
+when any job of its key is enqueued, under any policy, while only `restart`
+cancels a running job.
+
+Вердикт: принято. Мир получил часы `fakeAsync`: задача, кончившаяся
+`TimeoutCancelReason`, должна прожить от старта тела не меньше своего дедлайна,
+иначе `S15`. Строка `S15E` — ровно зонд ревьюера, ловится `S15`. `asked` ставит
+только `restart` той же очереди. Миллион сценариев на чистом коде — без
+нарушений.
+
+**2. The shrinker drifts between oracles, so the label a row or a `known.txt`
+line names is not the one the seed broke.** `shrink` keeps any violation and
+the reported label is the first one of the shrunk scenario. Under the S1 row's
+break, seeds 0..2999: 52 seeds whose unshrunk first violation was S1 were
+reported as S9, 34 the other way. Seed 2 unshrunk says
+`[S1] j1 starts while j0 still runs` and is reported as S9, so the row
+`S1 … expect=S9` and its explanations are wrong. It also makes `known.txt` keys
+unstable.
+
+Вердикт: принято. Метка берётся у полного сценария, урезание держит нарушение
+этой метки. Строка S1 теперь `expect=S1` и ловится `S1`; прежние объяснения
+в таблице и в отчёте убраны.
+
+**3. The rule "a row on a run with a known violation is red" never fires for
+solo.** `check_rows` compares strings, so a row's `seeds=0..99999` never equals
+a known run such as `500`.
+
+Вердикт: принято. Строка разбирает свои прогоны как `TierRuns`, и известный
+seed внутри её диапазона делает её красной. Тест
+`test_row_on_a_range_holding_a_known_seed_is_red` падает на прежнем скрипте.
+
+**4. S8 is uncalibrated and its exemptions are wider than clean code needs;
+`docs/architecture.md` lists it as a guard of invariant 4.** On clean code
+dropping the `Cancelled` exemption gives 0 violations, dropping `' failed'`
+gives 0; only `' broke'` is needed. The hooks override `onUnanswered` with an
+empty body, and nothing records what it receives. With its only row
+`expect=miss`, S8 proves nothing.
+
+Вердикт: принято. Зона сверяется по тождеству с ошибками ворот сценария,
+исключений для `Cancelled` и текста больше нет. `onUnanswered` записывает
+услышанное: корень, кончившийся `Failed`, слышен там ровно раз, одна ошибка
+дважды не слышна. Строка S8 убирает вызов `onUnanswered` контроллера и ловится
+`S8`; прежний промах остался строкой S8Z. Строгий S8 первым поймал поломку
+строки S6: под ней `emit` бросает `Cancelled`, а событие `Leak` ловило только
+`StateError`. Теперь `S6` сам требует `StateError` и ловит свою строку.
+
+### Minor
+
+**1. C22 and C24 have no calibration rows, though both fire.**
+
+Вердикт: принято; строки C22 и C24 в таблице ядра, обе ловятся своими
+оракулами.
+
+**2. S14 checks only one direction.** A `_correctState` that never writes gives
+0 violations on 100000 seeds.
+
+Вердикт: оставлено, как записано в решении задачи 4: направление «обязана
+записать» остаётся тестам `solo`, а цепочки стерегут «пишет лишь с правом».
+
+**3. `invariants.py` silently drops a tool whose entry file is missing.**
+
+Вердикт: принято; пропавший вход — красное, тест `test_missing_entry_is_red`.
+
+**4. `run_tier` ignores the exit code of `--list-tier`, has no time or memory
+ceiling and captures all output until exit.**
+
+Вердикт: принято; код `--list-tier` проверяется, ярус идёт под потолком времени
+(`push` — 600 с, `full` — 3000 с) и печатает строки по мере вывода. Тесты
+`test_list_tier_failure_is_red` и `test_hung_tier_is_killed_and_red`. Потолка
+памяти у яруса нет: память ест мутант, а ярус идёт на чистом коде.
+
+**5. `run_row` restores only `lib/`, while the parser accepts a text row on any
+path.**
+
+Вердикт: принято; строка вне `lib/` красная, тест
+`test_row_outside_lib_is_red`.
+
+**6. `run_mutations` can leak a temp copy, and Ctrl-C does not stop a run.**
+
+Вердикт: принято; копии делаются внутри `try`, пул снимает невзятые строки при
+выходе. Тест `test_failed_copy_leaves_no_copy_behind`.
+
+**7. Text and doc errors:** the docstring example says `expect=C4` for K1;
+`oracles.dart` of the explorer imports itself; the test named «pinned seeds
+pass» runs seeds 0..1999; the gate.yml comment on Dependencies speaks of
+copies; `R221.patch` has reversed `--- b/` and `+++ a/` headers.
+
+Вердикт: принято, всё поправлено.
+
+**8. `architecture.md` maps oracles unevenly.**
+
+Вердикт: принято частично: `S15` записан под инвариантом 9. Остальные оракулы
+ядра — `C14`, `C21`–`C24`, `C26` — стерегут свойства, которых нет в списке
+инвариантов, и в нём не названы.
+
+### Отложено ревьюером
+
+Прогон `full` ядра, время на раннере CI, достижимость M10 и R221, вопрос
+об `isCancelled` и двойной вопрос `childRefusal` в ядре ревьюер не судил.
+`full` ядра прогнан в задаче 3, 36 границ чисты; остальное — к владельцу или
+вне этой работы.
+
+### Итог круга
+
+Четыре P2 исправлены, с ними и Minor. Правка P2 меняет оракулы, поэтому
+по правилу кругов нужен круг по дельте.

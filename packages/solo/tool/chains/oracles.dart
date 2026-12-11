@@ -1,5 +1,5 @@
 // The oracles of the chains heard at the hooks of the controller and between
-// two events, each tagged with its label: [S1] to [S14] as the plan of stage
+// two events, each tagged with its label: [S1] to [S15] as the plan of stage
 // one numbers them, [S0] for a run that broke the chains themselves.
 
 import 'package:solo/solo.dart';
@@ -111,6 +111,19 @@ extension WorldOracles on World {
     // before: the first request wins. A section the body waits for holds
     // it back to its end, and the job ends with it all the same; the rules
     // of the job go through the section and may come first.
+    // Nor does it run out before its time: a job ends with its deadline
+    // only once its body has run that long.
+    final limit = spec?.timeout;
+    if (outcome is Cancelled &&
+        outcome.reason is TimeoutCancelReason &&
+        limit != null &&
+        (!t.ran || clock() - t.bodyStartedAt < Duration(seconds: limit))) {
+      violate(
+        'S15',
+        '${t.name} ended $outcome after '
+            '${t.ran ? clock() - t.bodyStartedAt : 'no body'} of ${limit}s',
+      );
+    }
     if (t.deadlineHit) {
       final ok =
           outcome is Cancelled &&
@@ -147,6 +160,30 @@ extension WorldOracles on World {
         violate('S14', '${t.name} lost the right to correct and wrote $wrote');
       } else if (t.corrections.length > 1 || t.corrections.single != want) {
         violate('S14', '${t.name} ended $outcome and wrote $wrote');
+      }
+    }
+  }
+
+  /// S8: a failure nobody observes is answered in `onUnanswered`, once: a
+  /// root that ended `Failed` hears its error there exactly once, and no job
+  /// hears one error twice.
+  void checkUnanswered() {
+    for (final t in jobs) {
+      final seen = Set<Object>.identity();
+      for (final e in t.unanswered) {
+        if (!seen.add(e)) {
+          violate('S8', '${t.name}: onUnanswered heard $e twice');
+        }
+      }
+      final outcome = t.job.outcome;
+      if (t.isRoot && outcome is Failed) {
+        final n = t.unanswered.where((e) => identical(e, outcome.error)).length;
+        if (n != 1) {
+          violate(
+            'S8',
+            '${t.name} ended $outcome, onUnanswered heard it $n times',
+          );
+        }
       }
     }
   }

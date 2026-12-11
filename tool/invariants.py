@@ -27,7 +27,7 @@ crashes or exits 2 on it, is broken and red.
 Formats. A row of `mutations.txt` is a header line and, for a text row, the
 lines it replaces and the lines it puts in their place:
 
-    K1 lib/src/job_base.dart run=A expect=C4
+    K1 lib/src/job_base.dart run=A expect=C2
     -        : (_pendingCancel ?? outcome);
     +        : outcome;
 
@@ -56,6 +56,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -183,15 +184,20 @@ def check_rows(
     """What keeps a row of the table from landing on the code of `repo`."""
     errors = []
     pkg = repo / tool.package
-    known_runs = {k.run for k in known}
     for row in rows:
-        for run in row.runs:
-            if run in known_runs:
+        # A seed of a known line counts inside a range `seeds=A..B` too.
+        runs = TierRuns([run.removeprefix("seeds=") for run in row.runs])
+        for k in known:
+            if k.run in runs:
                 errors.append(
-                    f"{row.id}: run {run} has a known violation, "
+                    f"{row.id}: run {k.run} has a known violation, "
                     "so a catch there tells nothing"
                 )
         if row.file is not None:
+            # A row puts back only lib/ of the copy after it.
+            if not row.file.startswith("lib/"):
+                errors.append(f"{row.id}: {row.file} is outside lib/")
+                continue
             path = pkg / row.file
             if not path.exists():
                 errors.append(f"{row.id}: no file {row.file}")
@@ -487,7 +493,53 @@ def _tables(tool: Tool, repo: pathlib.Path) -> tuple[list[Row], list[Known]]:
     return rows, known
 
 
-def run_tier(tool: Tool, tier: str, repo: pathlib.Path, dart: str) -> list[str]:
+# A tier is cut off well under the ceiling of its CI job, so the lines it
+# printed, its seed-base among them, still reach the log.
+TIER_CEILING_S = {"push": 600, "full": 3000}
+
+
+def run_streamed(cmd: list[str], cwd: pathlib.Path, ceiling_s: float) -> Proc:
+    """Runs cmd in a group of its own and prints its lines as they come,
+    killing the group past ceiling_s."""
+    p = subprocess.Popen(
+        cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        start_new_session=True, text=True,
+    )
+    fired = threading.Event()
+
+    def cut() -> None:
+        fired.set()
+        _kill_group(p.pid)
+
+    timer = threading.Timer(ceiling_s, cut)
+    timer.start()
+    lines = []
+    try:
+        assert p.stdout is not None
+        for line in p.stdout:
+            print(line, end="", flush=True)
+            lines.append(line)
+        p.wait()
+    finally:
+        timer.cancel()
+    why = f"timeout after {ceiling_s} s" if fired.is_set() else None
+    return Proc(None if why else p.returncode, "".join(lines), why)
+
+
+def _kill_group(pid: int) -> None:
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def run_tier(
+    tool: Tool,
+    tier: str,
+    repo: pathlib.Path,
+    dart: str,
+    ceiling_s: float | None = None,
+) -> list[str]:
     errors = []
     with tempfile.TemporaryDirectory(prefix="invariants-tier-") as tmp:
         exe = pathlib.Path(tmp) / tool.name
@@ -496,20 +548,24 @@ def run_tier(tool: Tool, tier: str, repo: pathlib.Path, dart: str) -> list[str]:
         pkg = repo / tool.package
         r = subprocess.run([str(exe), "--list-tier", tier], cwd=pkg,
                            capture_output=True, text=True)
+        if r.returncode != 0:
+            return [f"{tool.name}: --list-tier {tier} exit {r.returncode}: "
+                    f"{r.stderr.strip()}"]
         tier_runs = TierRuns(r.stdout.split())
         start = time.monotonic()
-        p = subprocess.run([str(exe), "--tier", tier], cwd=pkg,
-                           capture_output=True, text=True)
-        print(p.stdout, end="")
+        p = run_streamed([str(exe), "--tier", tier], pkg,
+                         ceiling_s or TIER_CEILING_S[tier])
         print(f"{tool.name} {tier}: {time.monotonic() - start:.1f} s, "
-              f"exit {p.returncode}")
-        if p.returncode not in (0, 1):
-            return [f"{tool.name}: exit {p.returncode}: {p.stderr.strip()}"]
+              f"exit {p.code if p.why is None else p.why}")
+        if p.why is not None:
+            return [f"{tool.name}: {tier} {p.why}"]
+        if p.code not in (0, 1):
+            return [f"{tool.name}: exit {p.code}"]
         found = []
-        for line in p.stdout.splitlines():
+        for line in p.out.splitlines():
             if m := VIOLATION.match(line):
                 found.append((m[2] or m[3], m[1]))
-        if p.returncode == 1 and not found:
+        if p.code == 1 and not found:
             errors.append(f"{tool.name}: exit 1 with no violation line")
         # The full tier of the chains runs seeds from the date: a known
         # violation it met is judged, one it did not meet is not.
@@ -532,10 +588,13 @@ def run_mutations(
             return [f"{tool.name}: no rows {sorted(missing)}"]
     if not rows:
         return []
-    copies = [make_copy(repo, dart) for _ in range(min(jobs, len(rows)))]
-    free = list(copies)
+    copies: list[pathlib.Path] = []
     results = []
     try:
+        for _ in range(min(jobs, len(rows))):
+            copies.append(make_copy(repo, dart))
+        free = list(copies)
+
         def one(row: Row) -> RowResult:
             copy = free.pop()
             try:
@@ -543,10 +602,15 @@ def run_mutations(
             finally:
                 free.append(copy)
 
-        with concurrent.futures.ThreadPoolExecutor(len(copies)) as pool:
+        pool = concurrent.futures.ThreadPoolExecutor(len(copies))
+        try:
             for r in pool.map(one, rows):
                 print(r, flush=True)
                 results.append(r)
+        finally:
+            # Ctrl-C drops the rows not started yet instead of waiting for
+            # every one of them.
+            pool.shutdown(wait=True, cancel_futures=True)
     finally:
         for c in copies:
             remove_copy(c)
@@ -556,6 +620,12 @@ def run_mutations(
 def check_tables(tool: Tool, repo: pathlib.Path) -> list[str]:
     rows, known = _tables(tool, repo)
     return [f"{tool.name}: {e}" for e in check_rows(rows, repo, tool, known)]
+
+
+def missing_entries(tools: list[Tool], repo: pathlib.Path) -> list[str]:
+    """A tool whose entry is gone: a rename must not pass as green."""
+    return [f"{t.name}: no entry {t.package}/{t.entry}"
+            for t in tools if not (repo / t.package / t.entry).exists()]
 
 
 def main(argv: list[str]) -> int:
@@ -568,7 +638,11 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--allow-dirty-lib", action="store_true")
     a = ap.parse_args(argv)
     tools = [TOOLS[a.tool]] if a.tool else list(TOOLS.values())
-    tools = [t for t in tools if (ROOT / t.package / t.entry).exists()]
+    if missing := missing_entries(tools, ROOT):
+        for e in missing:
+            print("RED " + e, file=sys.stderr)
+        print("invariants: red")
+        return 1
     dart = dart_command()
     porcelain = lib_status(ROOT)
     print("lib/ of the packages: " + ("clean" if not porcelain else ""))

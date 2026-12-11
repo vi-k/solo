@@ -743,8 +743,8 @@ jobs:
       - name: Toolchain
         run: dart --version
 
-      # The script copies both packages and resolves the copies offline:
-      # this fills the cache they resolve from.
+      # `dart compile exe` of each tool needs its package resolved; the
+      # copies of `mutations` in `model-full.yml` resolve from this cache.
       - name: Dependencies
         run: |
           (cd packages/async_job && dart pub get)

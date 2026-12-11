@@ -77,3 +77,12 @@ R110 patch=mutations/R110.patch run=RF expect=C26
 HT1 lib/src/job_base.dart run=HT expect=C25
 -    return held != null && _isOwnTimeout(held);
 +    return held != null && held.reason is TimeoutCancelReason;
+
+# The answer of the domain is asked and dropped at both places that ask it:
+# the job's own mark stands in for it. Either place alone is masked by the
+# other.
+C24 patch=mutations/C24.patch run=RF expect=C24
+
+C22 lib/src/job_context.dart run=CB expect=C22
+-         : addCancelCallback(_guardedCancelCallback(onCancel));
++         : addCancelCallback(() {});

@@ -50,6 +50,9 @@ final class Tracked {
   final disposed = <int, int>{};
   final heard = <Object>[];
 
+  /// The errors `onUnanswered` heard for it.
+  final unanswered = <Object>[];
+
   /// Its body started.
   bool ran = false;
 
@@ -63,6 +66,9 @@ final class Tracked {
 
   /// When its body started, on the scenario's clock.
   int startedAt = 0;
+
+  /// When its body started, on the fake clock.
+  Duration bodyStartedAt = Duration.zero;
 
   /// Something asked to cancel it: a call, its rules, a policy of a job
   /// of its key, a close.
@@ -101,7 +107,8 @@ mixin Hooks on SoloController<int> {
   }) => w.byJob[job]?.heard.add(error);
 
   @override
-  void onUnanswered(Job<Object?> job, Object error, StackTrace stackTrace) {}
+  void onUnanswered(Job<Object?> job, Object error, StackTrace stackTrace) =>
+      w.byJob[job]?.unanswered.add(error);
 
   @override
   void onChange(SoloTransition<int> transition) => w.changed(transition);
@@ -204,6 +211,13 @@ final class World {
 
   /// The scenario's clock, in seconds.
   int now = 0;
+
+  /// The errors the gates broke with: a call the body walked away from
+  /// leaves its gate's error to the zone.
+  final gateErrors = Set<Object>.identity();
+
+  /// The fake clock of the run.
+  Duration Function() clock = () => Duration.zero;
   final jobs = <Tracked>[];
   final byJob = Map<Job<Object?>, Tracked>.identity();
   final gates = <Gate>[];
@@ -249,7 +263,8 @@ final class World {
         me
           ..ctx = ctx
           ..ran = true
-          ..startedAt = now;
+          ..startedAt = now
+          ..bodyStartedAt = clock();
         try {
           var k = 0;
           for (final step in s.steps) {
@@ -364,8 +379,14 @@ final class World {
     switch (e) {
       case Enqueue(spec: final i):
         final spec = s.specs[i];
+        // `restart` cancels the running job of its key in its queue; the
+        // other policies leave it alone.
         for (final o in live) {
-          if (o.isRoot && spec.key != null && o.spec!.key == spec.key) {
+          if (o.isRoot &&
+              spec.policy == Policy.restart &&
+              spec.key != null &&
+              o.spec!.key == spec.key &&
+              o.dest == spec.dest) {
             o.asked = true;
           }
         }
@@ -396,7 +417,9 @@ final class World {
           if (g.resource && g.taken) g.owner.arrived.add(g.id);
           g.completer.complete(g.id);
         } else {
-          g.completer.completeError(Exception('g${g.id} broke'));
+          final error = Exception('g${g.id} broke');
+          gateErrors.add(error);
+          g.completer.completeError(error);
         }
       case CancelJob(:final pick):
         if (jobs.isEmpty) return;
@@ -543,6 +566,8 @@ final class World {
           // ignore: avoid_catching_errors, the refusal the oracle checks for
         } on StateError {
           // Invariant 8.
+        } on Object catch (error) {
+          violate('S6', 'emit from the ended ${t.name} threw $error');
         }
         if (ctl.currentState != before) {
           violate('S6', 'emit from the ended ${t.name} changed the state');
