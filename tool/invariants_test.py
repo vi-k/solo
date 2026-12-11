@@ -406,6 +406,26 @@ class JudgesKnown(unittest.TestCase):
         )
 
 
+class ReadsTierRuns(unittest.TestCase):
+    # `--list-tier` prints the runs of a tier, a line each: a bound, a seed,
+    # or a range of seeds `A..B`.
+    RUNS = invariants.TierRuns(["A", "0..9", "42"])
+
+    def test_names_and_seeds_are_in(self):
+        for run in ("A", "0", "9", "42"):
+            self.assertIn(run, self.RUNS)
+
+    def test_others_are_out(self):
+        for run in ("B", "10", "41", "-1"):
+            self.assertNotIn(run, self.RUNS)
+
+    def test_a_known_seed_of_a_range_is_judged(self):
+        known = invariants.read_known("7 S3 2026-12-11-s-report.md\n")
+        errors = invariants.judge([], known, self.RUNS)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("7", errors[0])
+
+
 class GuardsDirtyLib(unittest.TestCase):
     DIRTY = " M packages/async_job/lib/src/job_base.dart\n"
 

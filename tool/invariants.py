@@ -413,8 +413,32 @@ def run_row(
 # ------------------------------------------------------------------- tiers
 
 
+class TierRuns:
+    """The runs of a tier as `--list-tier` prints them: a bound, a seed, or
+    a range of seeds `A..B`, a line each."""
+
+    def __init__(self, lines: list[str]) -> None:
+        self.names: set[str] = set()
+        self.ranges: list[tuple[int, int]] = []
+        for line in lines:
+            if m := re.fullmatch(r"(\d+)\.\.(\d+)", line):
+                self.ranges.append((int(m[1]), int(m[2])))
+            else:
+                self.names.add(line)
+
+    def add(self, run: str) -> None:
+        self.names.add(run)
+
+    def __contains__(self, run: object) -> bool:
+        if run in self.names:
+            return True
+        if not isinstance(run, str) or not run.isdigit():
+            return False
+        return any(a <= int(run) <= b for a, b in self.ranges)
+
+
 def judge(
-    found: list[tuple[str, str]], known: list[Known], tier_runs: set[str]
+    found: list[tuple[str, str]], known: list[Known], tier_runs
 ) -> list[str]:
     """What is red about the violations a tier found, against known.txt."""
     errors = []
@@ -463,14 +487,6 @@ def _tables(tool: Tool, repo: pathlib.Path) -> tuple[list[Row], list[Known]]:
     return rows, known
 
 
-def _seeds(tool: Tool, repo: pathlib.Path) -> set[str]:
-    path = repo / tool.package / tool.tables / "seeds.txt"
-    if not path.exists():
-        return set()
-    return {line.split()[0] for line in path.read_text().splitlines()
-            if line.strip() and not line.startswith("#")}
-
-
 def run_tier(tool: Tool, tier: str, repo: pathlib.Path, dart: str) -> list[str]:
     errors = []
     with tempfile.TemporaryDirectory(prefix="invariants-tier-") as tmp:
@@ -478,12 +494,9 @@ def run_tier(tool: Tool, tier: str, repo: pathlib.Path, dart: str) -> list[str]:
         if err := build(tool, repo, dart, exe):
             return [f"{tool.name}: does not build: {err}"]
         pkg = repo / tool.package
-        if tool.name == "core":
-            r = subprocess.run([str(exe), "--list-tier", tier], cwd=pkg,
-                               capture_output=True, text=True)
-            tier_runs = set(r.stdout.split())
-        else:
-            tier_runs = _seeds(tool, repo)
+        r = subprocess.run([str(exe), "--list-tier", tier], cwd=pkg,
+                           capture_output=True, text=True)
+        tier_runs = TierRuns(r.stdout.split())
         start = time.monotonic()
         p = subprocess.run([str(exe), "--tier", tier], cwd=pkg,
                            capture_output=True, text=True)
@@ -498,6 +511,11 @@ def run_tier(tool: Tool, tier: str, repo: pathlib.Path, dart: str) -> list[str]:
                 found.append((m[2] or m[3], m[1]))
         if p.returncode == 1 and not found:
             errors.append(f"{tool.name}: exit 1 with no violation line")
+        # The full tier of the chains runs seeds from the date: a known
+        # violation it met is judged, one it did not meet is not.
+        for run, _ in found:
+            if tool.name == "solo" and tier == "full":
+                tier_runs.add(run)
         _, known = _tables(tool, repo)
         errors += [f"{tool.name}: {e}" for e in judge(found, known, tier_runs)]
     return errors

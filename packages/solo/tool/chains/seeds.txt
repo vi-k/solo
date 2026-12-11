@@ -1,0 +1,2 @@
+# Seeds the push tier runs besides 0..C-1: one a full run broke, kept here
+# once its violation is understood. Format: a seed, then a note.

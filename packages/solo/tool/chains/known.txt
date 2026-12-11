@@ -1,0 +1,2 @@
+# Known violations of the chains on solo: one a tier finds on the clean
+# controller, held here until the owner decides. Format: tool/invariants.py.
