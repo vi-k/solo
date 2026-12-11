@@ -232,6 +232,20 @@ final class _ThreeLanes extends SoloLanes<int> {
   late final SoloQueueOwner<int> c;
 }
 
+/// An observer that hears each change as `previous->current#revision`.
+final class _Transitions extends SoloObserver {
+  /// The changes heard, in the order they were heard.
+  final heard = <String>[];
+
+  @override
+  void onChange(
+    SoloController<Object> solo,
+    SoloTransition<Object> transition,
+  ) => heard.add(
+    '${transition.previous}->${transition.current}#${transition.revision}',
+  );
+}
+
 /// The line of `Job(reload)` writing over a write of the lane `b`.
 const _overB =
     'Job(reload) emit over a write of lane b made after Job(reload) last '
@@ -576,6 +590,30 @@ void main() {
             expect(inner.outcome, isA<Done<void>>());
           });
         });
+
+        test('a $policy its enqueue line cancels still replaces the older '
+            'job of its key in a $kind', () {
+          fakeAsync((async) {
+            final owner = _owner(kind);
+            final old = owner.enqueueJob(owner.make('old'));
+            final outer = owner.make('outer');
+            var nested = false;
+            Solo.debug = (line) {
+              if (nested ||
+                  !line.contains('enqueue') ||
+                  !line.contains('outer')) {
+                return;
+              }
+              nested = true;
+              outer.cancel().ignore();
+            };
+            owner.enqueueJob(outer, policy: policy);
+            Solo.debug = null;
+            async.flushMicrotasks();
+            expect(outer.outcome, _manual);
+            expect(old.outcome, _replaced);
+          });
+        });
       }
     }
   });
@@ -664,6 +702,28 @@ void main() {
       });
       expect(heard, ['0->2', '2->1']);
       expect(controller.currentState, 1);
+    });
+
+    test('a state set from the state line of another change takes the '
+        'earlier revision', () {
+      final controller = _Solo();
+      final transitions = _Transitions();
+      Solo.observer = transitions;
+      try {
+        _lines((async, lines) {
+          var nested = false;
+          Solo.debug = (line) {
+            lines.add(line);
+            if (nested || line != 'state: 1') return;
+            nested = true;
+            controller.externalSetState(2);
+          };
+          controller.externalSetState(1);
+        });
+      } finally {
+        Solo.observer = null;
+      }
+      expect(transitions.heard, ['0->2#1', '2->1#2']);
     });
 
     test('a state set from the line of a state a job emitted is heard '
