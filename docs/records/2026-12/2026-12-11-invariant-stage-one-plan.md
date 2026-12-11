@@ -1,5 +1,5 @@
-> **Состояние на 2026-12-11:** план, поправлен по первому кругу ревью
-> (раздел «Ревью плана»), ждёт круга по дельте и одобрения владельца.
+> **Состояние на 2026-12-11:** план, прошёл три круга ревью (разделы
+> «Ревью плана»), ждёт одобрения владельца и выбора способа исполнения.
 > **Что это:** план работ ступени 1 проверки инвариантов: перебор порядков
 > на ядре, цепочки на уровне тел на `solo`, калибровка мутациями, CI.
 > **Связанные записи:** `2026-12-11-invariant-stage-one-design.md` (дизайн,
@@ -363,8 +363,8 @@ git commit -m "test: explore the event orders of the core in its tool"
   `test_known_line_not_reproduced_is_red`,
   `test_known_line_of_other_tier_is_not_judged`;
 - `test_dirty_lib_refused_by_mutations`, `test_dirty_lib_allowed_with_flag`,
-  `test_dirty_lib_runs_push_and_check` — `push` и `mutations --check`
-  на грязном `lib/` идут и печатают шапку;
+  `test_dirty_lib_runs_push_full_and_check` — `push`, `full`
+  и `mutations --check` на грязном `lib/` идут и печатают шапку;
 - `test_copy_leaves_tree_alone` — после прогона в дереве нет новых файлов,
   а временный каталог удалён.
 
@@ -473,9 +473,12 @@ git commit -m "test: calibrate the core explorer against mutations of the core"
   Оракул проверяется после `flush()` каждого события основного цикла
   `Run1.run`, до того как конец пути откроет все ворота: у отмеченной задачи
   после слива микрозадач события нет висящего ожидания `abandonable` ни её
-  тела, ни её работы `unattended`. На откате `R112` ожидание дожидается конца
-  пути и кончается там меткой, как на `HEAD`, — проверка в конце его не видит.
-  Строка `R112 … run=HC expect=C23`.
+  тела, ни её работы `unattended`. Висит ли ожидание, знает сам шаг `Aband`:
+  ставит флаг перед `await ctx.abandonable` и снимает его в `finally`;
+  заместитель вроде «ворота не открыты и ресурс не пришёл» кричал бы после
+  каждой отмены — отменённый вызов ресурса не получает. На откате `R112`
+  ожидание дожидается конца пути и кончается там меткой, как на `HEAD`, —
+  проверка в конце его не видит. Строка `R112 … run=HC expect=C23`.
 
   Ручной `finish`, который зовёт код домена — колбэк ребёнка в `handcascade`,
   ответ `childRefusal` в `refuse`, — идёт той же процедурой, что событие `Hand`
@@ -1129,3 +1132,42 @@ is the reverse, package-relative patch, e.g.
 Тяжесть падает: первый круг — 2 P1 и 11 P2, второй — 1 P1 и 3 P2. Правка P1
 меняет оракул, поэтому нужен третий круг — последний разрешённый, по дельте
 `3c7bd213..` этой правки.
+
+## Ревью плана, третий круг
+
+Последний разрешённый круг, по дельте `3c7bd213..42f585f1`: свежий агент Claude
+Opus без истории, на копии дерева на `42f585f1`, только чтение. P1 и P2 нет.
+
+Запуском ревьюер проверил на копии ядра зондом с `XJob` по образцу прототипа,
+после слива микрозадач каждого события. `C23` на `HEAD` держится на семи путях
+метки: каскад, где ребёнок кончает родителя руками; дедлайн; `cancelOwnJob`
+домена; отмена, придержанная `uncancellable`, — до закрытия секции метки нет,
+после — ожидание кончилось; `cancelOwnJob` внутри секции; `abandonable` работы
+`unattended` после метки бросает сразу; метка из каскада родителя. На откате
+`R112` меняется только первый путь, и `C23` краснеет. `HT1` собирается
+и отличается от `HEAD` только на придержанной `TimeoutCancelReason`, созданной
+руками. Заплатка `R221`
+из `git show -R --relative=packages/solo e0568bd9 -- packages/solo/lib`
+проходит `git apply --check --directory=packages/solo` из корня.
+
+Чтением: всякий путь, ставящий `_pendingCancel`, будит гонки; учёт `Hand` для
+ручного `finish` домена сходится с оракулом 4 и прочими; `HT1` на `TO,TOS`
+эквивалентна `HEAD`, проверка «не ловится там» верна; `--allow-dirty-lib`
+противоречий не даёт.
+
+**Minor: the plan does not say how C23 knows a wait is "pending".** An obvious
+proxy such as `!r.registered && !gate.opened` would alarm on HEAD after every
+cancel: a cancelled `abandonable` never sets `registered`. Suggested change:
+one clause saying the `Aband` step sets a flag before `await ctx.abandonable`
+and clears it in `finally`, as the probe did. Also: the test list does not
+cover `full` on a dirty `lib/` — a gap, not a contradiction.
+
+Вердикт: принято; фраза о флаге — в `C23`, тест — `full`
+в `test_dirty_lib_runs_push_full_and_check`. Нового круга не требует: это текст
+плана, и ошибку заместителя поймал бы шаг 3 задачи 3 на чистом ядре.
+
+### Итог ревью
+
+Три круга: 2 P1 и 11 P2, затем 1 P1 и 3 P2, затем ни одной P1/P2. Обе P1
+первого круга и P1 второго — в словах ядра задачи 3; все исправлены по зондам
+на ядре 1.1.1 и `HEAD`.
