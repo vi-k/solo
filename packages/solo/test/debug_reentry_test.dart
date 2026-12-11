@@ -301,6 +301,45 @@ _pumpTarget(String kind) {
   throw ArgumentError.value(kind, 'kind');
 }
 
+/// Whether an [_ArmedKey] throws.
+final class _Trap {
+  /// Whether the `hashCode` of a key over this trap throws.
+  bool armed = false;
+}
+
+/// A key whose `hashCode` throws while its [trap] is armed.
+@immutable
+final class _ArmedKey {
+  const _ArmedKey(this.trap);
+
+  /// What says whether `hashCode` throws.
+  final _Trap trap;
+
+  @override
+  int get hashCode {
+    if (trap.armed) throw StateError('armed');
+    return 1;
+  }
+
+  @override
+  bool operator ==(Object other) => identical(this, other);
+}
+
+/// A controller with the pool [p] of two places and, after it, the lane
+/// [other], over an `int` state from `0`.
+final class _PoolThenLane extends SoloLanes<int> {
+  _PoolThenLane() : super(0) {
+    p = pool('p', concurrency: 2);
+    other = lane('other');
+  }
+
+  /// The pool `p`, stepped first in a pass.
+  late final SoloQueueOwner<int> p;
+
+  /// The lane `other`.
+  late final SoloQueueOwner<int> other;
+}
+
 /// The line of `Job(reload)` writing over a write of the lane `b`.
 const _overB =
     'Job(reload) emit over a write of lane b made after Job(reload) last '
@@ -5580,6 +5619,52 @@ void main() {
         });
       }
     }
+
+    test('a pass that throws after code it calls asked for the pump leaves '
+        'the pump working', () {
+      final errors = <Object>[];
+      late SoloJob<void> wake;
+      var wokenDone = false;
+      var laterDone = false;
+      final trap = _Trap();
+      runZonedGuarded(
+        () {
+          fakeAsync((async) {
+            final controller = _PoolThenLane();
+            final other = controller.other;
+            var nested = false;
+            controller.p
+              ..enqueue<int, void>(
+                (ctx) async {},
+                canStart: (_) {
+                  if (!nested) {
+                    nested = true;
+                    wake = other.enqueue<int, void>((ctx) async {});
+                    async.flushMicrotasks();
+                  }
+                  return false;
+                },
+              )
+              // Taken after the one above, in the same step: the pool asks
+              // the key as it takes the job, outside any guard.
+              ..enqueue<int, void>((ctx) async {}, key: _ArmedKey(trap));
+            trap.armed = true;
+            async.flushMicrotasks();
+            wokenDone = wake.isFinished;
+            final later = other.enqueue<int, void>((ctx) async {});
+            async.flushMicrotasks();
+            laterDone = later.isFinished;
+          });
+        },
+        (error, stackTrace) {
+          errors.add(error);
+          trap.armed = false;
+        },
+      );
+      expect(errors, [isA<StateError>()]);
+      expect(wokenDone, isTrue);
+      expect(laterDone, isTrue);
+    });
 
     for (final pool in [false, true]) {
       final kind = pool ? 'pool' : 'lane';
