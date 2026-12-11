@@ -3,3 +3,6 @@ README.ru.md
 
 # Development tools of the repository, not part of what a user takes.
 tool/
+
+# Loads the explorer of tool/, which the archive leaves out.
+test/explore_test.dart
