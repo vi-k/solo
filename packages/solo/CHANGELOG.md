@@ -1,3 +1,15 @@
+## Unreleased
+
+### Fixed
+
+- A `Solo`, a lane and a pool start one job at a time when code the pump runs
+  while it takes a job — a `canStart` rule, a `Solo.debug` callback on a `drop`
+  line — flushes the microtasks of a `fakeAsync`. The pass of the pump those
+  microtasks ran started the next queued job beside the one being taken: two
+  root jobs of a `Solo` or a lane ran together, and a pool ran past its places.
+  For the same reason the `queue has no ready jobs` line of a group waiting in
+  a lane or a pool came twice.
+
 ## 2.2.1
 
 ### Fixed

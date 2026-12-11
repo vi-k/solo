@@ -246,6 +246,61 @@ final class _Transitions extends SoloObserver {
   );
 }
 
+/// A controller with the lane or the pool [q] of one place and the lane
+/// [other], over an `int` state from `0`.
+final class _QAndOther extends SoloLanes<int> {
+  _QAndOther({required bool pool}) : super(0) {
+    q = pool ? this.pool('q', concurrency: 1) : lane('q');
+    other = lane('other');
+  }
+
+  /// The lane `q`, or the pool `q` of one place.
+  late final SoloQueueOwner<int> q;
+
+  /// The lane `other`.
+  late final SoloQueueOwner<int> other;
+}
+
+/// A controller of [kind] — `Solo`, `lane` or `pool` of one place — what
+/// queues a job in it with a start rule `canStart`, and what schedules the
+/// pump: a job queued in the same `Solo`, or in another lane.
+(
+  SoloJob<void> Function(
+    String name,
+    Future<void> Function() body, {
+    bool Function(int state)? canStart,
+  }),
+  void Function(),
+)
+_pumpTarget(String kind) {
+  switch (kind) {
+    case 'Solo':
+      final solo = _Solo();
+      return (
+        (name, body, {canStart}) => solo.enqueue<int, void>(
+          (ctx) => body(),
+          describe: () => name,
+          canStart: canStart,
+        ),
+        () => solo.enqueue<int, void>((ctx) async {}, describe: () => 'wake'),
+      );
+    case 'lane' || 'pool':
+      final lanes = _QAndOther(pool: kind == 'pool');
+      return (
+        (name, body, {canStart}) => lanes.q.enqueue<int, void>(
+          (ctx) => body(),
+          describe: () => name,
+          canStart: canStart,
+        ),
+        () => lanes.other.enqueue<int, void>(
+          (ctx) async {},
+          describe: () => 'wake',
+        ),
+      );
+  }
+  throw ArgumentError.value(kind, 'kind');
+}
+
 /// The line of `Job(reload)` writing over a write of the lane `b`.
 const _overB =
     'Job(reload) emit over a write of lane b made after Job(reload) last '
@@ -5468,6 +5523,120 @@ void main() {
               .first;
           expect(top, contains('SoloController.cancelAll'));
         });
+      });
+    }
+  });
+
+  group('a pass of the pump run from inside a pass', () {
+    for (final kind in _kinds) {
+      for (final window in ['drop line', 'start rule']) {
+        test('a job behind one whose $window flushes the microtasks starts '
+            'alone in a $kind', () {
+          fakeAsync((async) {
+            final (enqueue, wake) = _pumpTarget(kind);
+            final starts = <String>[];
+            final gate = Completer<void>();
+            var nested = false;
+            void flush() {
+              nested = true;
+              wake();
+              async.flushMicrotasks();
+            }
+
+            Solo.debug = (line) {
+              if (window != 'drop line' ||
+                  nested ||
+                  !line.contains('drop Job(a)')) {
+                return;
+              }
+              flush();
+            };
+            final a = enqueue(
+              'a',
+              () async => starts.add('a'),
+              canStart: (_) {
+                if (window == 'drop line') return false;
+                if (!nested) flush();
+                return true;
+              },
+            );
+            Future<void> waits(String name) async {
+              starts.add(name);
+              await gate.future;
+            }
+
+            final b = enqueue('b', () => waits('b'));
+            final c = enqueue('c', () => waits('c'));
+            async.flushMicrotasks();
+            Solo.debug = null;
+            expect(starts, [if (window == 'start rule') 'a', 'b']);
+            expect(b.isFinished, isFalse);
+            gate.complete();
+            async.flushMicrotasks();
+            expect(starts, [if (window == 'start rule') 'a', 'b', 'c']);
+            expect(a.isFinished, isTrue);
+            expect(c.outcome, isA<Done<void>>());
+          });
+        });
+      }
+    }
+
+    for (final pool in [false, true]) {
+      final kind = pool ? 'pool' : 'lane';
+      test('a job queued in a $kind the pass has gone by, from a line that '
+          'flushes the microtasks, starts after the pass', () {
+        fakeAsync((async) {
+          final controller = _QAndOther(pool: pool);
+          late SoloJob<void> queued;
+          bool? endedInTheLine;
+          var nested = false;
+          Solo.debug = (line) {
+            if (nested || !line.contains('drop Job(a)')) return;
+            nested = true;
+            queued = controller.q.enqueue<int, void>((ctx) async {});
+            async.flushMicrotasks();
+            endedInTheLine = queued.isFinished;
+          };
+          controller.other.enqueue<int, void>(
+            (ctx) async {},
+            describe: () => 'a',
+            canStart: (_) => false,
+          );
+          async.flushMicrotasks();
+          Solo.debug = null;
+          expect(endedInTheLine, isFalse);
+          expect(queued.outcome, isA<Done<void>>());
+        });
+      });
+
+      test('a group waiting in a $kind whose line flushes the microtasks is '
+          'said once', () {
+        final lines = _lines((async, lines) {
+          final controller = _QAndOther(pool: pool);
+          var nested = false;
+          Solo.debug = (line) {
+            lines.add(line);
+            if (nested || line != 'q: queue has no ready jobs') return;
+            nested = true;
+            controller.other.enqueue<int, void>((ctx) async {});
+            async.flushMicrotasks();
+          };
+          controller.q
+              .collect<int, int, void>(
+                key: 'g',
+                timing: AccumulationTiming.debounce(
+                  const Duration(milliseconds: 10),
+                ),
+                (ctx, events) async {},
+              )
+              .add(1);
+          async.flushMicrotasks();
+          Solo.debug = lines.add;
+          async.flushTimers();
+        });
+        expect(lines.where((l) => l == 'q: queue has no ready jobs'), [
+          'q: queue has no ready jobs',
+        ]);
       });
     }
   });

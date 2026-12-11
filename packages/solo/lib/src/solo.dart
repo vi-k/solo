@@ -149,6 +149,12 @@ abstract class SoloController<S extends Object> {
 
   bool _pumpScheduled = false;
 
+  /// Whether a pass of the pump is under way: see [_pump].
+  bool _pumping = false;
+
+  /// Whether the pump was asked for while a pass was under way.
+  bool _pumpAgain = false;
+
   /// What [pending] says for this kind of controller.
   SoloPending? get _pending;
 
@@ -1661,25 +1667,48 @@ abstract class SoloController<S extends Object> {
 
   /// One pass: a step in every core, in the order of creation, unless a
   /// step closes the controller with a cancel; then the drain's end.
+  ///
+  /// One pass at a time. A pass runs the caller's code -- the start rules,
+  /// the lines, the finish handlers of a job it drops -- and code that
+  /// flushes the microtasks there, as a `fakeAsync` test can, runs the pump
+  /// it scheduled inside this pass. That pass would launch a job of a core
+  /// whose step has not decided on its own yet: two root jobs of one lane,
+  /// a pool past its places, a line said twice. It comes once this one is
+  /// over instead.
   void _pump() {
-    var drained = 0;
-    for (final core in _cores) {
-      final end = _step(core);
-      if (end == _StepEnd.stop) {
-        break;
-      }
-      if (end == _StepEnd.drained) {
-        drained++;
-      }
+    if (_pumping) {
+      _pumpAgain = true;
+      return;
     }
-    // A drain ends here, once a pass, and not in the step of a core: a
-    // controller with no core has no step to end it, and two cores found
-    // drained in one pass would end it twice. Only a pass that found every
-    // core drained ends it — none of none counts as all; a core whose step
-    // launched a job is not drained even when that job is already over, and
-    // the end of the job brings the pump back.
-    if (_draining && drained == _cores.length) {
-      _finishClose(_closing!);
+    _pumping = true;
+    try {
+      var drained = 0;
+      for (final core in _cores) {
+        final end = _step(core);
+        if (end == _StepEnd.stop) {
+          break;
+        }
+        if (end == _StepEnd.drained) {
+          drained++;
+        }
+      }
+      // A drain ends here, once a pass, and not in the step of a core: a
+      // controller with no core has no step to end it, and two cores found
+      // drained in one pass would end it twice. Only a pass that found every
+      // core drained ends it — none of none counts as all; a core whose step
+      // launched a job is not drained even when that job is already over, and
+      // the end of the job brings the pump back.
+      if (_draining && drained == _cores.length) {
+        _finishClose(_closing!);
+      }
+    } finally {
+      _pumping = false;
+      // Asked for by a pass that throws as well: the jobs it woke are owed
+      // their pass either way.
+      if (_pumpAgain) {
+        _pumpAgain = false;
+        _schedulePump();
+      }
     }
   }
 
