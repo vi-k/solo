@@ -17,14 +17,11 @@ A list item keeps its marker and hangs its continuation under the text:
 so does a paragraph inside an item. A block that opens four spaces in may
 be indented code: it is reported and left as it was, never reshaped.
 
-`docs/records/` is not filled. A record is written on its day and kept as
-it was; a new one can still be filled by naming it as an argument.
-
 Usage, from the repository root:
 
     python3 tool/reflow.py            # fill packages/, docs/, AGENTS.md
     python3 tool/reflow.py --check    # say what would change, touch nothing
-    python3 tool/reflow.py path.md    # fill these files, records included
+    python3 tool/reflow.py path.md    # fill these files, wherever they are
 """
 
 import pathlib
@@ -84,7 +81,7 @@ def files():
     for root in ROOTS:
         for path in sorted(pathlib.Path(root).rglob('*.md')):
             parts = path.parts
-            if 'records' in parts or '.dart_tool' in parts:
+            if '.dart_tool' in parts:
                 continue
             if 'doc' in parts and 'api' in parts:
                 continue

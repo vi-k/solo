@@ -14,8 +14,6 @@ wrote an 81-column line that this check called an offence. Until then only
 section of a neighbouring page.
 
 `AGENTS.md` at the root is checked as well, since the filler fills it.
-`docs/records/` is not checked: a record is history, written on its day and
-kept as it was.
 
 Two blank lines in a row outside a code block are reported here too. They
 render as one, so nothing on the site shows them, and the filler keeps
@@ -83,7 +81,7 @@ def files():
             parts = path.parts
             if 'doc' in parts and 'api' in parts:
                 continue
-            if '.dart_tool' in parts or 'records' in parts:
+            if '.dart_tool' in parts:
                 continue
             yield path
     for name in EXTRA:

@@ -46,9 +46,6 @@ family, and sending a reader to the package that solves their problem is
 its job. Which package is built on which is read from the `dependencies` of
 every pubspec, so a new package needs no edit here.
 
-`docs/records/` is not checked: a record is history, written on its day and
-kept as it was, and a link that pointed somewhere then is not a defect now.
-
 The dartdoc of `packages/*/lib/` is checked as well, by stricter rules. It
 is read on pub.dev, on the API page of a member, where a relative address
 and an `#anchor` of the page lead to a 404: so a link of dartdoc into this
@@ -265,7 +262,7 @@ def main():
             parts = path.parts
             if 'doc' in parts and 'api' in parts:
                 continue
-            if '.dart_tool' in parts or 'records' in parts:
+            if '.dart_tool' in parts:
                 continue
             for number, problem in offenders(path):
                 found += 1

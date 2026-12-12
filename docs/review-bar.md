@@ -1,12 +1,12 @@
-# Планка находок
+# Review bar
 
-Что считать дефектом и когда его чинить — для судьи находок ревью и для всех,
-кто решает, чинить ли найденное до выпуска. Классы — слово владельца; класс,
-о котором планка молчит, спрашивают у владельца вопросом «Считать ли дефектом,
-когда …?» и дописывают сюда пунктом с датой и номером задачи трекера.
+What counts as a defect and when it is fixed — for the judge of review
+findings and for anyone deciding whether to fix a finding before a release.
+The classes are the owner's word; a class the bar is silent about is asked of
+the owner as “Is it a defect when …?” and added here as an item with its date.
 
-Решения «оставить как есть» и «не делать» живут в `docs/settled.md`: находку
-против такого решения поднимают только с новым доводом и пометкой «повтор
-решения N».
+“Leave as is” and “won't do” decisions live in `docs/settled.md`: a finding
+against one of them is raised only with a new argument and marked “repeat of
+decision N”.
 
-Классов пока нет.
+There are no classes yet.

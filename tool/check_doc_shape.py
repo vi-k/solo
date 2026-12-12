@@ -25,7 +25,6 @@ lines or fewer; the one that went over had grown a paragraph about
 `Bloc.add` into an intro that was supposed to state a requirement, and the
 paragraph belonged in the attempt below it.
 
-`docs/records/` is not checked: a record is history, not documentation.
 Translations mirror their originals, and `check_translations.py` already
 holds them to the same shape, so only the English side is checked here.
 

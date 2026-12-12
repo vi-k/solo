@@ -11,8 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 ///
 /// `android` is a Galaxy A55 on Android 17 with `camera_android_camerax`
 /// 0.7.6+1; `iphone` is an iPhone 13 mini on iOS 27.0.1 with
-/// `camera_avfoundation` 0.11.1. What each phone did is in
-/// `docs/records/2026-11/2026-11-13-device-app-probes-report.md`.
+/// `camera_avfoundation` 0.11.1. What each phone did is in the maintainer's
+/// record `2026-11-13-device-app-probes-report.md`.
 enum FakePhone { android, iphone }
 
 /// A [CameraPlatform] with durations instead of hardware.

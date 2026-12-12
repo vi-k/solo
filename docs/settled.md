@@ -1,1690 +1,1819 @@
-# Решённые вопросы
+# Settled questions
 
-Решения, которые закрыли вопросы ревью: что оставлено как есть, чего не делаем
-и почему выбрана такая форма. Каждое выглядит как дефект, пробел или спорное
-место, и ревьюеры поднимали многие из них снова: история решений лежит
-в `docs/records/`, а на полном ревью её не читают.
+Decisions that closed review questions: what is left as is, what we do not do,
+and why a particular form was chosen. Each one looks like a defect, a gap or a
+debatable point, and reviewers raised many of them again: the history of the
+decisions is kept by the maintainer outside this repository, and a full review
+does not read it.
 
-Ревьюер полного ревью читает этот файл. Находку, которая спорит с решением
-отсюда, он поднимает только с доводом, которого в решении нет: новым фактом,
-зондом, случаем, о котором причина молчит. Такая находка помечается «повтор
-решения N» и называет новый довод. Без нового довода находки нет.
+The reviewer of a full review reads this file. A finding that argues with a
+decision from here is raised only with an argument the decision does not
+contain: a new fact, a probe, a case the reason is silent about. Such a finding
+is marked “repeat of decision N” and names the new argument. Without a new
+argument there is no finding.
 
-Решение пересмотрели — правится его пункт, и в нём остаётся последняя форма.
-Номера не переиспользуются. Новое решение «оставить» или «не делать» вносится
-сюда тем же коммитом, что и итог в вердикт находки. В скобках у пункта — дата,
-запись, где решение принято, и находки, которые его уже оспаривали.
+When a decision is revisited, its item is edited, and the item keeps the latest
+form. Numbers are not reused. A new “leave as is” or “won't do” decision is
+entered here in the same commit as the outcome in the finding's verdict. In
+parentheses after an item: the date, the record where the decision was made,
+and the findings that have already contested it.
 
-## `async_job`: модель задачи
+## `async_job`: the job model
 
-**1. `Job` не реализует `Future`.** Результат берут через `value` и `done`.
-Вызов метода без `await` законен и не должен давать линт `unawaited_futures`,
-а `Job.then(ctx, value)` не может переопределить `Future.then`. (2026-09-05,
-подтверждено 2026-10-06; `2026-09-15[17]-async-job-project-review.md`,
+**1. `Job` does not implement `Future`.** The result is taken through `value`
+and `done`. Calling a method without `await` is legitimate and must not trigger
+the `unawaited_futures` lint, and `Job.then(ctx, value)` cannot override
+`Future.then`. (2026-09-05, confirmed 2026-10-06;
+`2026-09-15[17]-async-job-project-review.md`,
 `2026-10-02-async-job-readme-reread-report.md`.)
 
-**2. В ядре нет правил отмены и прогресса; `CancelReason` открыт.** Правила
-домена живут в надстройке, контекст — точка расширения. (2026-09-05;
-`2026-09-05[5]-jobs-design-review.md`.)
+**2. The core has no cancellation or progress rules; `CancelReason` is open.**
+Domain rules live in the layer on top, the context is the extension point.
+(2026-09-05; `2026-09-05[5]-jobs-design-review.md`.)
 
-**3. Исходы сравниваются по идентичности, и у `Done` тоже.** Так задумано
-и сказано в dartdoc `Outcome`; значение в тесте проверяют через
+**3. Outcomes are compared by identity, `Done` included.** This is intended and
+stated in the dartdoc of `Outcome`; a test checks the value through
 `expect(await job.value, 42)`. (2026-10-14;
 `2026-10-12-async-job-project-review.md`.)
 
-**4. Отмена побеждает исход тела.** Поздняя отмена перекрывает `Failed` тела;
-перекрытая ошибка не теряется, а идёт к ответу — `onError`, затем
-`onUnanswered` или зона. На приоритете отмены стоит уборка. (2026-09-07,
-2026-10-16; `2026-09-07[7]-jobs-project-review.md`,
+**4. Cancellation beats the body's outcome.** A late cancellation overrides the
+body's `Failed`; the overridden error is not lost but goes to the answer —
+`onError`, then `onUnanswered` or the zone. Cleanup rests on the priority of
+cancellation. (2026-09-07, 2026-10-16; `2026-09-07[7]-jobs-project-review.md`,
 `2026-10-15-failure-after-cancellation-design.md`.)
 
-**5. Отклоняемая отмена внутри `uncancellable` придерживается,
-а не отклоняется.** Она применяется, когда закрывается внешняя секция; пока
-секция открыта, задача не помечена, `onCancel` и каскад молчат. Иначе
-`cancel()` узнавал бы об отказе только по исходу. Неотклоняемая отмена движка
-побеждает, и придержанная тогда пропадает. `ctx.heldCancellation` показывает
-придержанную отмену в момент чтения, неотклоняемую — `ctx.job.isCancelled`. Это
-снимок: отмена может прийти после чтения, до закрытия секции или позже, поэтому
-сделанное шаг сохраняет внутри секции без условия, а не по геттеру.
-(2026-09-06, 2026-09-30, 2026-10-21, 2026-10-22;
-`2026-09-05[4]-jobs-design.md`, `2026-09-30-async-job-owner-answers-report.md`,
-`2026-10-21-held-cancellation-design.md`; M2 шестого ревью ядра, M2
+**5. A declinable cancellation inside `uncancellable` is held, not declined.**
+It is applied when the outer section closes; while the section is open, the job
+is not marked, and `onCancel` and the cascade stay silent. Otherwise `cancel()`
+would learn of the refusal only from the outcome. A non-declinable engine
+cancellation wins, and the held one is then lost. `ctx.heldCancellation` shows
+the held cancellation at the moment of reading; the non-declinable one is shown
+by `ctx.job.isCancelled`. This is a snapshot: a cancellation may arrive after
+the read, before the section closes or later, so a step saves what it has done
+inside the section unconditionally, not based on the getter. (2026-09-06,
+2026-09-30, 2026-10-21, 2026-10-22; `2026-09-05[4]-jobs-design.md`,
+`2026-09-30-async-job-owner-answers-report.md`,
+`2026-10-21-held-cancellation-design.md`; M2 of the sixth core review, M2
 `2026-10-22-async-job-project-review-2.md`.)
 
-**6. Задача с `cancellable: false` отменяется, пока не стартовала.** Флаг
-защищает начатое тело. Ядро не знает, запустят ли задачу, и отказ до старта
-оставил бы `done` и `cancel()` висеть навсегда. Абзац об этом в разделе «A job
-that refuses cancellation» на `cancellation.md` написан по просьбе владельца.
-(2026-09-07, 2026-10-02; `2026-09-07[7]-jobs-project-review.md`,
+**6. A job with `cancellable: false` can be cancelled while it has not
+started.** The flag protects a body that has begun. The core does not know
+whether the job will be started, and a refusal before start would leave `done`
+and `cancel()` hanging forever. The paragraph about this in the section “A job
+that refuses cancellation” on `cancellation.md` was written at the owner's
+request. (2026-09-07, 2026-10-02; `2026-09-07[7]-jobs-project-review.md`,
 `2026-10-02-cancellation-reread-report.md`.)
 
-**7. Каскад на детей — только при самоотмене.** Тело, бросившее `Cancelled` или
-выпустившее чужую отмену, отменяет задачу тем же путём, что внешняя отмена:
-каскад детям, `ctx.onCancel`, `whenCancelled` в момент броска. Тело, упавшее
-ошибкой, оставляет детей доработать. (2026-09-07, 2026-10-01;
+**7. Cascade to children only on self-cancellation.** A body that threw
+`Cancelled` or let a foreign cancellation out cancels the job the same way an
+external cancellation does: cascade to the children, `ctx.onCancel`,
+`whenCancelled` at the moment of the throw. A body that failed with an error
+leaves the children to finish their work. (2026-09-07, 2026-10-01;
 `2026-09-07[7]-jobs-project-review.md`,
 `2026-10-01-self-give-up-callbacks-report.md`.)
 
-**8. Отмена в цепочке `then` идёт в обе стороны.** Продолжение отменяет
-источник, отмена источника доходит до продолжений. Продолжение — не ребёнок:
-это корневая задача, а не `ChildJob`. Продолжение принадлежит вызвавшему:
-наблюдатель движка и хуки `solo` его не слышат. Продолжение у задачи одно,
-ветки — пункт 67. (2026-09-10, 2026-09-12, 2026-09-30, 2026-10-20;
-`2026-09-10[2]-job-then-report.md`, `2026-09-12[7]-chain-vs-child-report.md`,
+**8. Cancellation in a `then` chain goes both ways.** A continuation cancels
+its source, and a cancellation of the source reaches its continuations. A
+continuation is not a child: it is a root job, not a `ChildJob`. A continuation
+belongs to its caller: the engine observer and the `solo` hooks do not hear it.
+A job has one continuation; branches — item 67. (2026-09-10, 2026-09-12,
+2026-09-30, 2026-10-20; `2026-09-10[2]-job-then-report.md`,
+`2026-09-12[7]-chain-vs-child-report.md`,
 `2026-09-29-solo-then-observer-report.md`.)
 
-**67. Задача продолжается один раз; ветки — через `shared()`.** Второй `then`
-бросает `StateError`, прежде чем что-либо создано: продолжение просит отмены
-у источника, а источник не знает, сколько продолжений его ждут, и уходящая
-ветка отменяла бы остальные. Ручка `shared()` кончается исходом источника
-и до него не дотягивается: её отмена останавливается на ней, отмена всех ручек
-источник не отменяет. Отмену, которую принял источник, ручка получает
-`Cancelled(chain)`, не дожидаясь его уборки. Ручка — не ребёнок, `ctx.run` её
-не берёт. За провал источника, который несут несколько ручек, отвечают один
-раз. (2026-10-20; `2026-10-20-async-job-project-review.md`, M4,
+**67. A job is continued once; branches go through `shared()`.** A second
+`then` throws `StateError` before anything is created: a continuation asks its
+source for cancellation, and the source does not know how many continuations
+wait for it, so a branch that leaves would cancel the rest. A `shared()` handle
+ends with the source's outcome and does not reach the source: its cancellation
+stops at the handle, and cancelling all handles does not cancel the source.
+When the source accepts a cancellation, the handle gets `Cancelled(chain)`
+without waiting for the source's cleanup. A handle is not a child; `ctx.run`
+does not take it. A failure of the source carried by several handles is
+answered once. (2026-10-20; `2026-10-20-async-job-project-review.md`, M4,
 `2026-10-20-api-0-3-0-design.md`.)
 
-**9. `await job.cancel()` из собственного тела не возвращается.** Тот же тупик
-дают `await job.done` и `await job.value` из своего тела; ядро не знает, откуда
-вызов, а `StateError` запретил бы и работающий вызов без `await`. Сказано
-в dartdoc и во вступлении `cancellation.md`, рядом с тем, как тело отменяет
-себя. (2026-10-20; `2026-10-20-async-job-project-review.md`, L5;
+**9. `await job.cancel()` from the job's own body does not return.**
+`await job.done` and `await job.value` from the job's own body give the same
+deadlock; the core does not know where the call comes from, and a `StateError`
+would also forbid the working call without `await`. This is stated in the
+dartdoc and in the introduction of `cancellation.md`, next to how a body
+cancels itself. (2026-10-20; `2026-10-20-async-job-project-review.md`, L5;
 `2026-11-06-async-job-1-0-1-docs-review.md`, A4.)
 
-**10. Срок задачи — кооперативная отмена, а не ошибка.** Параметр `timeout`
-у конструктора, отсчёт от старта тела, причина `TimeoutCancelReason`;
-`TimeoutException` нет. Своего срока у шага нет: шаг со сроком — ребёнок
-со сроком. Отмена задачи каскадом доходит до этого ребёнка, поэтому вызов,
-которого надо дождаться целиком, но с границей, — это
-`ctx.join(() => call().timeout(d))`, раздел «A call that may not come back»
-на `time.md`; его `TimeoutException` — ошибка Dart, а не срок ядра.
-(2026-10-06, 2026-11-18; `2026-10-06-job-timeout-design.md`,
+**10. A job deadline is cooperative cancellation, not an error.** A `timeout`
+parameter on the constructor, counted from the start of the body, reason
+`TimeoutCancelReason`; there is no `TimeoutException`. A step has no deadline
+of its own: a step with a deadline is a child with a deadline. Cancellation of
+the job reaches this child by cascade, so a call that must be awaited in full,
+but with a bound, is `ctx.join(() => call().timeout(d))`, section “A call that
+may not come back” on `time.md`; its `TimeoutException` is a Dart error, not a
+core deadline. (2026-10-06, 2026-11-18; `2026-10-06-job-timeout-design.md`,
 `2026-11-18-core-bounds-probe-report.md`.)
 
-**11. Глубина дерева ограничена стеком.** Каскад обёрнут в `try`/`finally`,
-потолки постройки и отмены записаны на `children.md`. Итеративного обхода нет:
-потолок постройки ниже каскадного, и обход его не поднимает. Предела глубины
-на `ctx.run` нет: это произвольное число и новое публичное поведение.
-Переполнение у дна чужого стека и растущие списки ядра под VM не берутся. Окно
-первого `await` у дна стека ждёт issue Dart SDK #64584, ядро не трогается.
-Притязание вызова `solo` на дерево, которое вызов отменяет, берёт цикл,
-а отпускает `release` в `finally`: переполнение каскада под `close` или
-`cancelAll` не оставляет задач за вызовом и не мешает отменить остальные корни,
-а сам каскад переполняется, как прежде. (2026-09-15, 2026-10-12, 2026-10-14,
-2026-12-02; `2026-09-15[19]-cancel-cascade-depth-report.md`,
+**11. Tree depth is limited by the stack.** The cascade is wrapped in
+`try`/`finally`; the build and cancellation ceilings are recorded on
+`children.md`. There is no iterative traversal: the build ceiling is lower than
+the cascade ceiling, and a traversal does not raise it. There is no depth limit
+on `ctx.run`: it would be an arbitrary number and new public behaviour.
+Overflow at the bottom of a foreign stack and the core's growing lists cannot
+be reproduced under the VM. The window of the first `await` at the bottom of
+the stack waits for Dart SDK issue #64584; the core is not touched. A `solo`
+call's claim on the tree the call cancels is taken by the loop and released by
+`release` in `finally`: a cascade overflow under `close` or `cancelAll` leaves
+no jobs claimed by the call and does not prevent cancelling the other roots,
+and the cascade itself overflows as before. (2026-09-15, 2026-10-12,
+2026-10-14, 2026-12-02; `2026-09-15[19]-cancel-cascade-depth-report.md`,
 `2026-10-12-start-overflow-fix-design.md`,
 `2026-10-12-async-job-project-review.md`,
 `2026-12-02-solo-debug-line-nested-claims-report.md`,
 `2026-12-02-solo-call-claims-report.md`.)
 
-**12. Задача или продолжение, вернувшие `Job.deferred`, которую никто
-не запустил, проваливаются `ArgumentError` только при типе `void`.**
-`Job<Object?>`, `dynamic` и прочие типы хранят задачу как значение: проверка
-шире меняла бы поведение законного кода. Задача из `Job(...)` и задача движка
-стартуют сами и проходят. То же правило у обработчика `each`. (2026-10-14,
+**12. A job or a continuation that returned a `Job.deferred` nobody started
+fails with `ArgumentError` only when its type is `void`.** `Job<Object?>`,
+`dynamic` and other types keep the job as a value: a wider check would change
+the behaviour of legitimate code. A job from `Job(...)` and an engine job start
+on their own and pass. The `each` handler follows the same rule. (2026-10-14,
 2026-10-20; `2026-10-12-async-job-project-review.md`,
 `2026-10-20-async-job-project-review.md`, M2.)
 
-## `async_job`: ошибки, наблюдатели, отладка
+## `async_job`: errors, observers, debugging
 
-**13. Тело не форкается в свою зону; фоновая работа — `ctx.unattended`.**
-Граница зоны ошибок работает в обе стороны: future, созданная снаружи и упавшая
-внутри, подвесила бы тело. Имя `unattended` — пара к `uncancellable`; `detach`
-обещает разрыв, которого нет. Синхронный бросок действия идёт тем же маршрутом,
-что асинхронный. (2026-09-08; `2026-09-08[4]-detached-design.md`.)
+**13. The body is not forked into its own zone; background work is
+`ctx.unattended`.** The error zone boundary works both ways: a future created
+outside and failing inside would hang the body. The name `unattended` pairs
+with `uncancellable`; `detach` promises a break that does not exist. A
+synchronous throw of the action takes the same route as an asynchronous one.
+(2026-09-08; `2026-09-08[4]-detached-design.md`.)
 
-**14. Маршруты ошибок движка `Cancelled` в зону не отдают.** Фильтр стоит
-в ядре на маршруте без наблюдателя, в `onUnanswered` по умолчанию
-и в `reportToZone`: отмена — чьё-то решение, а не провал. `Cancelled`,
-брошенный хуком задачи, контроллера или `SoloObserver`, в зону не идёт.
-Исключения — не маршруты движка: `Failed`, который собрали вокруг отмены,
-неожидаемая future `ctx.abandonable`, которую в зону отдаёт Dart, и отладочный
-канал, пункт 25. (2026-09-08, 2026-10-12;
-`2026-09-08[10]-zone-cancelled-report.md`,
+**14. The engine's error routes do not hand `Cancelled` to the zone.** The
+filter sits in the core on the route without an observer, in the default
+`onUnanswered` and in `reportToZone`: a cancellation is somebody's decision,
+not a failure. `Cancelled` thrown by a hook of a job, of a controller or of
+`SoloObserver` does not go to the zone. The exceptions to this are not engine
+routes: a `Failed` built around a cancellation, an unawaited `ctx.abandonable`
+future that Dart hands to the zone, and the debug channel, item 25.
+(2026-09-08, 2026-10-12; `2026-09-08[10]-zone-cancelled-report.md`,
 `2026-10-04-solo-errors-reread-report.md`.)
 
-**15. Ненаблюдённый `Failed` идёт к ответу, как ошибки, которых исход
-не несёт.** Отвечает `onUnanswered` наблюдателя с `JobAnswerer`; без него
-и по умолчанию провал уходит в зону создания задачи — так Dart поступает
-с необработанной ошибкой `Future`. Ядро решает на микрозадаче после конца
-и ставит метку до вызова: продолжение, приставленное позже, несёт провал
-дальше, но второй раз за него не отвечают. `Failed`, сделанный из отмены, идёт
-в зону мимо ответа: `onUnanswered` отмен не видит, а исход должен до кого-то
-дойти. `ParallelWaitError` отвечают по провалу. Глушит провал
-`ignoreFailure()`, а в `solo` ещё и предикат `isExpectedError`, пункт 44.
-(2026-09-03, 2026-10-20, 2026-10-28; `2026-09-02[1]-solo-design.md`,
-`2026-10-20-async-job-project-review.md`, L21,
+**15. An unobserved `Failed` goes to the answer, like errors the outcome does
+not carry.** The answer comes from `onUnanswered` of an observer with
+`JobAnswerer`; without one, and by default, the failure goes to the zone where
+the job was created — this is what Dart does with an unhandled `Future` error.
+The core decides on a microtask after the end and sets the mark before the
+call: a continuation attached later carries the failure on, but it is not
+answered a second time. A `Failed` made from a cancellation goes to the zone
+past the answer: `onUnanswered` does not see cancellations, and the outcome
+must reach someone. A `ParallelWaitError` is answered per failure. A failure is
+silenced by `ignoreFailure()`, and in `solo` also by the `isExpectedError`
+predicate, item 44. (2026-09-03, 2026-10-20, 2026-10-28;
+`2026-09-02[1]-solo-design.md`, `2026-10-20-async-job-project-review.md`, L21,
 `2026-10-20-solo-project-review.md`, M7, `2026-10-20-api-0-3-0-design.md`,
 `2026-10-28-if-failed-answer-design.md`.)
 
-**92. Провал наблюдают чтением `done` или `value`, а не отдельным вызовом.**
-Так `await job.done` наблюдает сам, без второй строки. Чтение в часах отладчика
-или в `print` наблюдает тоже; dartdoc обоих геттеров говорит это, таблица
-`outcomes.md` — тоже. (2026-10-21; `2026-10-21-async-job-project-review.md`,
-L2.)
+**92. A failure is observed by reading `done` or `value`, not by a separate
+call.** That way `await job.done` observes by itself, without a second line. A
+read in the debugger's watches or in `print` observes too; the dartdoc of both
+getters says so, and so does the table on `outcomes.md`. (2026-10-21;
+`2026-10-21-async-job-project-review.md`, L2.)
 
-**16. `onError` оповещает, `onUnanswered` отвечает.** Без ответчика ошибка
-уходит в зону создания: молчание — выбор того, кто слушает. Отвечает только
-наблюдатель с миксином `JobAnswerer`: в рантайме не узнать, переопределён ли
-`onUnanswered`, а тип делает ответ видимым. Класс с `onUnanswered`, но без
-`JobAnswerer`, молча не отвечает — это принятая цена. Несколько наблюдателей —
-`JobObserver.all`, второй отвечающий — `ArgumentError`. (2026-09-25,
-2026-10-01; `2026-09-25-core-error-hook-split-report.md`,
+**16. `onError` notifies, `onUnanswered` answers.** Without an answerer the
+error goes to the creation zone: silence is the listener's choice. Only an
+observer with the `JobAnswerer` mixin answers: at runtime one cannot tell
+whether `onUnanswered` is overridden, and the type makes the answer visible. A
+class with `onUnanswered` but without `JobAnswerer` silently does not answer —
+this is an accepted cost. Several observers — `JobObserver.all`; a second
+answering one — `ArgumentError`. (2026-09-25, 2026-10-01;
+`2026-09-25-core-error-hook-split-report.md`,
 `2026-10-01-multi-observer-design.md`.)
 
-**17. Готового наблюдателя «для приложения» нет.** Один `onUnanswered`
-закрывает путь в зону, и для ненаблюдённого `Failed` тоже, пункт 15, но класс
-не нужен: отчёт о каждой ошибке ровно один раз — четыре строки рецепта
-«Reporting each error once» на `errors.md`, и класс их не сократит,
-а `runZonedGuarded` приложению нужен для ошибок вне задач. (2026-10-20;
-`2026-10-20-async-job-project-review.md`, L21;
+**17. There is no ready-made observer “for the app”.** One `onUnanswered`
+closes the path to the zone, for an unobserved `Failed` too, item 15, but a
+class is not needed: reporting each error exactly once takes the four lines of
+the recipe “Reporting each error once” on `errors.md`, a class would not
+shorten them, and the app needs `runZonedGuarded` for errors outside jobs.
+(2026-10-20; `2026-10-20-async-job-project-review.md`, L21;
 `2026-10-20-api-0-3-0-design.md`.)
 
-**18. Общий наблюдатель слышит одну ошибку на каждой задаче, через которую она
-прошла.** `onError` значит «задача упала», и строка родителя в журнале
-правдива. Отсев по `identical` — в dartdoc `onError` и на `errors.md`, в «Where
-each error goes». (2026-10-20; `2026-10-20-async-job-project-review.md`, M6.)
-`Expando` из того же совета не берёт ошибку строкой, числом, логическим
-значением и записью и бросает на ней; совет говорит, что с такими делать:
-считать при каждом вызове, своей идентичности у них нет. Решение это не меняет.
-(2026-10-21; `2026-10-21-async-job-project-review-2.md`, L5.)
+**18. A shared observer hears one error on every job it passed through.**
+`onError` means “the job failed”, and the parent's line in the log is truthful.
+Filtering by `identical` is in the dartdoc of `onError` and on `errors.md`, in
+“Where each error goes”. (2026-10-20; `2026-10-20-async-job-project-review.md`,
+M6.) An `Expando` from the same advice does not accept an error that is a
+string, a number, a boolean or a record, and throws on it; the advice says what
+to do with those: count them on each call, they have no identity of their own.
+This does not change the decision. (2026-10-21;
+`2026-10-21-async-job-project-review-2.md`, L5.)
 
-**19. Провал тела задачи, которая кончилась `Cancelled`, идёт к ответу
-всегда.** Шум снимает статический фильтр `Job.isCancellationError`. Его
-спрашивают только о провалах задачи, принявшей отмену, и он меняет маршрут,
-а не исход: иначе он заглушил бы настоящие сбои. (2026-10-16;
-`2026-10-15-failure-after-cancellation-design.md`.)
+**19. A body failure of a job that ended `Cancelled` always goes to the
+answer.** The noise is removed by the static filter `Job.isCancellationError`.
+It is asked only about failures of a job that accepted a cancellation, and it
+changes the route, not the outcome: otherwise it would silence real faults.
+(2026-10-16; `2026-10-15-failure-after-cancellation-design.md`.)
 
-**20. `Job.debug` и `Job.isCancellationError` — глобальные статические поля.**
-Оба документированы как глобальные; несколько наблюдателей собирает
-`JobObserver.all`; сброс в `tearDown` описан на `testing.md`. (2026-10-19;
-`2026-10-17-async-job-project-review.md`; поднимали L6 2026-10-17, L7
-2026-10-20.)
+**20. `Job.debug` and `Job.isCancellationError` are global static fields.**
+Both are documented as global; several observers are combined by
+`JobObserver.all`; resetting in `tearDown` is described on `testing.md`.
+(2026-10-19; `2026-10-17-async-job-project-review.md`; raised as L6 2026-10-17,
+L7 2026-10-20.)
 
-**21. `Cancelled` остаётся `implements Exception`.** Снять — ломающая правка,
-а отдельного обоснования у `Exception` нет с дизайна. Владелец выбрал
-документацию: dartdoc `Cancelled` говорит, что `on Object`, `catch` без типа
-и `on Exception` ловят отмену одинаково, и ветка, которая разбирает провал,
-открывается `ctx.check()`. (2026-10-19;
+**21. `Cancelled` stays `implements Exception`.** Removing it is a breaking
+change, and `Exception` has had no separate justification since the design. The
+owner chose documentation: the dartdoc of `Cancelled` says that `on Object`, an
+untyped `catch` and `on Exception` catch a cancellation alike, and that a
+branch that handles a failure opens with `ctx.check()`. (2026-10-19;
 `2026-10-17-async-job-project-review.md`, M10.)
 
-**22. Ядро само обходит `ParallelWaitError`.** `onError` и `onUnanswered`
-зовутся по одному провалу, `Cancelled` до ответа не доходит; исход, `ifFailed`
-и `catch` получают ошибку такой, как её бросили. Поэтому `Job.visitErrors`
-публичен: это статический член `Job`, распаковка, а не предикат «это отмена?»,
-без `failuresOf` и без досрочного прерывания. (2026-10-01, 2026-10-07;
+**22. The core walks `ParallelWaitError` itself.** `onError` and `onUnanswered`
+are called per failure, and `Cancelled` does not reach the answer; the outcome,
+`ifFailed` and `catch` get the error as it was thrown. Therefore
+`Job.visitErrors` is public: it is a static member of `Job`, an unpacking
+rather than an “is this a cancellation?” predicate, without `failuresOf` and
+without early termination. (2026-10-01, 2026-10-07;
 `2026-10-01-visit-errors-design.md`, `2026-10-07-unanswered-walk-report.md`.)
 
-**23. Ядро помнит объявленные ошибки по идентичности.** Завершённая задача
-держит ошибку-запись — строку, число, `bool`, запись — до своего конца. Движок
-может передать тот же провал в `finish` уже кончившейся задаче, и отпущенная
-запись дала бы второй `onError` и второй раз зону: редкая утечка менялась бы
-на редкий двойной отчёт. (2026-09-29, 2026-10-19;
-`2026-09-28-architecture-doc-report.md`,
+**23. The core remembers declared errors by identity.** A finished job holds a
+value-like error — a string, a number, a `bool`, a record — until its own end.
+The engine may pass the same failure to `finish` of a job that has already
+ended, and a released entry would give a second `onError` and the zone a second
+time: a rare leak would be traded for a rare double report. (2026-09-29,
+2026-10-19; `2026-09-28-architecture-doc-report.md`,
 `2026-10-17-async-job-project-review.md`.)
 
-**24. `onLog` принимает `Object?`, ядро строк не строит.** (2026-09-09;
+**24. `onLog` takes `Object?`; the core builds no strings.** (2026-09-09;
 `2026-09-08[14]-jobs-readme-review.md`.)
 
-**25. Отладочный канал `Job.debug` может отдать брошенный `Cancelled` в зону.**
-Ядро не трогали, обещание сужено в dartdoc `JobObserver` и на двух страницах:
-о хуке — на `observing.md`, об отмене, которую в зону отдаёт Dart, —
-на `errors.md`. Строка «handed its value over» печатается после исхода.
-(2026-10-02, 2026-10-12; `2026-10-02-observing-reread-report.md`,
+**25. The `Job.debug` debug channel may hand a thrown `Cancelled` to the
+zone.** The core was not touched; the promise was narrowed in the dartdoc of
+`JobObserver` and on two pages: about the hook on `observing.md`, about the
+cancellation that Dart hands to the zone on `errors.md`. The line “handed its
+value over” is printed after the outcome. (2026-10-02, 2026-10-12;
+`2026-10-02-observing-reread-report.md`,
 `2026-10-12-async-job-project-review.md`.)
 
-**26. Медленная отмена диагностируется рецептом, а не хуком ядра.** Рецепт «Why
-cancellation was slow» на `diagnostics.md` `solo`: ломающее изменение покупало
-удобство в пять строк пользовательского кода. (2026-09-12;
-`2026-09-12[1]-cancel-delay-report.md`.)
+**26. Slow cancellation is diagnosed by a recipe, not by a core hook.** The
+recipe “Why cancellation was slow” on `diagnostics.md` of `solo`: a breaking
+change would have bought a convenience worth five lines of user code.
+(2026-09-12; `2026-09-12[1]-cancel-delay-report.md`.)
 
-**68. `Job.debug` называет значение, без которого задача кончилась `Done`.**
-Строка печатается, когда на стеке уборки осталась запись `discard`
-со значением, не тождественным результату. Она говорит «unless it is inside the
-result», а не «утекло»: значение внутри результата (`return (db, rows)`) тоже
-даёт строку, и ядро его не отличит. Поведение не меняется, без `Job.debug`
-строки нет. (2026-10-20; `2026-10-20-async-job-project-review.md`, M5,
+**68. `Job.debug` names a value the job ended `Done` without.** The line is
+printed when the cleanup stack still holds a `discard` entry with a value not
+identical to the result. It says “unless it is inside the result”, not
+“leaked”: a value inside the result (`return (db, rows)`) also produces the
+line, and the core cannot tell it apart. Behaviour does not change; without
+`Job.debug` there is no line. (2026-10-20;
+`2026-10-20-async-job-project-review.md`, M5,
 `2026-10-20-api-0-3-0-design.md`.)
 
-**146. Отдельного метода, который только объявляет задачу наблюдаемой, нет.**
-Наблюдаемой задачу делают `done`, `value`, `ignoreFailure()`, `then` и хэндл
-`shared`, и у каждого есть получатель сбоя: исход у читающего, сбой дальше
-по цепочке или прямо сказанное «не нужен». Метод вроде `observe()` снял бы
-ответ за сбой и никому его не отдал: не прочитай потом `done` — сбой услышит
-один `onError`, то есть это `ignoreFailure()` под именем, которое обещает
-обратное. Окно между конструктором и поздним чтением закрывает
-`final outcome = job.done;` — та же пометка вместе с исходом. Забытую строку
-ловит правило `outcome_after_await` из `async_job_lints`, а не метод; спроса
-на метод нет, решение 131. Цену раннего чтения владелец принял и в теле задачи:
-если тело выйдет раньше, чем дождётся исхода, — исключением, `return` или
-отменой на контрольной точке, — сбой не услышит никто, а в теле отмена —
-обычный выход. README правила называет эту цену и советует в теле `ctx.run`,
-за сбой которого отвечает родитель, или чтение исхода в `finally`. (2026-11-06;
-вопрос владельца об абзаце про ранний `done`
-в `2026-11-05-one-zero-announcement-draft.md`; цена в теле — ответ владельца
-«ок» на вопрос 3 `2026-11-09-done-lints-design.md`, 2026-11-09.)
+**146. There is no separate method that only declares a job observed.** A job
+is made observed by `done`, `value`, `ignoreFailure()`, `then` and the `shared`
+handle, and each of them has a receiver of the failure: the outcome for the
+reader, the failure further down the chain, or an explicitly stated “not
+needed”. A method like `observe()` would remove the responsibility for the
+failure and give it to nobody: if `done` is not read later, only `onError`
+hears the failure, so it is `ignoreFailure()` under a name that promises the
+opposite. The window between the constructor and a late read is closed by
+`final outcome = job.done;` — the same mark together with the outcome. A
+forgotten line is caught by the `outcome_after_await` rule from
+`async_job_lints`, not by a method; there is no demand for the method (decision
+131). The owner accepted the cost of an early read in a job body too: if the
+body exits before it awaits the outcome — by an exception, `return` or a
+cancellation at a checkpoint — nobody hears the failure, and in a body a
+cancellation is an ordinary exit. The rule's README names this cost and
+advises, in a body, `ctx.run`, whose failure the parent answers for, or reading
+the outcome in `finally`. (2026-11-06; the owner's question about the paragraph
+on an early `done` in `2026-11-05-one-zero-announcement-draft.md`; the cost in
+a body — the owner's answer “ok” to question 3 of
+`2026-11-09-done-lints-design.md`, 2026-11-09.)
 
-## `async_job`: дети, группы, уборка
+## `async_job`: children, groups, cleanup
 
-**27. `ctx.runAll` ждёт все ветки, и группа, где ветки делят замок через
-`dispose`, виснет.** Ядро не меняется: зависание и два выхода — замок в ребёнке
-ветки или `[...].wait` — названы в dartdoc `runAll`, на `groups.md`, раздел
-«Branches that wait for each other», и абзацем на `cleanup.md`. Только
-удержание ветки закрывает через `discard` значение ветки, кончившейся `Done`
-раньше, чем упал сосед. Ветка не вправе ждать соседа: это всегда цикл. Правка
-ядра шла шесть кругов ревью и не сошлась. (2026-09-14, 2026-09-27, подтверждено
-2026-10-19; `2026-09-26-async-job-project-review.md`,
-`2026-10-17-async-job-project-review.md`; поднимали H1 2026-09-26, M11
+**27. `ctx.runAll` waits for all branches, and a group whose branches share a
+lock through `dispose` hangs.** The core does not change: the hang and the two
+ways out — the lock in a child of the branch, or `[...].wait` — are named in
+the dartdoc of `runAll`, on `groups.md`, section “Branches that wait for each
+other”, and in a paragraph on `cleanup.md`. Only holding the branch closes,
+through `discard`, the value of a branch that ended `Done` before a sibling
+failed. A branch may not wait for a sibling: that is always a cycle. The core
+fix went through six review rounds and did not converge. (2026-09-14,
+2026-09-27, confirmed 2026-10-19; `2026-09-26-async-job-project-review.md`,
+`2026-10-17-async-job-project-review.md`; raised as H1 2026-09-26, M11
 2026-10-17, L9 2026-10-20.)
 
-**28. `runAll`: имя, вход, без группового `cleanUp`.** Имя — пара к `ctx.run`.
-Вход — `Iterable<ChildJob<T>>`, как у `Future.wait`. Ветки разнотипные,
-и групповой уборщик начинался бы с разбора конверта; каждая ветка сама
-закрывает свои ресурсы и никому не передаёт владение. Кортежной формы нет
-и ограничения одновременности нет. `[...].wait` ждёт все ветки и соседей
-не останавливает. (2026-09-14; `2026-09-14[10]-eager-parallel-run-design.md`,
+**28. `runAll`: the name, the input, no group `cleanUp`.** The name pairs with
+`ctx.run`. The input is `Iterable<ChildJob<T>>`, as for `Future.wait`. Branches
+have different types, and a group cleaner would start by unpacking an envelope;
+each branch closes its own resources itself and hands ownership to nobody.
+There is no tuple form and no concurrency limit. `[...].wait` waits for all
+branches and does not stop the siblings. (2026-09-14;
+`2026-09-14[10]-eager-parallel-run-design.md`,
 `2026-09-14[4]-parallel-wait-cancellation-design.md`.)
 
-**29. Ветка `runAll`, чьё значение группа уже отдала, отклоняет любую отмену,
-включая каскад родителя и правила.** Отвергнутая `Job.deferred` остаётся
-незапущенной; `onCancel` из колбэка `onCancel` бросает `Cancelled` — оба
-закрыты договором в dartdoc. (2026-10-17;
+**29. A `runAll` branch whose value the group has already handed over declines
+any cancellation, including the parent's cascade and the rules.** A rejected
+`Job.deferred` stays unstarted; `onCancel` from an `onCancel` callback throws
+`Cancelled` — both are covered by the contract in the dartdoc. (2026-10-17;
 `2026-10-17-async-job-code-fixes-report.md`,
 `2026-10-17-async-job-doc-fixes-report.md`.)
 
-**30. `ctx.run` и `ctx.runAll` берут `ChildJob<T>`, а не `DeferredJob<T>`.**
-`DeferredJob` в сигнатуре не встал на `solo`: у задачи контроллера намеренно
-нет публичного `start()`. `JobContextBase.startChild` берёт любой `Job`,
-рантайм-отказы остались там. `ctx.run` возвращает `Future<T>` и проверяет
-отмену внутри. (2026-09-10, 2026-10-19; `2026-09-10[15]-context-run-report.md`,
+**30. `ctx.run` and `ctx.runAll` take `ChildJob<T>`, not `DeferredJob<T>`.**
+`DeferredJob` in the signature did not fit `solo`: a controller job
+deliberately has no public `start()`. `JobContextBase.startChild` takes any
+`Job`; the runtime refusals stayed there. `ctx.run` returns `Future<T>` and
+checks for cancellation inside. (2026-09-10, 2026-10-19;
+`2026-09-10[15]-context-run-report.md`,
 `2026-10-17-async-job-project-review.md`.)
 
-**31. Ресурс, отданный дальше, регистрирует получатель.** Переноса владения
-вместе со значением нет: он переворачивает правило «регистрация решается
-исходом того, кто её сделал». Вместо него `ctx.run(child, dispose:, discard:)`
-и рецепт с диагностикой. (2026-09-15;
-`2026-09-15[8]-cleanup-registers-on-arrival-report.md`,
+**31. A resource passed on is registered by the receiver.** There is no
+transfer of ownership together with the value: it would invert the rule “a
+registration is decided by the outcome of whoever made it”. Instead there is
+`ctx.run(child, dispose:, discard:)` and a recipe with diagnostics.
+(2026-09-15; `2026-09-15[8]-cleanup-registers-on-arrival-report.md`,
 `2026-09-15[13]-run-registers-on-arrival-report.md`.)
 
-**32. Уборка: без таймаута, без исхода параметром, без своего `JobStatus`.**
-Уборщик короткий и безусловный, остановить его нечем; исход он узнаёт через
-`ctx.job.isCancelled`. Фаза уборки названа защищённым `isDisposing`,
-а не значением публичного `JobStatus`. У `join` нет параметра `disown`: снимают
-отдельным `ctx.disown`, одну верхнюю запись за вызов. (2026-09-07;
-`2026-09-07[1]-dispose-design.md`, `2026-09-07[2]-dispose-design-review.md`.)
+**32. Cleanup: no timeout, no outcome parameter, no `JobStatus` of its own.** A
+cleaner is short and unconditional, and there is nothing to stop it with; it
+learns the outcome through `ctx.job.isCancelled`. The cleanup phase is named by
+the protected `isDisposing`, not by a value of the public `JobStatus`. `join`
+has no `disown` parameter: removal is done by a separate `ctx.disown`, one top
+entry per call. (2026-09-07; `2026-09-07[1]-dispose-design.md`,
+`2026-09-07[2]-dispose-design-review.md`.)
 
-**33. Чтения контекста в уборке бросают `StateError`; после конца тела правила
-задачу не отменяют.** Правила, `state`, `stateAs` и `emit` — члены `solo`.
-`check`, `state` и `stateAs` в уборке бросают, как `emit`: чтение состояния
-в уборщике успешной задачи переворачивало исход в `Cancelled(rules)`. `check()`
-в уборке задачи, которую отменили, даёт `Cancelled`, а в уборке задачи, которую
-никто не отменял, — по-прежнему `StateError`. (2026-09-07, 2026-10-17;
+**33. Context reads in cleanup throw `StateError`; after the body ends, the
+rules do not cancel the job.** The rules, `state`, `stateAs` and `emit` are
+members of `solo`. `check`, `state` and `stateAs` throw in cleanup, as `emit`
+does: reading state in the cleaner of a successful job flipped the outcome to
+`Cancelled(rules)`. `check()` in the cleanup of a job that was cancelled gives
+`Cancelled`, and in the cleanup of a job nobody cancelled it still gives
+`StateError`. (2026-09-07, 2026-10-17;
 `2026-09-07[3]-dispose-addendum-review.md`,
-`2026-10-17-async-job-project-review.md`; поднимали L6 2026-10-20.)
+`2026-10-17-async-job-project-review.md`; raised as L6 2026-10-20.)
 
-**34. `finish` у идущей задачи стек уборки не разматывает.** Это контракт
-движка. (2026-09-30; `docs/handoff.md` того дня,
+**34. `finish` on a running job does not unwind the cleanup stack.** This is
+the engine contract. (2026-09-30; `docs/handoff.md` of that day,
 `2026-10-17-async-job-project-review.md`, L11.)
 
-**35. Передача ресурса в `solo` — синхронная тройка `check()` → `disown` →
-`emit`, а не секция `uncancellable`.** Секция не держит отмену, на которой
-`emit` бросает после записи. (2026-09-07;
+**35. Handing a resource over in `solo` is the synchronous triple `check()` →
+`disown` → `emit`, not an `uncancellable` section.** The section does not hold
+the cancellation on which `emit` throws after the write. (2026-09-07;
 `2026-09-07[3]-dispose-addendum-review.md`.)
 
-**36. `each` держит свой буфер ранних событий; `onData` — `FutureOr`.**
-`asyncMap` и `StreamIterator` молча теряют события, подписываясь изнутри своего
-`listen`. `each` ждёт обработчика: порядок событий сохраняется. Источник,
-отменивший задачу из своего `onCancel`, даёт телу `Cancelled`. (2026-09-07,
-2026-09-08; `2026-09-07[8]-jobs-fixes-review.md`,
+**36. `each` keeps its own buffer of early events; `onData` is `FutureOr`.**
+`asyncMap` and `StreamIterator` silently lose events when they subscribe from
+inside their own `listen`. `each` waits for the handler: the order of events is
+preserved. A source that cancelled the job from its `onCancel` gives the body
+`Cancelled`. (2026-09-07, 2026-09-08; `2026-09-07[8]-jobs-fixes-review.md`,
 `2026-09-07[11]-jobs-each-review.md`.)
 
-**37. `each` не ждёт `cancel()` подписки, а `await for` ждёт.** Код не менялся:
-разница сказана фразой на `streams.md`, где `await for` ждёт future `cancel()`,
-а её провал бросает сам цикл. (2026-10-17;
+**37. `each` does not wait for the subscription's `cancel()`, while `await for`
+does.** The code did not change: the difference is stated in a sentence on
+`streams.md`, where `await for` waits for the `cancel()` future, and its
+failure is thrown by the loop itself. (2026-10-17;
 `2026-10-17-async-job-project-review.md`, L7.)
 
-**38. Окно накопителя, заведённое из работы `ctx.unattended`, держит задачу
-до своего таймера.** Незаконченная работа держит задачу, так обещает dartdoc
-`unattended`; это не утечка. (2026-10-13;
+**38. An accumulator window started from `ctx.unattended` work holds the job
+until its timer fires.** Unfinished work holds the job, as the dartdoc of
+`unattended` promises; this is not a leak. (2026-10-13;
 `2026-10-13-unattended-done-retention-report.md`.)
 
-**69. Ребёнка, которого тело не ждёт, запускает `ctx.start`.** Future у него
-нет, и неожидаемого `Cancelled` в зоне нет. Родитель ждёт ребёнка и отменяет
-каскадом, как у `ctx.run`. Провал, исход которого никто не наблюдал, идёт
-по общему правилу, пункт 15, отмена — никуда. Бросившее правило домена кончает
-ребёнка `Failed` и бросает из `start`: ошибка у того, кто звал. `start`
-контекста `solo` — тот же метод, своего кода у него нет. (2026-10-20;
-`2026-10-20-async-job-project-review.md`, L4,
-`2026-10-20-api-0-3-0-design.md`.)
+**69. A child the body does not await is started by `ctx.start`.** It has no
+future, and there is no unawaited `Cancelled` in the zone. The parent waits for
+the child and cancels it by cascade, as with `ctx.run`. A failure whose outcome
+nobody observed follows the general rule, item 15; a cancellation goes nowhere.
+A domain rule that threw ends the child `Failed` and throws from `start`: the
+error is with the caller. `start` of the `solo` context is the same method; it
+has no code of its own. (2026-10-20; `2026-10-20-async-job-project-review.md`,
+L4, `2026-10-20-api-0-3-0-design.md`.)
 
-**100. Отказ `ctx.runAll` оставляет ручки нетронутыми, исправные тоже.** Отказ
-с `ArgumentError` или `StateError` до старта — ошибка программиста, и тело её
-уже получило. Ручка остаётся у создавшего её кода, как у `ctx.run`
-и `Solo.enqueueJob`: её можно запустить или отменить, а повтор без дубля
-работает. Так же остаются ручки после той, которой отказал движок. Отменять
-исправные ручки при отказе зонды показали дорогим: повтор после отказа получает
-`StateError`, `runAll` расходится с `run`, честной отмене нужна новая причина
-в API, отмена бьёт по ручке, которая ждёт старта в другом месте, а ручку
-генератора, бросившего на середине, она всё равно не закрывает. Что ручки ждут,
-сказано в dartdoc `runAll` и в «When `ctx.run` refuses a child» `children.md`.
-(2026-10-21; `2026-10-21-async-job-project-review-3.md`, L2.)
+**100. A refusal of `ctx.runAll` leaves the handles untouched, the valid ones
+too.** A refusal with `ArgumentError` or `StateError` before start is a
+programmer error, and the body has already received it. A handle stays with the
+code that created it, as with `ctx.run` and `Solo.enqueueJob`: it can be
+started or cancelled, and a retry without a duplicate works. The handles after
+the one the engine refused stay the same way. Probes showed that cancelling the
+valid handles on a refusal is expensive: a retry after a refusal gets
+`StateError`, `runAll` diverges from `run`, an honest cancellation needs a new
+reason in the API, the cancellation hits a handle that waits to be started
+elsewhere, and it still does not close the handle of a generator that threw
+midway. What the handles can expect is stated in the dartdoc of `runAll` and in
+“When `ctx.run` refuses a child” of `children.md`. (2026-10-21;
+`2026-10-21-async-job-project-review-3.md`, L2.)
 
-**166. Ручной `finish` не останавливает размотку, которая уже идёт.** Сам
-`finish` ничего не разматывает, но задача, чей стек уборки уже разматывается,
-когда движок зовёт `finish` из уборки или пока уборку ждут, доводит начатый
-проход до конца: оставшиеся регистрации выполняются после `onFinish` и решают
-о `discard` по исходу тела. Ветка `runAll`, законченная руками на барьере между
-проходами, больше прохода не делает и остаток выбрасывает: барьер ждёт братьев,
-и законченной ветке ждать нечего. Остановка прохода оставила бы открытым то,
-что тело открыло, а движку до стека не добраться; прототип остановки ронял
-четыре теста, закрепивших нынешний порядок. Движок `solo` до этого случая
-не доходит: руками он кончает только задачи, чьё тело не начиналось. Правило
-описано в «Finishing a job by hand» `extending.md`. (2026-11-26;
-`2026-11-26-core-exhaustive-explorer-report.md`, раздел «Ручной finish посреди
-размотки».)
+**166. A manual `finish` does not stop an unwinding already in progress.**
+`finish` itself unwinds nothing, but a job whose cleanup stack is already
+unwinding when the engine calls `finish` from cleanup or while the cleanup is
+awaited completes the pass it started: the remaining registrations run after
+`onFinish` and decide on `discard` by the body's outcome. A `runAll` branch
+finished by hand at the barrier between passes makes no further pass and throws
+the rest away: the barrier waits for the siblings, and a finished branch has
+nothing to wait for. Stopping the pass would leave open what the body opened,
+and the engine cannot reach the stack; a prototype of stopping broke four tests
+that pinned the current order. The `solo` engine does not reach this case: by
+hand it finishes only jobs whose body has not begun. The rule is described in
+“Finishing a job by hand” of `extending.md`. (2026-11-26;
+`2026-11-26-core-exhaustive-explorer-report.md`, section “Manual finish in the
+middle of unwinding”.)
 
-**167. Держатель вызова, брошенного телом, на кончившейся задаче получает
-значение уже освобождённым.** Так у `abandonable` и `join`, после обычного
-конца задачи и после ручного `finish`; тело и работа `unattended`, которые ждут
-вызов, получают `StateError`. Задача, принявшая отмену, — не этот случай: вызов
-`abandonable`, чьё действие ещё шло, кончился отменой, и при ручном `finish`
-тоже, а значение уходит только на освобождение (2026-12-08,
-`2026-12-08-abandonable-hand-finish-report.md`). Отдать держателю тот же
-`StateError` значит вывести ошибку в зону у брошенного `join` или `pause`,
-которых никто не слушает: прототип ронял три теста, закрепивших там тишину,
-и это смена описанного поведения. Документация и так велит не бросать вызов,
-который выдаёт ресурс. Правило описано под таблицей «A value that comes late»
+**167. The holder of a call the body abandoned gets the value already released
+on a finished job.** This holds for `abandonable` and `join`, after a normal
+end of the job and after a manual `finish`; the body and `unattended` work that
+await the call get `StateError`. A job that accepted a cancellation is not this
+case: an `abandonable` call whose action was still running ended with the
+cancellation, under a manual `finish` too, and the value goes only to release
+(2026-12-08, `2026-12-08-abandonable-hand-finish-report.md`). Giving the holder
+the same `StateError` would mean sending an error to the zone for an abandoned
+`join` or `pause` nobody listens to: the prototype broke three tests that
+pinned silence there, and it is a change of documented behaviour. The
+documentation already says not to abandon a call that hands out a resource. The
+rule is described under the table “A value that comes late” of
 `cleanup-rules.md`. (2026-11-27; `2026-11-26-core-explorer-domain-report.md`,
-раздел «Третий порядок: зонд».)
+section “Third order: the probe”.)
 
-## `async_job`: поверхность и имена
+## `async_job`: surface and names
 
-**39. Защищённая поверхность растёт, только когда нужда показана.** Геттеров
-`owner` и `parent` для наследников нет; `isDisposing` не выносится в публичный
-`Job`; `addCleanup`, `addCancelCallback`, `enter`/`leaveUncancellable`
-и `throwIfUnattended` остаются защищёнными: из них движок собирает члены
-контекста. Добавить защищённый член позже — правка не ломающая. (2026-09-07,
-2026-09-08, 2026-09-30; `2026-09-07[7]-jobs-project-review.md`,
-`2026-09-07[11]-jobs-each-review.md`,
+**39. The protected surface grows only when a need is shown.** There are no
+`owner` and `parent` getters for subclasses; `isDisposing` is not moved into
+the public `Job`; `addCleanup`, `addCancelCallback`,
+`enter`/`leaveUncancellable` and `throwIfUnattended` stay protected: the engine
+builds the context members from them. Adding a protected member later is a
+non-breaking change. (2026-09-07, 2026-09-08, 2026-09-30;
+`2026-09-07[7]-jobs-project-review.md`, `2026-09-07[11]-jobs-each-review.md`,
 `2026-09-30-async-job-owner-answers-report.md`.)
 
-**40. Публичный контракт задачи — в `lib/src/job.dart`; обоснования остаются
-в коде у строк, которые они объясняют.** В `docs/architecture.md` они
-не уносятся, и большой `job_base.dart` — следствие этого. (2026-10-19;
-`2026-10-17-async-job-project-review.md`, L8.)
+**40. The public contract of a job lives in `lib/src/job.dart`; the reasoning
+stays in the code next to the lines it explains.** It is not moved to
+`docs/architecture.md`, and the large `job_base.dart` follows from this.
+(2026-10-19; `2026-10-17-async-job-project-review.md`, L8.)
 
-**41. Слова «core» и «engine» и файл `engine.dart`.** «Core» — ядро, «engine» —
-надстройка, библиотека остаётся `engine.dart`. Пакет называется `async_job`.
-(2026-09-19, 2026-09-28; `2026-09-28-async-job-vocabulary-report.md`.)
+**41. The words “core” and “engine” and the file `engine.dart`.** “Core” is the
+core, “engine” is the layer on top of it; the library stays `engine.dart`. The
+package is called `async_job`. (2026-09-19, 2026-09-28;
+`2026-09-28-async-job-vocabulary-report.md`.)
 
-**42. `ctx.wait` переименован в `ctx.abandonable`, псевдоним снимается в 1.0.0;
-`join` остаётся.** `Future.wait` ждёт до конца, а `ctx.wait` при отмене бросает
-ожидание. `waitUnlessCancelled` слишком длинно. Псевдоним жил с 0.3.0, потому
-что `ctx.wait` стоял почти в каждом теле, и пережил обещанный срок в один
-выпуск; владелец снял его в ближайшем ломающем выпуске — 1.0.0. Правила
-`solo_lints` `wait` помнят: плагин служит и пользователям ядра 0.x, а на 1.0
-имя ни с чем не совпадёт. `Job.ignore()` стал `Job.ignoreFailure()` сразу, без
-псевдонима: его путали с `Future.ignore()`. (2026-10-05, 2026-10-07,
-2026-10-30; `2026-10-05-ctx-abandonable-design.md`,
+**42. `ctx.wait` is renamed to `ctx.abandonable`, the alias is removed in
+1.0.0; `join` stays.** `Future.wait` waits until the end, while `ctx.wait`
+abandons the wait on cancellation. `waitUnlessCancelled` is too long. The alias
+lived from 0.3.0 because `ctx.wait` stood in almost every body, and it outlived
+the promised term of one release; the owner removed it in the nearest breaking
+release, 1.0.0. The `solo_lints` rules remember `wait`: the plugin also serves
+users of core 0.x, and on 1.0 the name matches nothing. `Job.ignore()` became
+`Job.ignoreFailure()` at once, without an alias: it was confused with
+`Future.ignore()`. (2026-10-05, 2026-10-07, 2026-10-30;
+`2026-10-05-ctx-abandonable-design.md`,
 `2026-10-07-ignore-failure-rename-report.md`, `2026-10-30-one-zero-report.md`.)
 
-**43. Пауза в теле — `ctx.pause`, член `JobContext`.**
-До `ctx.abandonable(() => Future.delayed(...))` трудно додуматься. `Job.each` —
-корневая задача из стрима. (2026-10-03; `2026-10-03-ctx-pause-design.md`,
+**43. A pause in a body is `ctx.pause`, a member of `JobContext`.**
+`ctx.abandonable(() => Future.delayed(...))` is hard to think of. `Job.each` is
+a root job from a stream. (2026-10-03; `2026-10-03-ctx-pause-design.md`,
 `2026-10-03-job-each-design.md`.)
 
-**112. У `ctx.child` нет `cancellable:`.** Срок требует отменяемого ребёнка,
-и заявке нужен именно он. Шаг со сроком, который отмена родителя
-не прерывает, — `ctx.uncancellable` вокруг
-`ctx.run(ctx.child(step, timeout: d))`: секция придерживает отмену родителя,
-но отмену самого ребёнка не отклоняет, так что это не замена
-`cancellable: false`. Под правилами `solo` этот рецепт не держится: отмену
-по правилам отклонить нельзя (решения 5 и 50), секция её не придерживает,
-и каскад доходит до ребёнка. Шаг, который должен её пережить и всё же иметь
-границу, — `ctx.join(() => call().timeout(d))`. Параметр можно добавить
-отдельной работой, когда появится случай. (2026-10-27, 2026-11-18;
-`2026-10-27-ctx-child-design.md`, «Чего не будет»;
+**112. `ctx.child` has no `cancellable:`.** A deadline requires a cancellable
+child, and the request needs exactly that. A step with a deadline that the
+parent's cancellation does not interrupt is `ctx.uncancellable` around
+`ctx.run(ctx.child(step, timeout: d))`: the section holds the parent's
+cancellation but does not decline the cancellation of the child itself, so it
+is not a replacement for `cancellable: false`. Under `solo` rules this recipe
+does not hold: a cancellation by the rules cannot be declined (decisions 5 and
+50), the section does not hold it, and the cascade reaches the child. A step
+that must survive it and still have a bound is
+`ctx.join(() => call().timeout(d))`. The parameter can be added as separate
+work when a case appears. (2026-10-27, 2026-11-18;
+`2026-10-27-ctx-child-design.md`, “What will not be”;
 `2026-11-18-core-bounds-probe-report.md`.)
 
-**113. `ctx.child` не принимает параметров движка и ничего не проверяет при
-создании.** Это общий знаменатель всех движков: `keepWhile:`, `canStart:`
-и прочее движок даёт своим `job(...)`. Проверяет `each`, потому что возвращает
-уже запущенного ребёнка, а `child` не запускает ничего — отказы остаются
-у `run`, `start` и `runAll`. (2026-10-27; `2026-10-27-ctx-child-design.md`,
-«Чего не будет».)
+**113. `ctx.child` takes no engine parameters and checks nothing at creation.**
+This is the common denominator of all engines: `keepWhile:`, `canStart:` and
+the rest the engine gives to its own `job(...)`. `each` checks, because it
+returns an already started child, while `child` starts nothing: refusals stay
+with `run`, `start` and `runAll`. (2026-10-27;
+`2026-10-27-ctx-child-design.md`, “What will not be”.)
 
-**114. Ребёнка `ctx.child` можно передать другой задаче того же движка.**
-Правила выбирает контекст, который сделал ребёнка, родителем становится задача,
-которая его запустила; в `solo` правила создателя вшиты в тип тела через `W`.
-Запрет был бы новым правилом `ChildJob`, которого не требует ни один случай
-заявки. (2026-10-27; `2026-10-27-ctx-child-design.md`, О2 и К2.)
+**114. A child of `ctx.child` can be passed to another job of the same
+engine.** The rules are chosen by the context that made the child, and the
+parent becomes the job that started it; in `solo` the creator's rules are built
+into the body's type through `W`. A ban would be a new `ChildJob` rule that no
+case of the request requires. (2026-10-27; `2026-10-27-ctx-child-design.md`, О2
+and К2.)
 
-**115. `createEachJob` остаётся рядом с `ctx.child`.** По умолчанию он берёт
-ребёнка из `child`, но `solo` проверяет в нём правила родителя после отказов
-ядра (`unattended`, конец тела) и до старта ребёнка, а `_checkCanRun` ядра
-приватный; фабрика `child` этого места не даёт. (2026-10-27;
-`2026-10-27-ctx-child-design.md`, «API», и ответ на открытый вопрос 2.)
+**115. `createEachJob` stays next to `ctx.child`.** By default it takes the
+child from `child`, but `solo` checks the parent's rules in it after the core's
+refusals (`unattended`, end of the body) and before the child starts, and the
+core's `_checkCanRun` is private; the `child` factory does not give this spot.
+(2026-10-27; `2026-10-27-ctx-child-design.md`, “API”, and the answer to open
+question 2.)
 
-**128. Протокол движка вне обещания semver.** С 1.0.0 `JobBase`,
-`JobContextBase`, `JobStatus` и их защищённые члены
-из `package:async_job/engine.dart` могут измениться в минорном выпуске ядра,
-с разделом «Engine protocol» в списке изменений. Протокол ломался в 0.3.0,
-0.4.0 и 0.5.0, а движков на нём два, и оба свои: `solo` и scopo. Под полным
-обещанием каждая его правка стоила бы мажора ядра, `solo` и `flutter_solo`.
-Цена решения — движок держит ядро в пределах минора и выходит с каждым минором
-ядра. (2026-10-30; `2026-10-30-one-zero-report.md`,
-`2026-10-30-prospects-review.md`, Opus F3.)
+**128. The engine protocol is outside the semver promise.** Since 1.0.0
+`JobBase`, `JobContextBase`, `JobStatus` and their protected members from
+`package:async_job/engine.dart` may change in a minor release of the core, with
+an “Engine protocol” section in the changelog. The protocol broke in 0.3.0,
+0.4.0 and 0.5.0, and there are two engines on it, both our own: `solo` and
+scopo. Under the full promise each change to it would cost a major of the core,
+`solo` and `flutter_solo`. The price of the decision: an engine holds the core
+within one minor and is released with each minor of the core. (2026-10-30;
+`2026-10-30-one-zero-report.md`, `2026-10-30-prospects-review.md`, Opus F3.)
 
-**130. `base` на `Job`, `JobContext` и `SoloContext` не ставим.** Модификатор
-запретил бы `implements` вне библиотеки ядра, а с ним и моки: мок вида
-`class MockJob extends Mock implements Job`, как его пишут с mocktail,
-и `MockedEngineJob implements JobBase` в тесте ядра
-`packages/async_job/test/unanswered_test.dart`. Фейк остался бы только через
-`extends JobBase` и понёс бы настоящее состояние движка, а `JobBase` и каждый
-его наследник вне ядра — движки `solo` и scopo, фейки пользователей — обязаны
-были бы стать `base`, `final` или `sealed`. Оговорка README ломает только
-ручной фейк и только при новом члене, `base` — все моки сразу. Выходит ли новый
-член минором, решает решение 134. (2026-10-31;
-`2026-10-30-prospects-review.md`, Fable F6, «Что предлагаю владельцу», п. 6;
-`2026-10-31-dont-do-report.md`, M1.)
+**130. We do not put `base` on `Job`, `JobContext` and `SoloContext`.** The
+modifier would forbid `implements` outside the core library, and with it mocks:
+a mock of the form `class MockJob extends Mock implements Job`, as it is
+written with mocktail, and `MockedEngineJob implements JobBase` in the core
+test `packages/async_job/test/unanswered_test.dart`. A fake would remain
+possible only through `extends JobBase` and would carry the real engine state,
+and `JobBase` and each of its subclasses outside the core — the `solo` and
+scopo engines, users' fakes — would have to become `base`, `final` or `sealed`.
+The README caveat breaks only a hand-written fake and only on a new member;
+`base` breaks all mocks at once. Whether a new member comes out in a minor is
+settled by decision 134. (2026-10-31; `2026-10-30-prospects-review.md`, Fable
+F6, “What I propose to the owner”, item 6; `2026-10-31-dont-do-report.md`, M1.)
 
-**134. Новый член класса, от которого наследуются, и интерфейса, который
-реализуют ради мока, выходит минором, а не мажором.** Это `Solo`, наблюдатели,
-`SoloListenable`, `Job`, `JobContext` и `SoloContext`; `JobBase` — протокол
-движка, он вне обещания, решение 128. Строго по semver такой член ломает
-одноимённый член подкласса и ручной фейк, но иначе почти любое добавление
-в `Solo` или контекст стало бы мажором. Мок через `noSuchMethod`, как
-у mocktail, от нового члена не ломается, а минор называет новые члены
-в `CHANGELOG.md` — так обещает оговорка раздела «Versions» README и правило
-о версиях в `docs/conventions.md`. Решение владельца 2026-10-31: «минор».
-(2026-10-31; `2026-10-30-one-zero-report.md`, «Где разошлось с предложенным».)
+**134. A new member of a class that is extended, and of an interface that is
+implemented for a mock, comes out in a minor, not a major.** These are `Solo`,
+the observers, `SoloListenable`, `Job`, `JobContext` and `SoloContext`;
+`JobBase` is the engine protocol and is outside the promise, decision 128.
+Strictly by semver such a member breaks a subclass member of the same name and
+a hand-written fake, but otherwise almost any addition to `Solo` or a context
+would become a major. A mock through `noSuchMethod`, as with mocktail, does not
+break from a new member, and a minor names the new members in `CHANGELOG.md`:
+this is what the caveat of the README “Versions” section and the versioning
+rule in `docs/conventions.md` promise. The owner's decision of 2026-10-31:
+“minor”. (2026-10-31; `2026-10-30-one-zero-report.md`, “Where it diverged from
+the proposal”.)
 
-**135. `Cancelled.by` сохраняет параметр `started`.** Он нужен движку на пути
-`JobBase.finish`, а на пути `cancelWith` ядро ставит его само, и dartdoc
-`Cancelled.by` это говорит. Отдельный конструктор для движка — ломающая правка
-ядра и `solo` ради параметра, который пользователю ничем не вредит.
-(2026-10-31; `2026-10-31-async-job-project-review.md`, B2.)
+**135. `Cancelled.by` keeps the `started` parameter.** The engine needs it on
+the `JobBase.finish` path, while on the `cancelWith` path the core sets it
+itself, and the dartdoc of `Cancelled.by` says so. A separate constructor for
+the engine is a breaking change to the core and `solo` for the sake of a
+parameter that does the user no harm. (2026-10-31;
+`2026-10-31-async-job-project-review.md`, B2.)
 
-**136. У `Job.each` и `ctx.each` нет `timeout`.** Необязательный параметр
-выходит минором, и по решению 131 он ждёт спроса. (2026-10-31;
+**136. `Job.each` and `ctx.each` have no `timeout`.** An optional parameter
+comes out in a minor, and by decision 131 it waits for demand. (2026-10-31;
 `2026-10-31-async-job-project-review.md`, B3.)
 
-**137. Отрицательная пауза считается нулевой и не бросает.** `ctx.pause` отдаёт
-длительность `Timer`, который так её и считает; dartdoc `pause` говорит это
-с 0.x, а `time.md` — с 1.0. `ArgumentError`, как у `timeout`, поменял бы
-документированное поведение без жалобы пользователя. (2026-10-31;
-`2026-10-31-async-job-project-review.md`, C1, D2.)
+**137. A negative pause counts as zero and does not throw.** `ctx.pause` hands
+the duration to `Timer`, which counts it the same way; the dartdoc of `pause`
+has said so since 0.x, and `time.md` since 1.0. An `ArgumentError`, as with
+`timeout`, would change documented behavior without a user complaint.
+(2026-10-31; `2026-10-31-async-job-project-review.md`, C1, D2.)
 
-**138. `unawaited_futures` README не советует.** `job.cancel()` без `await`
-законен: вызывающий, которому не нужен конец уборки, его не ждёт, как и вызов
-метода, который вернул `Job`, по решению 1. (2026-10-31;
-`2026-10-31-async-job-project-review.md`, A2.)
+**138. The README does not recommend `unawaited_futures`.** `job.cancel()`
+without `await` is legitimate: a caller that does not need the end of cleanup
+does not await it, just like a call to a method that returned a `Job`, by
+decision 1. (2026-10-31; `2026-10-31-async-job-project-review.md`, A2.)
 
-**164. `onCancel` у `ctx.join` пришёл с минором ядра, `Job.isCancellationError`
-остался.** Запрос, который можно оборвать, собирался из трёх частей:
-`ctx.join`, `ctx.onCancel(req.abort)` и `Job.isCancellationError`, который
-называет ошибку после обрыва отменой. Параметр — новый член интерфейса
-`JobContext`, минор `async_job`, за ним выпуск scopo и `flutter_solo`, и ради
-него одного минор не делали. В `async_job` 1.1.0, который понадобился ради
-`JobContextBase.childRefusal`, `join(..., onCancel: req.abort)` собирает `join`
-и `onCancel` в один вызов, а колбэк живёт, только пока идёт `action`.
-`Job.isCancellationError` остаётся и с параметром: `join` бросает ошибку
-оборванного вызова как есть, и отменой её называет он. (2026-11-19; слово
-владельца после разбора отложенных решений;
-`2026-11-12-solo-project-review.md`, P1 Fable; решение 131. Пересмотрено
-2026-12-06 словом владельца «бери onCancel в ctx.join»,
+**164. `onCancel` on `ctx.join` came with a minor of the core;
+`Job.isCancellationError` stayed.** A request that can be aborted was assembled
+from three parts: `ctx.join`, `ctx.onCancel(req.abort)` and
+`Job.isCancellationError`, which names the error after the abort a
+cancellation. The parameter is a new member of the `JobContext` interface, a
+minor of `async_job`, followed by a release of scopo and `flutter_solo`, and no
+minor was made for it alone. In `async_job` 1.1.0, which was needed for
+`JobContextBase.childRefusal`, `join(..., onCancel: req.abort)` assembles
+`join` and `onCancel` into one call, and the callback lives only while `action`
+runs. `Job.isCancellationError` stays even with the parameter: `join` throws
+the error of the aborted call as is, and it is `Job.isCancellationError` that
+names it a cancellation. (2026-11-19; the owner's word after going through the
+deferred decisions; `2026-11-12-solo-project-review.md`, P1 Fable; decision 131
+too. Revised 2026-12-06 by the owner's word “take onCancel into ctx.join”,
 `2026-12-06-join-on-cancel-design.md`.)
 
 ## `solo`
 
-**44. `ifFailed` не считается наблюдением исхода, а ожидаемый провал от бага
-отделяет ответчик приложения или сама задача, назвав тип.** `ifFailed`
-переводит провал в состояние и бага от ожидаемой ошибки не отличает, поэтому
-наблюдением не считается, и флага «состояние — достаточный ответ» нет.
-Ненаблюдённый `Failed` идёт через `onUnanswered`, в `solo` — через
-`unansweredHandler`, а ответ по умолчанию отдаёт его в зону создания задачи,
-пункт 15. Приложение решает в одном месте, по типу ошибки, что крэш, а что нет.
-Задача решает сама, когда назвала свои ожидаемые ошибки предикатом
-`isExpectedError`: названную ошибку слышит `onError` с `never`, а ответа за неё
-не просят; баг рядом идёт к ответчику, как прежде. `Failed` вокруг `Cancelled`
-доходит до зоны мимо ответа. Правка ломающая и в CHANGELOG названа так.
-Владелец пересмотрел решение 2026-10-20 по M7 и 2026-10-28 по записи бэклога
-«Сделать `ifFailed` отвечающим». (2026-10-12, 2026-10-20, 2026-10-28;
+**44. `ifFailed` does not count as observing the outcome, and an expected
+failure is told apart from a bug by the application's answerer or by the job
+itself, by naming the type.** `ifFailed` turns a failure into state and does
+not tell a bug from an expected error, so it does not count as observation, and
+there is no “state is a sufficient answer” flag. An unobserved `Failed` goes
+through `onUnanswered`, in `solo` through `unansweredHandler`, and the default
+answer hands it to the zone where the job was created, item 15. The application
+decides in one place, by the error type, what is a crash and what is not. The
+job decides itself when it has named its expected errors with the
+`isExpectedError` predicate: a named error is heard by `onError` with `never`,
+and no answer is asked for it; a bug next to it goes to the answerer, as
+before. A `Failed` around `Cancelled` reaches the zone bypassing the answer.
+The change is breaking and is named so in the CHANGELOG. The owner revised the
+decision on 2026-10-20 over M7 and on 2026-10-28 over the backlog entry “Make
+`ifFailed` answering”. (2026-10-12, 2026-10-20, 2026-10-28;
 `2026-10-12-solo-project-review.md`, M3, `2026-10-20-solo-project-review.md`,
-M7, `2026-10-28-if-failed-answer-design.md`; поднимали M3 2026-10-12, M7
+M7, `2026-10-28-if-failed-answer-design.md`; raised as M3 on 2026-10-12, M7 on
 2026-10-20.)
 
-**45. Кнопка Save в README `flutter_solo` и `player.setVolume(0.4);` в README
-`solo` выбрасывают `Job` намеренно.** У `save` нет `ifFailed`, зона для его
-провала — законное место, а `ignoreFailure()` сделал бы провал немым.
-(2026-10-19; `2026-10-17-solo-project-review.md`; поднимали M1 2026-10-12, M4
-2026-10-17.)
+**45. The Save button in the `flutter_solo` README and `player.setVolume(0.4);`
+in the `solo` README discard the `Job` on purpose.** `save` has no `ifFailed`,
+the zone is a legitimate place for its failure, and `ignoreFailure()` would
+make the failure silent. (2026-10-19; `2026-10-17-solo-project-review.md`;
+raised as M1 on 2026-10-12, M4 on 2026-10-17.)
 
-**46. `job`, `enqueueJob`, `enqueue`, `collect` и `accumulate` защищённые.**
-Операции — собственные методы контроллера. Предметный метод объявляет `Job<T>`,
-а `SoloJob<T>` — только для того, кто читает `isQueued`, и у метода, который
-делает ребёнка для `ctx.run`: тот берёт `ChildJob<T>`, а `Job<T>` им
-не является. `hasListeners` защищён, как у `ChangeNotifier`. `@protected` стоит
-и у `SoloStream.publish`, и у семи хуков, которые зовёт движок: `onStart`,
-`onFinish`, `onError`, `onUnanswered`, `onLog`, `onChange`, `onClose`; хук —
-точка расширения подкласса, а не API вызывающего. Фрагменты документов, которые
-переопределяют хук, `@protected` не повторяют: у переопределения в приложении
-он ничью ошибку не ловит, а примеры стали бы шумнее. У `SoloLanes` защищены
-`lane` и `lanes`, а члены объекта линии `SoloLane` публичны: защиту
-`@protected` заменяет закрытое поле, в котором контроллер держит линию, и кто
-получил объект линии, тот ставит в неё задачи. (2026-09-19, 2026-10-03,
-2026-10-07, 2026-10-21, 2026-11-11; `2026-10-21-solo-project-review.md`, M1;
+**46. `job`, `enqueueJob`, `enqueue`, `collect` and `accumulate` are
+protected.** Operations are the controller's own methods. A domain method
+declares `Job<T>`, and `SoloJob<T>` is only for whoever reads `isQueued`, and
+for a method that makes a child for `ctx.run`: `ctx.run` takes `ChildJob<T>`,
+and `Job<T>` is not one. `hasListeners` is protected, as in `ChangeNotifier`.
+`@protected` is also on `SoloStream.publish` and on the seven hooks the engine
+calls: `onStart`, `onFinish`, `onError`, `onUnanswered`, `onLog`, `onChange`,
+`onClose`; a hook is a subclass extension point, not caller API. Document
+snippets that override a hook do not repeat `@protected`: on an override in an
+application it catches nobody's mistake, and the examples would get noisier. In
+`SoloLanes`, `lane` and `lanes` are protected, while the members of the lane
+object `SoloLane` are public: the `@protected` protection is replaced by the
+private field in which the controller holds the lane, and whoever got the lane
+object puts jobs into it. (2026-09-19, 2026-10-03, 2026-10-07, 2026-10-21,
+2026-11-11; `2026-10-21-solo-project-review.md`, M1;
 `2026-09-19-solo-project-review.md`, `2026-10-03-solo-state-reread-report.md`,
 `2026-10-03-solo-jobs-reread-report.md`, `2026-10-20-solo-project-review.md`,
 L1; `2026-11-10-solo-lanes-design.md`.)
 
-**47. `Solo` — абстрактный класс, не `base`, без стрима.** Стрим — миксин
-`SoloStream`, асинхронный `broadcast()`: синхронный бросал бы `Bad state` при
-`add` из слушателя. Алиаса `StreamSolo` нет: `SoloStream` и `StreamSolo`
-различались бы порядком слов. `base` заставил бы каждого объявлять подкласс
-`base` или `final`. README открывается `addListener`. (2026-09-02, 2026-09-15,
-2026-09-16; `2026-09-02[1]-solo-design.md`,
-`2026-09-15[14]-solo-stream-mixin-design.md`.)
+**47. `Solo` is an abstract class, not `base`, without a stream.** The stream
+is the `SoloStream` mixin, an asynchronous `broadcast()`: a synchronous one
+would throw `Bad state` on `add` from a listener. There is no `StreamSolo`
+alias: `SoloStream` and `StreamSolo` would differ only in word order. `base`
+would force everyone to declare a subclass `base` or `final`. The README opens
+with `addListener`. (2026-09-02, 2026-09-15, 2026-09-16;
+`2026-09-02[1]-solo-design.md`, `2026-09-15[14]-solo-stream-mixin-design.md`.)
 
-**48. Геттер состояния — `currentState`, а не `state`.** Иначе `state` вместо
-`ctx.state` в теле компилировался бы молча. (2026-09-12;
+**48. The state getter is `currentState`, not `state`.** Otherwise `state`
+instead of `ctx.state` in a body would compile silently. (2026-09-12;
 `2026-09-12[3]-current-state-rename-report.md`.)
 
-**49. `externalSetState` — только для внешнего источника и после конца закрытия
-бросает `StateError`.** Второго метода рядом не будет. Состояние после закрытия
-не движется, признак — `isFinished`. (2026-09-10, 2026-09-13, 2026-10-01;
-`2026-09-10[23]-discard-state-proposal-report.md`,
+**49. `externalSetState` is only for an external source and throws `StateError`
+after the end of closing.** There will be no second method next to it. State
+does not move after closing; the sign is `isFinished`. (2026-09-10, 2026-09-13,
+2026-10-01; `2026-09-10[23]-discard-state-proposal-report.md`,
 `2026-09-13[10]-closed-state-freeze-design.md`.)
 
-**50. Политика правит только очередью корневых задач.** У `SoloLanes` — только
-очередью своей линии или пула: `droppable`, `keepLatest` и `restart` ищут ключ
-в линии или пуле, которые ставят задачу, и `restart` отменяет идущую задачу
-этого ключа в своей линии или пуле, а не чужой. Из отклоняемых отмен
-`cancellable: false` в `solo` обходят только `close()` и `force: true`
-у `remove`, `removeWhere`, `clear` и `cancelAll`, и только у задачи, которая
-не стартовала. Правила `W` и `keepWhile` неотклоняемы и отменяют и идущую
-такую задачу. Задачу, которую `job` сделал, а `enqueueJob` не поставил, флаг
-не держит. (2026-09-09, 2026-09-19, 2026-10-21, 2026-11-11;
-`2026-09-09[6]-vs-bloc-review.md`, `2026-09-19-solo-project-review.md`;
-перечень `force` выровнен по коду — `2026-10-21-core-readability-wave-plan.md`,
-M7; линии — `2026-11-10-solo-lanes-design.md`; пулы —
-`2026-11-27-solo-pool-design.md`.)
+**50. A policy governs only the queue of root jobs.** In `SoloLanes`, only the
+queue of its own lane or pool: `droppable`, `keepLatest` and `restart` look for
+the key in the lane or pool that queues the job, and `restart` cancels the
+running job of that key in its own lane or pool, not in another one. Of the
+declinable cancellations, `cancellable: false` in `solo` is bypassed only by
+`close()` and by `force: true` on `remove`, `removeWhere`, `clear` and
+`cancelAll`, and only for a job that has not started. The `W` and `keepWhile`
+rules cannot be declined and cancel such a job even while it runs. A job that
+`job` made and `enqueueJob` did not queue is not held by the flag. (2026-09-09,
+2026-09-19, 2026-10-21, 2026-11-11; `2026-09-09[6]-vs-bloc-review.md`,
+`2026-09-19-solo-project-review.md`; the `force` list aligned with the code —
+`2026-10-21-core-readability-wave-plan.md`, M7; lanes —
+`2026-11-10-solo-lanes-design.md`; pools — `2026-11-27-solo-pool-design.md`.)
 
-**51. Дубликат, отброшенный `Policy.droppable`, кончается
-`DuplicateCancelReason`.** Отдельного API «мою ли задачу отбросили» нет: рецепт
-`job` + `enqueueJob` + `identical` на `jobs.md`. (2026-10-01;
+**51. A duplicate dropped by `Policy.droppable` ends with
+`DuplicateCancelReason`.** There is no separate “was my job dropped” API: the
+recipe `job` + `enqueueJob` + `identical` is on `jobs.md`. (2026-10-01;
 `2026-10-01-duplicate-reason-report.md`.)
 
-**52. `SoloQueue` сохраняет `length`, `isEmpty` и `isNotEmpty`; убран только
-`lastWhere`.** (2026-09-19; `2026-09-19-solo-project-review.md`.)
+**52. `SoloQueue` keeps `length`, `isEmpty` and `isNotEmpty`; only `lastWhere`
+is removed.** (2026-09-19; `2026-09-19-solo-project-review.md`.)
 
-**53. Накопитель: обычные debounce и throttle.** `maxWait` нет; ожидающая
-группа пропускает готовую в `Solo` и в линии. В пуле она держит готовые задачи
-своего ключа за собой: порядок ключа строгий, иначе снятие лайка ушло бы раньше
-отложенной группы с лайком (слово владельца 2026-11-27). Умолчание
-`startAtOnce` — `true`, как у `throttle` в stream_transform и rxdart;
-`throttle(startAtOnce: false)` и `AccumulationPolicy.replace` остаются;
-`replace` — это `join` плюс перенос группы в хвост, без отмены. (2026-09-10,
-2026-09-14, 2026-09-19, 2026-10-09;
-`2026-09-10[12]-accumulation-timing-design.md`,
+**53. Accumulator: plain debounce and throttle.** There is no `maxWait`; a
+waiting group lets a ready one pass in `Solo` and in lanes. In a pool it holds
+the ready jobs of its key behind it: the order of a key is strict, otherwise
+removing a like would go out before the delayed group with the like (the
+owner's word of 2026-11-27). The `startAtOnce` default is `true`, as with
+`throttle` in stream_transform and rxdart; `throttle(startAtOnce: false)` and
+`AccumulationPolicy.replace` stay; `replace` is `join` plus moving the group to
+the tail, without cancellation. (2026-09-10, 2026-09-14, 2026-09-19,
+2026-10-09; `2026-09-10[12]-accumulation-timing-design.md`,
 `2026-09-19-solo-project-review.md`,
 `2026-09-14[20]-accumulation-rules-design.md`,
-`2026-10-04-solo-accumulation-reread-report.md`; пулы —
+`2026-10-04-solo-accumulation-reread-report.md`; pools —
 `2026-11-27-solo-pool-design.md`.)
 
-**54. `await` своего метода из тела — вечный дедлок, о нём говорят страница
-и строка `Solo.debug`.** Ловить его в `enqueueJob` не стали. У `SoloLanes`
-дедлок — внутри одной линии или пула: задачу другой линии или пула ведёт её
-насос. В своём пуле задача своего ключа ждёт вечно сразу, а другого ключа или
-без ключа — когда все места заняты такими ожиданиями, поэтому `await_own_queue`
-сообщает ожидание своего пула при любом ключе. `await_own_queue` называет
-ожидание своей линии там, где линия видна: в вызове на поле линии или в теле
-метода, который ставит задачу, — и молчит, где линии не видно. (2026-10-15,
-2026-11-11, 2026-11-27; `2026-10-12-solo-project-review.md`; линии —
-`2026-11-10-solo-lanes-design.md`; пулы — `2026-11-27-solo-pool-design.md`.)
+**54. `await` of the controller's own method from a body is a permanent
+deadlock; the page and a `Solo.debug` line speak of it.** Catching it in
+`enqueueJob` was not done. In `SoloLanes` the deadlock is within one lane or
+pool: a job of another lane or pool is driven by that one's pump. In its own
+pool a job of its own key waits forever at once, and one of another key or
+without a key does so when all slots are taken by such waits, so
+`await_own_queue` reports a wait on its own pool for any key. `await_own_queue`
+names a wait on its own lane where the lane is visible: in a call on a lane
+field or in the body of a method that queues the job; and it stays silent where
+the lane is not visible. (2026-10-15, 2026-11-11, 2026-11-27;
+`2026-10-12-solo-project-review.md`; lanes — `2026-11-10-solo-lanes-design.md`;
+pools — `2026-11-27-solo-pool-design.md`.)
 
-**55. Одна ошибка может дать сервису отчётов до трёх отчётов.** Два — через
-`onError`, от дочерней задачи и от родительской, третий — через `onUnanswered`,
-когда исход родительской никто не наблюдает. На `errors.md` `solo` это сказано
-фразой, фильтра нет. (2026-10-14, 2026-10-21;
-`2026-10-12-solo-project-review.md`, `2026-10-20-docs-0-3-0-plan.md`.)
+**55. One error can give an error-reporting service up to three reports.** Two
+come through `onError`, from the child job and from the parent one, the third
+through `onUnanswered`, when nobody observes the parent's outcome. On
+`errors.md` of `solo` this is said in a sentence; there is no filter.
+(2026-10-14, 2026-10-21; `2026-10-12-solo-project-review.md`,
+`2026-10-20-docs-0-3-0-plan.md`.)
 
-**56. Повтор с отступом: таймер промежутка переживает `close()`.** Сказано
-фразой на `errors.md`, код не менялся. Ожидание, которое снимает сам
-контроллер, — рецепт «A delayed start» `jobs.md`, а не новый API вроде
-`enqueue(body, startAfter: …)` из заявки HisBible. (2026-10-16, дополнено
-2026-10-27; `2026-10-16-solo-stateas-retry-report.md`,
+**56. Retry with backoff: the interval timer outlives `close()`.** This is said
+in a sentence on `errors.md`; the code was not changed. A wait that the
+controller itself takes down is the “A delayed start” recipe of `jobs.md`, not
+a new API like `enqueue(body, startAfter: …)` from the HisBible request.
+(2026-10-16, extended 2026-10-27; `2026-10-16-solo-stateas-retry-report.md`,
 `2026-10-27-delayed-start-report.md`.)
 
-**57. Задача, которая сама пишет состояние вне своего `W`, отменяется правилами
-на следующей точке отмены.** `W` — условие всей жизни задачи, а не только
-старта. `assert` в `emit` нет: он бросал бы и там, где задача кончает себя
-своим состоянием намеренно. Вместо него строка `Solo.debug` у `emit`; поведение
-разобрано на `camera.md`, и с 2026-11-02 о нём говорит README `solo`. Правила
-линта на такой `emit` нет: владелец 2026-11-02 выбрал фразу README без него
-и 2026-11-12 оставил выбор, когда ревьюер, прочитавший README, всё равно
-написал эту форму первой. (2026-10-20; `2026-10-20-solo-project-review.md`, M8;
-оспаривали Fable F1 `2026-10-30-pub-dev-landscape-review.md` и Fable C2
+**57. A job that itself writes state outside its `W` is cancelled by the rules
+at the next cancellation point.** `W` is a condition of the job's whole life,
+not only of its start. There is no `assert` in `emit`: it would throw even
+where a job ends itself with its own state on purpose. Instead there is a
+`Solo.debug` line at `emit`; the behavior is worked through on `camera.md`, and
+since 2026-11-02 the `solo` README speaks of it. There is no lint rule for such
+an `emit`: on 2026-11-02 the owner chose a README sentence without it, and on
+2026-11-12 kept that choice when a reviewer who had read the README still wrote
+this form first. (2026-10-20; `2026-10-20-solo-project-review.md`, M8; disputed
+by Fable F1 `2026-10-30-pub-dev-landscape-review.md` and Fable C2
 `2026-11-12-solo-project-review.md`.)
 
-**58. `SoloObserver.onCreate` зовётся до тела конструктора подкласса.** Порядок
-конструкторов Dart не изменить; dartdoc `onCreate` говорит, что тогда видно
-в полях. (2026-10-14; `2026-10-12-solo-project-review.md`, L7.)
+**58. `SoloObserver.onCreate` is called before the body of the subclass
+constructor.** The order of Dart constructors cannot be changed; the dartdoc of
+`onCreate` says what is visible in the fields at that point. (2026-10-14;
+`2026-10-12-solo-project-review.md`, L7.)
 
-**59. `await cancel()` очередной задачи с `cancellable: false` ждёт весь её
-прогон.** Сказано в dartdoc `job` у `cancellable`, держит тест. (2026-10-20;
-`2026-10-20-solo-project-review.md`, L5.)
+**59. `await cancel()` of a queued job with `cancellable: false` waits for its
+whole run.** This is said in the dartdoc of `job` at `cancellable`, and a test
+holds it. (2026-10-20; `2026-10-20-solo-project-review.md`, L5.)
 
-**91. Задачу, которую отдают нескольким вызывающим, продолжают только через
-`shared()`.** Простой `then` на задаче `Policy.droppable` и на задаче группы
-накопителя бросает `StateError` с первого вызова, а не у второго вызывающего:
-иначе кто бросит, решал бы порядок вызовов. Помечает `solo` защищённым
-`JobBase.requireShared`: задачу при `enqueueJob` с `droppable`, задачу другой
-политики, когда вызов `droppable` её возвращает, и задачу группы при создании.
-`then`, который вызывающий задачи другой политики взял до этого, остаётся,
-и у вызывающего `droppable` бросает и `shared()`: ему остаются `done`
-и `value`. Это сказано на `jobs.md` с советом дать `droppable` свой ключ;
-`droppable` такую задачу не обходит и свою не ставит — дедупликация прежняя,
-решение владельца 2026-10-20 по M1 ревью. Своей ручки каждому вызывающему нет:
-`enqueue` и `enqueueJob` отдают `SoloJob`, ручка ядра им не бывает, а до работы
-её отмена не дотягивается. Отмена общей задачи любым вызывающим отменяет её
-у всех. (2026-10-20; `2026-10-20-docs-0-3-0-plan.md`, H1,
-`2026-10-20-droppable-then-report.md`, M1.)
+**91. A job that is handed to several callers is continued only through
+`shared()`.** A plain `then` on a `Policy.droppable` job and on an accumulator
+group job throws `StateError` from the first call, not at the second caller:
+otherwise the order of calls would decide who throws. `solo` marks it with the
+protected `JobBase.requireShared`: a job at `enqueueJob` with `droppable`, a
+job of another policy when a `droppable` call returns it, and a group job at
+creation. A `then` that a caller of a job of another policy took before that
+stays, and for the `droppable` caller even `shared()` throws: `done` and
+`value` are left to it. This is said on `jobs.md` with the advice to give
+`droppable` its own key; `droppable` does not bypass such a job and does not
+queue its own — deduplication is unchanged, the owner's decision of 2026-10-20
+on M1 of the review. There is no handle of its own for each caller: `enqueue`
+and `enqueueJob` hand out a `SoloJob`, they never hand out a core handle, and
+its cancellation would not reach the work. Cancelling a shared job by any
+caller cancels it for everyone. (2026-10-20; `2026-10-20-docs-0-3-0-plan.md`,
+H1, `2026-10-20-droppable-then-report.md`, M1.)
 
-**95. Обработчик состояния, вернувший полученное состояние, ничего
-не публикует, а `emit` равного состояния уведомляет.** Ответ `ifFailed`
-и `ifCancelled` — это ответ на вопрос «какое теперь состояние», и тот же объект
-значит «прежнее»; `emit` — явная запись, и движок её не сравнивает. Сравнение —
-`identical`, а не `==`, и с тем состоянием, которое обработчик получил: запись,
-которую он сделал сам и которую приняли правила, остаётся. `const`-значение,
-которое уже лежит в состоянии, — тот же объект, и его возврат тоже ничего
-не публикует. (2026-10-21; `2026-10-21-solo-project-review.md`, M2, решение
-владельца.)
+**95. A state handler that returns the state it received publishes nothing,
+while an `emit` of an equal state notifies.** The answer of `ifFailed` and
+`ifCancelled` is the answer to the question “what is the state now”, and the
+same object means “the previous one”; `emit` is an explicit write, and the
+engine does not compare it. The comparison is `identical`, not `==`, and
+against the state the handler received: a write it made itself and that the
+rules accepted stays. A `const` value that already lies in the state is the
+same object, and returning it also publishes nothing. (2026-10-21;
+`2026-10-21-solo-project-review.md`, M2, the owner's decision.)
 
-**102. `Solo.enqueueJob` и `Solo._pump` до выпуска 0.3.0 на шаги
-не разбиваются.** Длина методов — цена сопровождения, а не дефект, и перекройка
-самых нагруженных методов движка перед выпуском — риск без выигрыша для
-пользователя. Разбивать после выпуска, вместе со следующей правкой политики.
-(2026-10-21; `2026-10-21-solo-project-review-3.md`, L4.)
+**102. `Solo.enqueueJob` and `Solo._pump` are not split into steps before
+release 0.3.0.** The length of methods is a maintenance cost, not a defect, and
+reshaping the most loaded methods of the engine before a release is risk
+without gain for the user. Split them after the release, together with the next
+policy change. (2026-10-21; `2026-10-21-solo-project-review-3.md`, L4.)
 
-**104. При дренаже `add` накопителя не вливает событие в ждущую группу.**
-Группа уходит такой, какой была на `close`, а новое событие кончается
-`Cancelled(closed)`, хотя дубликат `Policy.droppable` при дренаже получает
-ждущую задачу. Дубликат новой работы не добавляет, а событие — новые данные,
-и дренаж выполняет только то, о чём попросили до `close`. Под debounce каждое
-принятое событие перезапускает окно (`_accepted` в `accumulator.dart`),
-и события, влитые при дренаже, откладывали бы группу снова и снова: под ровным
-потоком `close(drain)` мог бы не кончиться. Сказано на `accumulation.md`
-и в dartdoc `add`. (2026-10-22; `2026-10-22-solo-project-review.md`, L2,
-решение владельца.)
+**104. During drain, the accumulator's `add` does not merge an event into the
+waiting group.** The group leaves as it was at `close`, and the new event ends
+with `Cancelled(closed)`, although a `Policy.droppable` duplicate during drain
+gets the waiting job. A duplicate adds no new work, while an event is new data,
+and drain carries out only what was asked for before `close`. Under debounce
+each accepted event restarts the window (`_accepted` in `accumulator.dart`),
+and events merged during drain would delay the group again and again: under a
+steady stream `close(drain)` might never end. This is said on `accumulation.md`
+and in the dartdoc of `add`. (2026-10-22; `2026-10-22-solo-project-review.md`,
+L2, the owner's decision.)
 
-**109. `Solo.onError` и `SoloObserver.onError` получают `JobErrorAnswer`, как
-`JobObserver.onError` ядра.** Ломает каждое переопределение обоих хуков, и это
-принятая цена: контроллеру значение нужно для того же, для чего наблюдателю.
-Одна оговорка: ошибку, которую назвал `isExpectedError`, хуки получают
-с `never`, а не с `answered` или `later`, как у ядра. (2026-10-25, 2026-10-27,
-2026-10-28; `2026-10-24-observer-answer-design.md`,
+**109. `Solo.onError` and `SoloObserver.onError` receive `JobErrorAnswer`, like
+the core's `JobObserver.onError`.** This breaks every override of both hooks,
+and that is an accepted price: the controller needs the value for the same
+thing the observer needs it for. One caveat: an error named by
+`isExpectedError` reaches the hooks with `never`, not with `answered` or
+`later` as in the core. (2026-10-25, 2026-10-27, 2026-10-28;
+`2026-10-24-observer-answer-design.md`,
 `2026-10-27-solo-error-answer-report.md`,
-`2026-10-28-if-failed-answer-design.md`, решения владельца.)
+`2026-10-28-if-failed-answer-design.md`, the owner's decisions.)
 
-**111. Канала разовых эффектов в `solo` нет: ни `ctx.signal`, ни `onEffect`
-у наблюдателя, ни виджета-слушателя.** Итог работы, который показывает начавший
-её экран, — `job.done`. Новость, которая переживает экран, — состояние своего
-контроллера с адресной приёмкой: раздел «A notice the screen accepts»
-`state.md`. (2026-10-27; заявка сессии tez,
-`2026-10-27-notice-recipe-design.md`, находка 5 ревью дизайна, решение
-владельца.)
+**111. `solo` has no channel for one-off effects: no `ctx.signal`, no
+`onEffect` on the observer, no listener widget.** The result of work that the
+screen which started it shows is `job.done`. News that outlives the screen is
+the state of its own controller with addressed acceptance: the “A notice the
+screen accepts” section of `state.md`. (2026-10-27; a request from the tez
+session, `2026-10-27-notice-recipe-design.md`, finding 5 of the design review,
+the owner's decision.)
 
-**139. Хуки `onError`, `onUnanswered`, `onLog` и `onFinish`
-и `SoloUnansweredHandler` остаются с позиционными параметрами.** Новый параметр
-в них — изменённая сигнатура, то есть мажор, и «Versions» README это уже
-говорит. Объект отчёта вместо них — новая форма API без спроса, решение 131,
-а `JobObserver.onError` ядра устроен так же, как `Solo.onError`. (2026-10-31;
-`2026-10-31-solo-project-review.md`, B5.)
+**139. The hooks `onError`, `onUnanswered`, `onLog` and `onFinish` and
+`SoloUnansweredHandler` keep positional parameters.** A new parameter in them
+is a changed signature, that is, a major, and the README “Versions” already
+says so. A report object in their place is a new API form without demand,
+decision 131, and the core's `JobObserver.onError` is built the same way as
+`Solo.onError`. (2026-10-31; `2026-10-31-solo-project-review.md`, B5.)
 
-**140. Справочник `solo` не перечисляет `Listeners`.** «Other types»
-`reference.md` — это экспорты `package:solo/solo.dart`, и так их держит
-`reference_page_test.dart`. Для кого `package:solo/listeners.dart`, говорит
-раздел «Versions» README. (2026-10-31; `2026-10-31-solo-project-review.md`, B3,
-D12.)
+**140. The `solo` reference does not list `Listeners`.** The “Other types” of
+`reference.md` are the exports of `package:solo/solo.dart`, and
+`reference_page_test.dart` keeps them that way. Who
+`package:solo/listeners.dart` is for is said by the “Versions” section of the
+README. (2026-10-31; `2026-10-31-solo-project-review.md`, B3, D12.)
 
-**155. `job` и `enqueueJob` у `Solo` переопределяемы, а у `SoloLanes` такой
-точки нет.** Через них подкласс `Solo` видит детей `ctx.child` и группы
-накопителя; `@nonVirtual` отнял бы это у подклассов `Solo`, а линия
-не подкласс, и переопределять в ней нечего. Различие сказано в dartdoc обоих
-членов и на странице линий; каждая задача обоих контроллеров доходит
-до `onStart`, `onFinish` и `SoloObserver`. (2026-11-12;
-`2026-11-12-solo-project-review.md`, B4 Fable.)
+**155. `job` and `enqueueJob` on `Solo` are overridable, while `SoloLanes` has
+no such point.** Through them a `Solo` subclass sees the children of
+`ctx.child` and the accumulator groups; `@nonVirtual` would take this away from
+`Solo` subclasses, while a lane is not a subclass, and there is nothing in it
+to override. The difference is stated in the dartdoc of both members and on the
+lanes page; every job of both controllers reaches `onStart`, `onFinish` and
+`SoloObserver`. (2026-11-12; `2026-11-12-solo-project-review.md`, B4 Fable.)
 
-**156. `Solo.observer`, `Solo.unansweredHandler` и `Solo.debug` остаются
-статиками `Solo` и служат любому `SoloController`.** `Solo.` здесь — имя
-пакета, а не вида контроллера: приложение только на `SoloLanes` настраивает их
-так же. Перенос на `SoloController` менял бы около пятидесяти файлов ради
-имени; dartdoc класса `Solo` и двух полей говорит, что они служат
-и `SoloLanes`. Решение владельца 2026-11-12: «оставляем Solo как имя пакета».
-(2026-11-12; `2026-11-12-solo-project-review.md`, B1 Fable.)
+**156. `Solo.observer`, `Solo.unansweredHandler` and `Solo.debug` stay statics
+of `Solo` and serve any `SoloController`.** `Solo.` here is the name of the
+package, not the kind of controller: an application on `SoloLanes` alone
+configures them the same way. Moving them to `SoloController` would change
+about fifty files for the sake of a name; the dartdoc of the `Solo` class and
+of the two fields says that they serve `SoloLanes` too. The owner's decision of
+2026-11-12: “we keep Solo as the package name”. (2026-11-12;
+`2026-11-12-solo-project-review.md`, B1 Fable.)
 
-**157. Рецепта фасада свежести поверх `Solo` нет.** Фасад
-`load(id, refresh:, freshFor:)` с `invalidate(id)` учил бы держать кеш
-со сроком жизни в контроллере, а README в «Where another package fits better»
-отправляет кеш сервера к кешу запросов и riverpod. Раздел `riverpod.md` о цене,
-где riverpod читал, а контроллер сохранял, снят 2026-12-07: один riverpod
-перечитывает цену так же, `invalidate` после `await` сохранения, а порядок двух
-сохранений одного товара держит `Lock`;
-`2026-12-07-riverpod-page-bridge-design.md`. Решение исполнителя по слову
-владельца «давай сделаем всё, что можно»; владелец подтвердил его 2026-11-19.
-(2026-11-12; `2026-11-12-solo-project-review.md`, P2 Astra;
+**157. There is no recipe for a freshness facade on top of `Solo`.** The facade
+`load(id, refresh:, freshFor:)` with `invalidate(id)` would teach keeping a
+cache with a lifetime in the controller, while the README in “Where another
+package fits better” sends the server cache to a query cache and riverpod. The
+`riverpod.md` section about a price, where riverpod read and the controller
+saved, was removed on 2026-12-07: riverpod alone rereads the price the same
+way, with `invalidate` after the `await` of the save, and the order of two
+saves of one product is held by a `Lock`;
+`2026-12-07-riverpod-page-bridge-design.md`. The implementer's decision on the
+owner's word “let's do everything we can”; the owner confirmed it on
+2026-11-19. (2026-11-12; `2026-11-12-solo-project-review.md`, P2 Astra;
 `2026-11-12-solo-review-candidates-report.md`.)
 
 ## `flutter_solo`
 
-**60. `SoloSelector.changed:` сравнивает с последним принятым значением,
-а не с показанным.** Сравнение «по показанному» делало значение `builder`
-зависимым от кадров. Переподписывает только смена `solo`, по идентичности.
-Новые `selector` и `changed`, в том числе замыкание из `build`, подписку
-не трогают, но выбор делается и сравнивается заново. (2026-10-11, 2026-10-12;
-`2026-10-12-solo-project-review.md`; поднимали L3 2026-10-22.)
+**60. `SoloSelector.changed:` compares against the last accepted value, not
+against the displayed one.** Comparing “against the displayed one” made the
+`builder` value depend on frames. Only a change of `solo`, by identity,
+resubscribes. A new `selector` and `changed`, including a closure from `build`,
+do not touch the subscription, but the selection is made and compared again.
+(2026-10-11, 2026-10-12; `2026-10-12-solo-project-review.md`; raised as L3 on
+2026-10-22.)
 
-**61. `SoloSelection.value` может отставать от изменяемого источника.** Кеш
-на время уведомления делал бы дороже каждую перестройку. (2026-10-14;
-`2026-10-12-solo-project-review.md`.)
+**61. `SoloSelection.value` may lag behind a mutable source.** A cache for the
+duration of a notification would make every rebuild more expensive.
+(2026-10-14; `2026-10-12-solo-project-review.md`.)
 
-**62. `listen` регистрирует метод подписки, а не сам колбэк;
-`removeListener(listener)` после `listen` его не снимает.** Цена та же, что
-у обёртки-замыкания, а кадр в трассе назван. (2026-10-14;
-`2026-10-12-solo-project-review.md`.)
+**62. `listen` registers the subscription method, not the callback itself;
+`removeListener(listener)` after `listen` does not remove it.** The cost is the
+same as with a wrapper closure, and the frame in the trace is named.
+(2026-10-14; `2026-10-12-solo-project-review.md`.)
 
-**63. `SoloListenable.onListenerError` перекрывает хук базы, которая стоит ниже
-миксина, до перехода на пакет `listen`.** Обход — на `mixins.md`. Переход
-отложен до stable Flutter с реэкспортом типов из `listen`; куда идёт ошибка
-слушателя, решается при переходе. Защищённый метод доклада в `Solo` — ломающая
-правка, кандидат в 0.3.0. (2026-10-07, 2026-10-14;
-`2026-10-12-solo-project-review.md`; поднимали L2 2026-10-12, L8 2026-10-20.)
+**63. `SoloListenable.onListenerError` overrides the hook of the base that sits
+below the mixin, until the move to the `listen` package.** The workaround is on
+`mixins.md`. The move is postponed until a stable Flutter that re-exports the
+types from `listen`; where a listener error goes is decided at the move. A
+protected reporting method in `Solo` is a breaking change, a candidate for
+0.3.0. (2026-10-07, 2026-10-14; `2026-10-12-solo-project-review.md`; raised as
+L2 on 2026-10-12, L8 on 2026-10-20.)
 
-**64. Устройство пакета.** `SoloListenable` — миксин без стрима: виджет
-перестраивается по `value`. Расширения listenable — отдельный импорт
-`listenable.dart`. Виджет выборки один, `SoloSelector`; чужой
-`ValueListenable` — через `SoloSelection` и `ValueListenableBuilder`. Класса
-контроллера для чистого Dart нет, своя доставка — рецептом на `state.md`.
-`SoloBuilder` без кеша. Передачей зависимостей пакет не занимается: для этого
-есть scopo и другие пакеты. `SoloProvider` нет и по второй причине — закрытию:
-провайдер закрывал бы контроллер из синхронного `dispose`, как `State`
-и `ScopeModel`, и ничего к ним не добавил бы, а дождаться асинхронного
-`close()` может только асинхронный жизненный цикл, `AsyncDataScope` из scopo.
-Обе причины сказаны пользователю в README `flutter_solo` и в строке
-`BlocProvider` таблицы соответствий `vs-bloc.md`. (2026-09-12, 2026-09-13,
-2026-09-19, 2026-10-10, 2026-11-07, 2026-11-09;
+**64. Package layout.** `SoloListenable` is a mixin without a stream: the
+widget rebuilds from `value`. The listenable extensions are a separate import,
+`listenable.dart`. There is one selection widget, `SoloSelector`; a foreign
+`ValueListenable` goes through `SoloSelection` and `ValueListenableBuilder`.
+There is no controller class for pure Dart; your own delivery is a recipe on
+`state.md`. `SoloBuilder` has no cache. The package does not deal with passing
+dependencies: scopo and other packages exist for that. There is no
+`SoloProvider` for a second reason as well, closing: a provider would close the
+controller from a synchronous `dispose`, like `State` and `ScopeModel`, and
+would add nothing to them, while only an asynchronous lifecycle,
+`AsyncDataScope` from scopo, can wait for an asynchronous `close()`. Both
+reasons are told to the user in the `flutter_solo` README and in the
+`BlocProvider` row of the mapping table in `vs-bloc.md`. (2026-09-12,
+2026-09-13, 2026-09-19, 2026-10-10, 2026-11-07, 2026-11-09;
 `2026-09-12[2]-listenable-export-report.md`,
 `2026-09-12[5]-own-delivery-recipe-report.md`,
 `2026-10-04-flutter-solo-readme-reread-report.md`,
 `2026-11-07-bloc-vs-solo-debate-report.md`,
 `2026-11-09-vs-bloc-fairness-report.md`.)
 
-**153. `SoloListener` — асинхронная реакция, а `solo` даёт подписку с парой.**
-Реакция — корневая задача ядра на микрозадаче, а не синхронный колбэк: запись
-в контроллер из `build`, `initState` и `dispose` другого виджета тогда
-не ломает слушателя, а уход экрана отменяет реакцию. Режимы — своё перечисление
-`SoloListenerMode`, а не `Policy`: у очереди и у реакций разный смысл, и пять
-режимов закрыты до 2.0. Ошибки реакций — в `FlutterError.reportError` через
-внутренний наблюдатель. Каждое изменение доходит парой «было → стало»
-от `Solo.addChangeListener`, а не через `SoloTransition`: задача изменения
-снаружи не видна (решение 46), а значение не теряется при вложенной записи.
-Запрет решения 131 снят с обеих вещей словом владельца. (2026-11-09;
+**153. `SoloListener` is an asynchronous reaction, and `solo` gives a
+subscription with a pair.** The reaction is a root job of the core on a
+microtask, not a synchronous callback: a write to the controller from `build`,
+`initState` and `dispose` of another widget then does not break the listener,
+and the screen going away cancels the reaction. The modes are their own enum
+`SoloListenerMode`, not `Policy`: the queue and the reactions have different
+meanings, and the five modes are closed until 2.0. Reaction errors go to
+`FlutterError.reportError` through an internal observer. Each change arrives as
+a pair “before → after” from `Solo.addChangeListener`, not through
+`SoloTransition`: the job of the change is not visible from outside (decision
+46), and the value is not lost on a nested write. The ban of decision 131 was
+lifted from both things by the owner's word. (2026-11-09;
 `2026-11-09-solo-listener-async-design.md`,
 `2026-11-09-solo-listener-design.md`.)
 
-**158. Страницу `device-app.md` держит тест, а не генератор.** Ответы
-страницы — код самого приложения, и проще держать страницу внутри приложения,
-чем собирать приложение заново из markdown. Тест страницы
-`camera_example/test/device_app_page_test.dart` держит блоки `dart`, трассы
-и фразы прозы; `tool/check_traces.py` и генератор не нужны. Так же
-`packages/solo/doc/camera.md` держит
+**158. The page `device-app.md` is held by a test, not by a generator.** The
+page's answers are the app's own code, and it is simpler to keep the page
+inside the app than to assemble the app again from markdown. The page test
+`camera_example/test/device_app_page_test.dart` holds the `dart` blocks, the
+traces and the prose phrases; `tool/check_traces.py` and a generator are not
+needed. In the same way `packages/solo/doc/camera.md` is held by
 `packages/solo/example/test/camera_rakes_test.dart`. (2026-11-13;
-`2026-11-13-device-app-design.md`, `2026-11-13-device-app-plan.md`, «Решения
-плана».)
+`2026-11-13-device-app-design.md`, `2026-11-13-device-app-plan.md`, “Plan
+decisions”.)
 
-**159. Приложение `camera_example/` вне архива `flutter_solo`.** Его исключает
-`.pubignore`, и задание `floor`, которое идёт по архиву, приложения не видит:
-оно проект со своим `pubspec.yaml`, а не то, что берёт пользователь. Поэтому
-тест страницы лежит в приложении, а не в `packages/flutter_solo/test/`.
-(2026-11-13; `2026-11-13-device-app-design.md`,
+**159. The app `camera_example/` is outside the `flutter_solo` archive.**
+`.pubignore` excludes it, and the `floor` job, which goes over the archive,
+does not see the app: it is a project with its own `pubspec.yaml`, not what the
+user takes. That is why the page test lives in the app and not in
+`packages/flutter_solo/test/`. (2026-11-13; `2026-11-13-device-app-design.md`,
 `2026-11-13-device-app-plan.md`.)
 
-**160. Пол плагина `camera` проверяет шаг задания `floor`, отдельно
-от раскладки архива.** Раскладка не содержит приложения, поэтому шаг «The
-camera app on the floor» гоняет в дереве `flutter pub downgrade`
-и `flutter test` приложения и сверяет, что в `pubspec.lock` стоят `camera`
-0.12.2 и `camera_android_camerax` 0.7.6+1. У приложения свой пол, Flutter
-3.44.0: на `camera_android_camerax` 0.7.2 стоп сразу после старта давал видео
-в 0 байт, а 0.7.6+1 требует Flutter 3.44; задание ставит этот SDK после
-раскладки пакетов. Если `downgrade` на полу не разрешается, шага нет, а отказ
-записывается сюда. (2026-11-13; `2026-11-13-device-app-plan.md`, «Решения
-плана». Пересмотрено 2026-11-17 словом владельца «подними пол до camera
-0.12.2»: прежде пол был `camera` 0.12.0+2 на Flutter 3.38.1;
-`2026-11-13-device-app-phones-report.md`, прогон 56.)
+**160. The floor of the `camera` plugin is checked by a step of the `floor`
+job, separately from the archive staging.** The staging does not contain the
+app, so the step “The camera app on the floor” runs the app's
+`flutter pub downgrade` and `flutter test` in the tree and checks that
+`pubspec.lock` has `camera` 0.12.2 and `camera_android_camerax` 0.7.6+1. The
+app has its own floor, Flutter 3.44.0: on `camera_android_camerax` 0.7.2 a stop
+right after the start gave a 0-byte video, and 0.7.6+1 requires Flutter 3.44;
+the job installs this SDK after the package staging. If `downgrade` does not
+resolve on the floor, there is no step, and the refusal is recorded here.
+(2026-11-13; `2026-11-13-device-app-plan.md`, “Plan decisions”. Revised on
+2026-11-17 by the owner's word “raise the floor to camera 0.12.2”: before that
+the floor was `camera` 0.12.0+2 on Flutter 3.38.1;
+`2026-11-13-device-app-phones-report.md`, run 56.)
 
-**161. Телефоны вне CI.** `integration_test` приложения идёт только
-на устройстве, а в CI телефона нет; выводы о плагине на странице сверяются
-на двух аппаратах вручную до вливания работы, и вывод, который на телефоне
-не сошёлся, на страницу не идёт. (2026-11-13;
-`2026-11-13-device-app-design.md`, «Проверка на телефонах».)
+**161. Phones are outside CI.** The app's `integration_test` runs only on a
+device, and CI has no phone; the conclusions about the plugin on the page are
+checked by hand on two devices before the work is merged, and a conclusion that
+did not hold on a phone does not go on the page. (2026-11-13;
+`2026-11-13-device-app-design.md`, “Checking on phones”.)
 
-## `async_job_lints` и `solo_lints`
+## `async_job_lints` and `solo_lints`
 
-Решения 116–127 о правилах ядра относятся к `async_job_lints`: с 2026-11-03
-правила и их хелперы живут там, а `solo_lints` регистрирует их под своим
-именем, решение 145.
+Decisions 116–127 about the core rules belong to `async_job_lints`: since
+2026-11-03 the rules and their helpers live there, and `solo_lints` registers
+them under its own name, decision 145.
 
-**116. `release_on_the_call` не ловит освобождение каскадом,
-`ctx..onDispose(db.close)`.** Форма редкая, а правило ищет вызов следующей
-инструкцией; каскад — отдельный разбор ради случая, которого в документах нет.
-(2026-10-28; `2026-10-28-solo-lints-report.md`, ревью, находка 8.)
+**116. `release_on_the_call` does not catch a release through a cascade,
+`ctx..onDispose(db.close)`.** The form is rare, and the rule looks for the call
+as the next statement; a cascade is a separate analysis for a case the
+documents do not have. (2026-10-28; `2026-10-28-solo-lints-report.md`, review,
+finding 8.)
 
-**117. Функция верхнего уровня с параметром `JobContext` считается телом
-задачи, а метод с таким же параметром — нет.** Дизайн говорит о литералах
-функций; функция верхнего уровня попадает потому, что `FunctionDeclaration`
-держит `FunctionExpression`. Довести до методов — расширить понятие тела без
-случая, который бы этого требовал. (2026-10-28;
-`2026-10-28-solo-lints-report.md`, ревью, находка 8.)
+**117. A top-level function with a `JobContext` parameter counts as a job body,
+and a method with the same parameter does not.** The design speaks of function
+literals; a top-level function gets in because `FunctionDeclaration` holds a
+`FunctionExpression`. Extending this to methods would widen the notion of a
+body without a case that would require it. (2026-10-28;
+`2026-10-28-solo-lints-report.md`, review, finding 8.)
 
-**118. `functionOf` и `_returnsSoloJob` обходят весь файл на каждый случай.**
-Обход идёт только на очистке, переданной по имени, и на ожидании метода без
-объявленного `SoloJob`; заметен он только на больших файлах, и замера,
-который бы это показал, нет. (2026-10-28; `2026-10-28-solo-lints-report.md`,
-ревью, находка 10.)
+**118. `functionOf` and `_returnsSoloJob` walk the whole file for each case.**
+The walk happens only on a cleanup passed by name and on awaiting a method
+without a declared `SoloJob`; it is noticeable only on large files, and there
+is no measurement that would show it. (2026-10-28;
+`2026-10-28-solo-lints-report.md`, review, finding 10.)
 
-**119. `bare_await` — линт, и файлы тестов он не пропускает.** В тестах голый
-`await` в теле стоит нарочно, чтобы отменить задачу посередине, поэтому правило
-включается явно, а гейт CI поднимает его до `warning` сам. Пропуск `test/`
-спрятал бы и настоящую ошибку в теле из теста; тесты, которые ждут нарочно,
-ставят `// ignore_for_file: solo_lints/bare_await`, а у пользователя ядра —
-`// ignore_for_file: async_job_lints/bare_await`. (2026-10-29;
-`2026-10-29-bare-await-report.md`, ревью, находка 14.)
+**119. `bare_await` is a lint, and it does not skip test files.** In tests a
+bare `await` in a body stands there on purpose, to cancel the job midway, so
+the rule is enabled explicitly, and the CI gate raises it to `warning` itself.
+Skipping `test/` would also hide a real error in a body from a test; tests that
+wait on purpose put `// ignore_for_file: solo_lints/bare_await`, and for a user
+of the core, `// ignore_for_file: async_job_lints/bare_await`. (2026-10-29;
+`2026-10-29-bare-await-report.md`, review, finding 14.)
 
-**120. `bare_await` не смотрит в действие `join`: цикл голых ожиданий внутри
-одного `ctx.join(() async { … })` не ловится.** Отмену действия решает обёртка,
-а не его `await`; правило, которое смотрит внутрь, ловило бы каждое законное
-действие. Пробел назван в README. (2026-10-29;
-`2026-10-29-bare-await-report.md`, ревью, находка 12.)
+**120. `bare_await` does not look into a `join` action: a loop of bare awaits
+inside one `ctx.join(() async { … })` is not caught.** The action's
+cancellation is decided by the wrapper, not by its `await`; a rule that looked
+inside would catch every legitimate action. The gap is named in the README.
+(2026-10-29; `2026-10-29-bare-await-report.md`, review, finding 12.)
 
-**121. `finally` в теле `bare_await` пропускает целиком, сетевой вызов тоже.**
-`finally` выполняется и при отмене, это уборка уровня тела, и делить его
-на уборку и не уборку правило по форме не может. (2026-10-29;
-`2026-10-29-bare-await-report.md`, ревью, находка 3.)
+**121. `bare_await` skips a `finally` in a body entirely, a network call too.**
+`finally` runs on cancellation too, it is body-level cleanup, and the rule
+cannot split it by form into cleanup and non-cleanup. (2026-10-29;
+`2026-10-29-bare-await-report.md`, review, finding 3.)
 
-**122. `bare_await` называет ребёнка в `var`, параметре или нефинальном поле
-и `...` в списке `Future.wait`, хотя они ждут через контекст.** Ссылка без
-повторного присваивания и разбор `...` — отдельный анализ ради форм, которых
-на страницах нет; обе названы в README. (2026-10-29;
-`2026-10-29-bare-await-report.md`, ревью, находка 11; третье ревью, находки
-Codex 1 и Opus 2.)
+**122. `bare_await` names a child in a `var`, a parameter or a non-final field
+and `...` in a `Future.wait` list, although they wait through the context.** A
+reference without reassignment and the parsing of `...` are a separate analysis
+for forms the pages do not have; both are named in the README. (2026-10-29;
+`2026-10-29-bare-await-report.md`, review, finding 11; third review, findings
+Codex 1 and Opus 2.)
 
-**123. После `ctx.disown(v)` `bare_await` пропускает любой метод `v` следующим
-оператором, не сверяя его с `dispose:`.** Освобождение не обязано повторять то,
-что было передано очистке, а расстояние уже сужено до одного оператора.
-(2026-10-29; `2026-10-29-bare-await-report.md`, ревью, находка 6.)
+**123. After `ctx.disown(v)`, `bare_await` skips any method of `v` in the next
+statement without checking it against `dispose:`.** The release does not have
+to repeat what was passed to the cleanup, and the distance is already narrowed
+to one statement. (2026-10-29; `2026-10-29-bare-await-report.md`, review,
+finding 6.)
 
-**124. Тело с `cancellable: false` `bare_await` пропускает, хотя правило
-состояния `solo` его всё равно отменяет.** Тело, которое отказалось
-от отмены-запроса, пишет голый `await` нарочно, как оплата `vs-bloc.md` (пункт
-80); отмену по правилам такой `await` не слышит, это принятый пробел.
-(2026-10-29; `2026-10-29-bare-await-report.md`, ревью, находка 8.)
+**124. `bare_await` skips a body with `cancellable: false`, although the `solo`
+state rule cancels it anyway.** A body that gave up cancellation by request
+writes a bare `await` on purpose, like the payment in `vs-bloc.md` (item 80);
+such an `await` does not hear cancellation by the rules, and this is an
+accepted gap. (2026-10-29; `2026-10-29-bare-await-report.md`, review, finding
+8.)
 
-**125. `bare_await` ищет объявление локальной переменной обходом всего файла.**
-Обход идёт только на ожидании переменной, и заметен он лишь на больших файлах,
-как в пункте 118. (2026-10-29; `2026-10-29-bare-await-report.md`, ревью,
-находка 1.)
+**125. `bare_await` looks for the declaration of a local variable by walking
+the whole file.** The walk happens only on awaiting a variable, and it is
+noticeable only on large files, as in item 118. (2026-10-29;
+`2026-10-29-bare-await-report.md`, review, finding 1.)
 
-**126. `bare_await` называет редкие формы ожидания через контекст: вызов
-локальной функции, которая сама ждёт через `ctx`, future контекста с `timeout`
-или `then`, `Future.any`, `jobs.map(ctx.run)` и переменную шаблона.**
-На страницах этих форм нет, а узнавать их — разбирать возвращаемые значения
-функции и цепочки методов future; все они названы в README. (2026-10-29;
-`2026-10-29-bare-await-report.md`, повторное ревью, находки 3 и 9.)
+**126. `bare_await` names rare forms of waiting through the context: a call of
+a local function that itself waits through `ctx`, a context future with
+`timeout` or `then`, `Future.any`, `jobs.map(ctx.run)` and a pattern
+variable.** The pages do not have these forms, and recognizing them means
+analyzing a function's return values and chains of future methods; all of them
+are named in the README. (2026-10-29; `2026-10-29-bare-await-report.md`,
+follow-up review, findings 3 and 9.)
 
-**127. Широкий `catch`, который кончается `rethrow;`, `bare_await` пропускает
-целиком, а не только освобождение.** Такой `catch` ловит и отмену, и его
-ожидания — путь отмены наружу. Делить их на освобождение и всё остальное
-правило по форме не может, как и `finally` в пункте 121. Широкий `catch`,
-который ждёт по дороге, не спросив задачу, называет `catch_without_check`.
-Узкий `catch` с `rethrow;` проверяется как тело, и широкий тоже, если
-до `rethrow;` из него уходят `return`, `break` или `continue`: ожидание на этой
-дороге — задержка перед повтором. (2026-10-29;
-`2026-10-29-bare-await-report.md`, повторное ревью, находка 4; третье ревью,
-находка Opus 1.)
+**127. `bare_await` skips a broad `catch` that ends with `rethrow;` entirely,
+not only the release.** Such a `catch` catches cancellation too, and its waits
+are the path of the cancellation outward. The rule cannot split them by form
+into the release and everything else, just like `finally` in item 121. A broad
+`catch` that waits along the way without asking the job is named by
+`catch_without_check`. A narrow `catch` with `rethrow;` is checked as a body,
+and so is a broad one if `return`, `break` or `continue` leave it before
+`rethrow;`: a wait on that path is a delay before a retry. (2026-10-29;
+`2026-10-29-bare-await-report.md`, follow-up review, finding 4; third review,
+finding Opus 1.)
 
-**145. Линты — два пакета: `async_job_lints` с правилами ядра и `solo_lints`
-поверх него.** Владелец 2026-11-03: «мы уже заняли имя solo_lints. плохо теперь
-отказываться. давай два пакета», — поэтому не переименование, а новый пакет под
-ядро. `solo_lints` регистрирует правила ядра под своим именем через
-`registerAsyncJobLints` и держит их все вместе со своими тремя. Пользователь
-называет один плагин: `async_job_lints` для кода на `async_job`, `solo_lints`
-для кода на `solo` и `flutter_solo`. Оба не называют: сервер анализа разрешает
-версии всех плагинов вместе, и несогласие роняет все. У двух названных
-`// ignore:` относится к плагину, названному первым, а правила ядра работают
-не только у хозяина: на Dart 3.13 у обоих, и их диагностики с одним кодом
-склеиваются, на Dart 3.10 — у названного последним. Поэтому `bare_await`
-на ожидании собственной очереди там зависит от SDK и порядка.
-В `async_job_lints` `bare_await` сообщает и это ожидание; `solo_lints` передаёт
-`ownQueueReportedElsewhere: true`, и там его называет `await_own_queue`;
-ожидание своей линии `SoloLanes` `bare_await` и `discarded_outcome` так же
-уступают ему по флагу `ownLaneReportedElsewhere: true`, которого `solo_lints`
-0.2.0 не передаёт. Зонд `tool/plugin_probe.py` на Dart 3.13 и 3.10 дал
-по одному быстрому исправлению на диагностику, у двух названных плагинов тоже.
-(2026-11-03; `2026-11-03-lints-split-design.md`,
-`2026-11-03-lints-split-plan.md`; правил ядра стало семь с `discarded_outcome`
-и `outcome_after_await`, `2026-11-09-done-lints-design.md`.)
+**145. The lints are two packages: `async_job_lints` with the core rules and
+`solo_lints` on top of it.** The owner on 2026-11-03: “we have already taken
+the name solo_lints. it's bad to give it up now. let's do two packages”, so not
+a rename but a new package for the core. `solo_lints` registers the core rules
+under its own name through `registerAsyncJobLints` and holds all of them
+together with its own three. The user names one plugin: `async_job_lints` for
+code on `async_job`, `solo_lints` for code on `solo` and `flutter_solo`. They
+do not name both: the analysis server resolves the versions of all plugins
+together, and a disagreement brings all of them down. With two named,
+`// ignore:` applies to the plugin named first, and the core rules run not only
+in their home plugin: on Dart 3.13 in both, and their diagnostics with the same
+code are merged, on Dart 3.10 in the one named last. That is why `bare_await`
+on an await of the own queue there depends on the SDK and the order. In
+`async_job_lints`, `bare_await` reports this await too; `solo_lints` passes
+`ownQueueReportedElsewhere: true`, and there the await is named by
+`await_own_queue`; `bare_await` and `discarded_outcome` likewise yield an await
+of the own `SoloLanes` lane to it by the flag `ownLaneReportedElsewhere: true`,
+which `solo_lints` 0.2.0 does not pass. The probe `tool/plugin_probe.py` on
+Dart 3.13 and 3.10 gave one quick fix per diagnostic, with two named plugins
+too. (2026-11-03; `2026-11-03-lints-split-design.md`,
+`2026-11-03-lints-split-plan.md`; the core rules became seven with
+`discarded_outcome` and `outcome_after_await`,
+`2026-11-09-done-lints-design.md`.)
 
-**154. `await_own_queue` молчит на `await close()` и `await cancelAll()`
-в теле, линию которого правило не опознало.** Линия из геттера, из другого
-файла или поле, которое контроллер не только объявляет `lane(...)`
-в конструкторе, но и берёт извне, может быть чужой, а `await close()` из тела
-чужого контроллера ничего не держит. Не требовать опознанной линии для этих
-двух вызовов значило бы сообщать и о чужой. README `solo_lints` называет этот
-случай прямо, а само ожидание называет `bare_await`, если он включён. Тот же
-класс, что кандидат «`Solo` с внедрённой линией и `await close()`» в следующий
-минор `async_job_lints`. (2026-11-12;
-`2026-11-12-solo-lanes-branch-review-report.md`, находка Fable 5.)
+**154. `await_own_queue` is silent on `await close()` and `await cancelAll()`
+in a body whose lane the rule did not recognize.** A lane from a getter, from
+another file, or a field that the controller not only declares as `lane(...)`
+in the constructor but also takes from outside may be someone else's, and
+`await close()` from the body of someone else's controller holds nothing. Not
+requiring a recognized lane for these two calls would mean reporting on someone
+else's lane too. The `solo_lints` README names this case directly, and the
+await itself is named by `bare_await` if it is enabled. The same class as the
+candidate “`Solo` with an injected lane and `await close()`” for the next minor
+of `async_job_lints`. (2026-11-12;
+`2026-11-12-solo-lanes-branch-review-report.md`, finding Fable 5.)
 
-## Зависимости и SDK
+## Dependencies and SDK
 
-**65. Пол SDK `^3.10.0` во всех пакетах, у `flutter_solo` — Flutter 3.38.1;
-рантайм-зависимости — по пинам Flutter 3.38.1, dev-зависимости — свежие.** Что
-пинит Flutter 3.38.1, берётся с этим пином как полом, поэтому «старые» нижние
-границы вроде `meta: ^1.17.0` — не дефект. Пол Flutter — 3.38.1, а не 3.38.0:
-3.38.0 несёт бета-сборку Dart 3.10.0, и `^3.10.0` на нём не разрешается.
-Dev-зависимости `meta` у `flutter_solo` и `test_api: ^0.7.12` у `solo` нужны
-тестам. Примеры зависят от своего пакета по пути. scopo в `dev_dependencies`
-`flutter_solo` связывает его выпуски с выпусками scopo, и это принято: примеры
-README со scopo того стоят, а порядок выпусков записан в `AGENTS.md`,
-«Публикация на pub.dev». (2026-09-02, 2026-09-11, 2026-10-12, 2026-10-23; пол
-поднят с `^3.6.0` и Flutter 3.27.0 решением владельца 2026-10-28,
-`2026-10-28-sdk-floor-3-10-report.md`; `2026-09-02[2]-solo-plan.md`,
+**65. SDK floor `^3.10.0` in all packages, Flutter 3.38.1 for `flutter_solo`;
+runtime dependencies follow the pins of Flutter 3.38.1, dev dependencies are
+fresh.** What Flutter 3.38.1 pins is taken with that pin as the floor, so “old”
+lower bounds like `meta: ^1.17.0` are not a defect. The Flutter floor is
+3.38.1, not 3.38.0: 3.38.0 carries a beta build of Dart 3.10.0, and `^3.10.0`
+does not resolve on it. The dev dependencies `meta` of `flutter_solo` and
+`test_api: ^0.7.12` of `solo` are needed by the tests. The examples depend on
+their package by path. scopo in the `dev_dependencies` of `flutter_solo` ties
+its releases to the releases of scopo, and this is accepted: the README
+examples with scopo are worth it, and the release order is written in
+`AGENTS.md`, “Publishing on pub.dev”. (2026-09-02, 2026-09-11, 2026-10-12,
+2026-10-23; the floor was raised from `^3.6.0` and Flutter 3.27.0 by the
+owner's decision on 2026-10-28, `2026-10-28-sdk-floor-3-10-report.md`;
+`2026-09-02[2]-solo-plan.md`,
 `2026-09-11[5]-flutter-solo-example-path-report.md`,
-`2026-10-23-scopo-examples-report.md`, находка 3.)
+`2026-10-23-scopo-examples-report.md`, finding 3.)
 
-**66. Набор правил анализа с правилами Flutter один на три пакета, копией
-в каждом.** В чистом Dart эти правила молчат. (Вердикт ревью, 2026-10-20;
-`2026-10-20-async-job-project-review.md`, L11; поднимали L7 2026-10-12.)
+**66. One set of analysis rules with the Flutter rules for three packages, a
+copy in each.** In pure Dart these rules are silent. (Review verdict,
+2026-10-20; `2026-10-20-async-job-project-review.md`, L11; raised as L7 on
+2026-10-12.)
 
-## При выпуске
+## On release
 
-**70. Нижние границы `solo: ^0.2.0` и `async_job: ^0.2.0` поднимаются при
-выпуске.** Пока живут оверрайды, ограничения между пакетами не доказывает
-никто, это сказано в `AGENTS.md`. Там же уходит «local solo 0.2.0 source»
-на `vs-bloc.md`, а в «Breaking» CHANGELOG `solo` встаёт таблица переименований.
-(`2026-10-20-solo-project-review.md`, L11, L13, L19; поднимали L11 2026-10-12,
-L15 2026-10-17.) Сделано 2026-10-21 при подготовке `0.3.0`: границы `^0.3.0`,
-строка стенда и таблица, `2026-10-21-release-prep-report.md`.
+**70. The lower bounds `solo: ^0.2.0` and `async_job: ^0.2.0` are raised at
+release.** While the overrides live, nobody proves the constraints between the
+packages; `AGENTS.md` says so. At the same time “local solo 0.2.0 source” on
+`vs-bloc.md` goes away, and a rename table goes into “Breaking” of the `solo`
+CHANGELOG. (`2026-10-20-solo-project-review.md`, L11, L13, L19; raised as L11
+on 2026-10-12, L15 on 2026-10-17.) Done on 2026-10-21 in the preparation of
+`0.3.0`: bounds `^0.3.0`, the bench line and the table,
+`2026-10-21-release-prep-report.md`.
 
-## Проект
+## Project
 
-**131. Новых возможностей и пакетов не заводим.** Ставка — ядро (что из неё
-следует для страниц и сайта — решение 144), а спрос на него проверят люди,
-которых пока нет: на 2026-10-30 ни заявок, ни вопросов, одна звезда на GitHub.
-Новая возможность до них — догадка о спросе, и каждая расширяет поверхность,
-которую 1.0 обещает держать. Делаются исправления и документация; отклонённое
-раньше в этом файле остаётся отклонённым. Запрет с конкретной вещи снимает
-слово владельца, а внешняя заявка — заявка, вопрос или PR — довод для такого
-слова. С пакета `async_job_lints` запрет снят словом владельца 2026-11-03
-«давай два пакета», решение 145; с `SoloListener` во `flutter_solo`
-и `Solo.addChangeListener` в `solo` — словом 2026-11-09 «да, снимает с обоих,
-дизайн одобряю», решение 153; с линий в `solo` (`SoloLanes`) — словом
-2026-11-11 «делаем линии», `2026-11-11-solo-lanes-design-review-report.md`.
-(2026-10-31; `2026-10-30-prospects-review.md`, «Сравнение двух ревьюеров»,
-«В чём сошлись», п. 7, «Что предлагаю владельцу», п. 6;
+**131. We start no new features and no new packages.** The bet is the core
+(what follows from it for the pages and the site is decision 144), and the
+demand for it will be checked by people who are not there yet: as of 2026-10-30
+no requests, no questions, one star on GitHub. A new feature before them is a
+guess about demand, and each one widens the surface that 1.0 promises to hold.
+Fixes and documentation are done; what was rejected earlier in this file stays
+rejected. The owner's word lifts the ban from a specific thing, and an external
+request — a request, a question or a PR — is an argument for such a word. The
+ban was lifted from the `async_job_lints` package by the owner's word on
+2026-11-03 “let's do two packages”, decision 145; from `SoloListener` in
+`flutter_solo` and `Solo.addChangeListener` in `solo`, by the word on
+2026-11-09 “yes, it lifts it from both, I approve the design”, decision 153;
+from lanes in `solo` (`SoloLanes`), by the word on 2026-11-11 “we're doing
+lanes”, `2026-11-11-solo-lanes-design-review-report.md`. (2026-10-31;
+`2026-10-30-prospects-review.md`, “Comparison of the two reviewers”, “Where
+they agreed”, item 7, “What I propose to the owner”, item 6;
 `2026-10-31-dont-do-report.md`, M3.)
 
-**144. Ядро продвигается первым, и у каждого пакета свои страницы.** Ставка
-решения 131 — ядро, и 2026-11-03 владелец сказал о ней прямо: «сейчас мы решили
-больше продвигать async_job. значит, ему нужна собственная страница
-в документации, а solo собственная». Следствия: страница ядра закончена без
-`solo`, и вход в ядро — его собственная страница, а не страница `solo`; ядро
-ссылается на страницы `solo` только там, где ответ требует очереди, `solo`
-на ядро — свободно; один вопрос для обоих пакетов пишется двумя страницами,
-по одной у каждого, как «With riverpod and bloc» у ядра и «solo under riverpod»
-у `solo`; на сайте у ядра и у `solo` по своей теме боковой панели, ядро первым,
-`async_job_lints` — в теме ядра, `flutter_solo` и `solo_lints` — в теме `solo`,
-решения 129 и 145. Правило для агентов — раздел «Ставка — ядро» `AGENTS.md`.
-(2026-11-03; `2026-10-30-prospects-review.md`, «В чём сошлись», п. 3 и 7;
-`2026-11-03-core-first-report.md`.)
+**144. The core is promoted first, and each package has its own pages.** The
+bet of decision 131 is the core, and on 2026-11-03 the owner said so directly:
+“we have now decided to promote async_job more. so it needs its own page in the
+documentation, and solo its own”. Consequences: the core page is complete
+without `solo`, and the entry to the core is its own page, not a `solo` page;
+the core links to `solo` pages only where the answer needs a queue, `solo`
+links to the core freely; one question for both packages is written as two
+pages, one for each, like “With riverpod and bloc” for the core and “solo under
+riverpod” for `solo`; on the site the core and `solo` each have their own
+sidebar topic, the core first, `async_job_lints` in the core topic,
+`flutter_solo` and `solo_lints` in the `solo` topic, decisions 129 and 145. The
+rule for agents is the section “The bet is the core” of `AGENTS.md`.
+(2026-11-03; `2026-10-30-prospects-review.md`, “Where they agreed”, items 3 and
+7; `2026-11-03-core-first-report.md`.)
 
-**132. Новых кругов вычитки не начинаем до первых внешних пользователей.**
-По замеру 2026-10-30 с 2026-09-09 пришлось около 1,4 тыс. коммитов `docs` на 80
-`feat`, а внешнего читателя у документов ещё не было, и следующий круг ищет то,
-что заметит только внешний читатель. Агенты сами не предлагают полного ревью,
-перечитывания страниц и повторных ревью. Независимое ревью своей работы —
-дизайна, плана и сделанного — это не отменяет, а любое ревью владелец назначает
-сам. Запрет снимает первый внешний пользователь: заявка, вопрос или PR.
-(2026-10-31; `2026-10-30-prospects-review.md`, Opus F4, «Что предлагаю
-владельцу», п. 6; `2026-10-31-dont-do-report.md`, L1–L3.)
+**132. We start no new proofreading rounds until the first external users.** By
+a measurement on 2026-10-30, since 2026-09-09 there were about 1.4 thousand
+`docs` commits for 80 `feat`, while the documents had no external reader yet,
+and the next round looks for what only an external reader will notice. Agents
+do not propose on their own a full review, rereading of pages or follow-up
+reviews. This does not cancel an independent review of one's own work — the
+design, the plan and what was done — and any review is scheduled by the owner
+alone. The first external user lifts the ban: a request, a question or a PR.
+(2026-10-31; `2026-10-30-prospects-review.md`, Opus F4, “What I propose to the
+owner”, item 6; `2026-10-31-dont-do-report.md`, L1–L3.)
 
-**141. Советы ревью перед 1.0 о документах агента ждут.** Индекс
-`docs/settled.md`, сжатие `AGENTS.md`, строки в `docs/conventions.md` о том,
-что правка публичного члена тянет справочник, страничный тест и перевод,
-а правка `vs-bloc.md` — списки `QUOTED` и `SAID`. Это вычитка документов для
-сопровождающего, и до первых внешних пользователей её не начинаем, решение 132;
-в ревью сопровождающий нашёл всё, что ему нужно. (2026-10-31;
+**141. The pre-1.0 review advice about the agent documents waits.** An index of
+`docs/settled.md`, compressing `AGENTS.md`, lines in `docs/conventions.md`
+saying that a change to a public member pulls in the reference, the page test
+and the translation, and a change to `vs-bloc.md` pulls in the `QUOTED` and
+`SAID` lists. This is proofreading of documents for the maintainer, and we do
+not start it until the first external users, decision 132; in the review the
+maintainer found everything they need. (2026-10-31;
 `2026-10-31-async-job-project-review.md`, A3, A4;
-`2026-10-31-solo-project-review.md`, раздел 8.)
+`2026-10-31-solo-project-review.md`, section 8.)
 
-**162. Пакет `solo_test` не заводим.** Его просили в споре bloc и solo:
-`soloTest` с подстановкой состояния, последовательностью состояний и исходов,
-виртуальным временем и закрытием после упавшей проверки. В простом тесте
-контроллера он сберегает три строки: слушатель, `addTearDown` и `await`. Под
-`fakeAsync` с журналом — около двадцати, но `flushMicrotasks` между двумя
-вызовами и таймаут, который не останавливает вызов, остаются за тестом: где
-остановиться, знает только он. В приложении устройства пакет не помогает вовсе:
-тест там смотрит в журнал платформы, а не в последовательность состояний; один
-случай гоняется на solo и на bloc через общий драйвер; время — `testWidgets`
-и `tester.pump`, куда `fake_async` из пакета без Flutter не встаёт;
-освобождение камеры перед закрытием — задача контроллера, и её всё равно пишут
-руками. Механические правила `testing.md` держат рецепты, а отдельный пакет
-говорил бы ещё и о том, что без него тестировать трудно. (2026-11-14; слово
-владельца «Пакет не делаем» после сравнения тестов с пакетом и без; просьба —
-`2026-11-07-bloc-vs-solo-debate-report.md`, «Что изменило бы выбор Sol».)
+**162. We do not start a `solo_test` package.** It was asked for in the bloc vs
+solo debate: `soloTest` with state seeding, a sequence of states and outcomes,
+virtual time and closing after a failed check. In a simple controller test it
+saves three lines: the listener, `addTearDown` and `await`. Under `fakeAsync`
+with a log, about twenty, but `flushMicrotasks` between two calls and a timeout
+that does not stop the call stay with the test: only the test knows where to
+stop. In the device app the package does not help at all: the test there looks
+at the platform log, not at a sequence of states; one case runs on solo and on
+bloc through a shared driver; time is `testWidgets` and `tester.pump`, where
+`fake_async` from a package without Flutter does not fit; releasing the camera
+before closing is the controller's task, and it is written by hand anyway. The
+mechanical rules of `testing.md` hold the recipes, and a separate package would
+also say that testing without it is hard. (2026-11-14; the owner's word “We're
+not doing the package” after comparing tests with the package and without it;
+the request is in `2026-11-07-bloc-vs-solo-debate-report.md`, “What would
+change Sol's choice”.)
 
-**163. Пакет `solo_bloc` не заводим.** Его просили в споре bloc и solo:
-`follow` и `settle` из `packages/solo/doc/bloc.md`, владение закрытием, связь
-события bloc с задачей solo. Две функции — около десяти строк, их пишут один
-раз на приложение, и страница даёт их целиком. Плату каждого bloc — событие
-`_Started` с регистрацией и `add`, переопределение `close()`, класс
-с `SoloStream`, около десяти строк — пакет снял бы только миксином или базовым
-классом. Миксин не заводит событие в чужом sealed-семействе и публиковал бы
-состояния через `emit` мимо обработчика, а это член bloc для самого bloc
-и тестов: пакет держался бы на чужом внутреннем, и `BlocObserver` перестал бы
-видеть переходы там, где страница их показывает. Сама страница советует
-приложению с одной такой проблемой остаться на одном bloc; вариант bloc
-в приложении камеры моста не просит. Пересматривается заявкой пользователя bloc
-или мостом, который вырос сверх двух функций. (2026-11-16; слово владельца
-«Пакет не делаем»; просьба — `2026-11-07-bloc-vs-solo-debate-report.md`, «Что
-изменило бы выбор Sol»; решение 131.)
+**163. We do not start a `solo_bloc` package.** It was asked for in the bloc vs
+solo debate: `follow` and `settle` from `packages/solo/doc/bloc.md`, ownership
+of closing, linking a bloc event to a solo job. The two functions are about ten
+lines, they are written once per app, and the page gives them whole. The cost
+paid by each bloc — a `_Started` event with registration and `add`, an override
+of `close()`, a class with `SoloStream`, about ten lines — the package could
+remove only with a mixin or a base class. A mixin does not add an event to
+someone else's sealed family and would publish states through `emit` bypassing
+the handler, and that is a bloc member meant for bloc itself and for tests: the
+package would rest on someone else's internals, and `BlocObserver` would stop
+seeing transitions where the page shows them. The page itself advises an app
+with one such problem to stay on one bloc; the bloc variant in the camera app
+does not ask for a bridge. Revisited on a request from a bloc user or for a
+bridge that has grown beyond two functions. (2026-11-16; the owner's word
+“We're not doing the package”; the request is in
+`2026-11-07-bloc-vs-solo-debate-report.md`, “What would change Sol's choice”;
+decision 131.)
 
-**165. Навыка для агентов в пакетах нет.** Его поставляют yx_state
-и usecase_forge (`dart run skills@ get`). Короткий вход для агента у `solo`
-есть без него: `doc/mistakes.md` собирает частые ошибки, а раздел README
-«Install» советует держать эту страницу в контексте агента. Навык был бы ещё
-одним текстом, который надо держать в согласии с API, и его никто не просил.
-Пересматривается просьбой пользователя. (2026-11-19; слово владельца после
-разбора отложенных решений; `2026-11-12-solo-project-review.md`, P3 Fable
-и A1.)
+**165. There is no agent skill in the packages.** yx_state and usecase_forge
+ship one (`dart run skills@ get`). `solo` has a short entry for an agent
+without it: `doc/mistakes.md` gathers the common mistakes, and the README
+section “Install” advises keeping this page in the agent's context. A skill
+would be one more text to keep in agreement with the API, and nobody asked for
+it. Revisited on a user's request. (2026-11-19; the owner's word after going
+through the deferred decisions; `2026-11-12-solo-project-review.md`, P3 Fable
+and A1.)
 
-## Документация
+## Documentation
 
-**71. Разделы открываются первой попыткой — версией, к которой ведёт привычка
-или словарь API.** Под ней доказательство, потом решение. Раздел, где ошибаться
-не на чем, открывается ответом. Рецепт для торопливого ставится входом в начале
-страницы, а не началом раздела. `tool/check_doc_shape.py` держит, что раздел
-начинается с кода и что первая строка попытки её называет; порядок попытка,
-доказательство, решение держит автор. Слов «не чучело» в документах нет.
-(2026-09-12, 2026-09-14; `2026-09-12[8]-vs-bloc-first-attempt-report.md`;
-поднимали M20 2026-10-12, M13 и M6 2026-10-17, M8 и M9 2026-10-20.)
+**71. Sections open with the first attempt — the version that habit or the
+API's vocabulary leads to.** Below it comes the proof, then the solution. A
+section where there is nothing to get wrong opens with the answer. A recipe for
+the hurried reader goes as an entry at the start of the page, not at the start
+of a section. `tool/check_doc_shape.py` holds that a section begins with code
+and that the attempt's first line names it; the order attempt, proof, solution
+is held by the author. The words “not a strawman” do not appear in the
+documents. (2026-09-12, 2026-09-14;
+`2026-09-12[8]-vs-bloc-first-attempt-report.md`; raised M20 2026-10-12, M13 and
+M6 2026-10-17, M8 and M9 2026-10-20.)
 
-**72. Первая строка блока попытки называет попытку и то, что в ней ломается.**
-Отдельной пометки `// Wrong:` у попыток нет; она стоит только на `mistakes.md`
-`solo`, где неверный код идёт под строкой «Don't do this:» перед верным.
-(2026-10-14; `2026-10-12-solo-project-review.md`.)
+**72. The first line of an attempt block names the attempt and what breaks in
+it.** Attempts have no separate `// Wrong:` marker; it stands only on the
+`solo` `mistakes.md`, where the wrong code goes under the line “Don't do this:”
+before the correct one. (2026-10-14; `2026-10-12-solo-project-review.md`.)
 
-**73. README объясняет API новому читателю.** Ссылок на прежнее поведение нет,
-под ответом не повторяют показанное первой попыткой. Бейджей и оглавления нет:
-ссылка на API есть на pub.dev. (2026-09-03, 2026-09-10;
-`2026-09-03[2]-readme-review.md`,
+**73. The README explains the API to a new reader.** There are no links to
+former behavior, and under the answer what the first attempt showed is not
+repeated. No badges and no table of contents: the API reference link is on
+pub.dev. (2026-09-03, 2026-09-10; `2026-09-03[2]-readme-review.md`,
 `2026-09-10[17]-accumulation-timing-report.md`.)
 
-**74. Английская страница ведёт в другой пакет абсолютным адресом на GitHub,
-`blob/main`.** pub.dev показывает пакет без соседей, а сайт превращает такую
-ссылку в свою страницу и держит локаль. Русская страница ведёт относительной
-ссылкой на русскую. Страница `doc/` не ведёт в документы пакета выше себя,
-но назвать пакет может. Раздел другой страницы называют заголовком и ведут
-по якорю; номеров разделов нет. (2026-09-19, 2026-09-25; `docs/conventions.md`;
-поднимали L16 2026-10-20.)
+**74. An English page links to another package with an absolute GitHub address,
+`blob/main`.** pub.dev shows a package without its neighbors, and the site
+turns such a link into its own page and keeps the locale. A Russian page links
+to a Russian page with a relative link. A `doc/` page does not link to package
+documents above itself, but may name the package. A section of another page is
+named by its heading and linked by anchor; there are no section numbers.
+(2026-09-19, 2026-09-25; `docs/conventions.md`; raised L16 2026-10-20.)
 
-**75. CHANGELOG: запись в `## Unreleased` — одна фраза о том, что изменилось.**
-Вторая — только когда без неё изменение не увидеть или не пережить. Без
-«Migrating» и обоснований: остальное выводится из кода, обоснование живёт
-на страницах `doc/`. Таблица переименований «`0.2.0` | `0.3.0`» в начале
-«Breaking changes» — не «Migrating»: она называет новое имя старого члена,
-и с 0.3.0 она есть у обоих пакетов. (2026-10-12;
-`2026-10-12-changelogs-check-report.md`; поднимали L7 ядра 2026-10-22, таблицу
-приняли.)
+**75. CHANGELOG: an entry under `## Unreleased` is one sentence about what
+changed.** A second one only when without it the change cannot be seen or
+survived. No “Migrating” and no justifications: the rest follows from the code,
+and the justification lives on the `doc/` pages. The rename table “`0.2.0` |
+`0.3.0`” at the start of “Breaking changes” is not “Migrating”: it gives the
+new name of an old member, and since 0.3.0 both packages have it. (2026-10-12;
+`2026-10-12-changelogs-check-report.md`; raised L7 of the core 2026-10-22, the
+table was accepted.)
 
-**76. README `flutter_solo` — одна страница.** Раздел о подписках не выносится;
-«Testing» вынесен в `doc/testing.md`. (2026-10-12, 2026-10-20;
-`2026-10-12-solo-project-review.md`; поднимали L4 2026-10-12, M6 2026-10-17, L6
-2026-10-22.)
+**76. The `flutter_solo` README is one page.** The section on subscriptions is
+not moved out; “Testing” is moved out to `doc/testing.md`. (2026-10-12,
+2026-10-20; `2026-10-12-solo-project-review.md`; raised L4 2026-10-12, M6
+2026-10-17, L6 2026-10-22.)
 
-**77. README `async_job` — короткий вход; «Why» и «A fuller example» —
-на `doc/why.md`, таблица контекста и «Four words» — на `doc/reference.md`.**
-Вход ядра — его README, и у читателя, пришедшего за отменой, на нём задача,
-`ctx.join`, `ctx.abandonable`, `dispose`, `cancel()` и исход. (2026-10-19;
-`2026-10-17-async-job-project-review.md`; поднимали M9 2026-10-12, M12
-2026-10-17; пересмотрено 2026-11-05, `2026-11-04-core-readme-entry-design.md`.)
+**77. The `async_job` README is a short entry; “Why” and “A fuller example” are
+on `doc/why.md`, the context table and “Four words” on `doc/reference.md`.**
+The core's entry is its README, and for the reader who came for cancellation it
+holds the job, `ctx.join`, `ctx.abandonable`, `dispose`, `cancel()` and the
+outcome. (2026-10-19; `2026-10-17-async-job-project-review.md`; raised M9
+2026-10-12, M12 2026-10-17; revised 2026-11-05,
+`2026-11-04-core-readme-entry-design.md`.)
 
-**78. Фраза `jobs.md` «the error has been answered for by then» остаётся.** Она
-строже кода на микрозадачу, но совет наблюдать исход до конца задачи верен.
-До ответа за ненаблюдённый `Failed` она говорила «the error is already in the
-zone». (2026-10-16; `2026-10-12-solo-project-review.md`; переписан 2026-10-20,
+**78. The `jobs.md` sentence “the error has been answered for by then” stays.**
+It is stricter than the code by one microtask, but the advice to observe the
+outcome before the job ends is correct. Before the answer for an unobserved
+`Failed`, it said “the error is already in the zone”. (2026-10-16;
+`2026-10-12-solo-project-review.md`; rewritten 2026-10-20,
 `2026-10-20-docs-0-3-0-plan.md`.)
 
-**79. Страница тестов `solo` показывает оба рода тестов, включая ожидание
-настоящего времени.** Соглашение о времени — для тестов самого пакета.
-(2026-09-23; `2026-10-04-solo-testing-reread-report.md`.)
+**79. The `solo` testing page shows both kinds of tests, including waiting for
+real time.** The time convention is for the package's own tests. (2026-09-23;
+`2026-10-04-solo-testing-reread-report.md`.)
 
-**80. Мелкие решения по страницам `solo`.** «The second attempt»
-в `accumulation.md` остаётся без входа отмены: попытка должна провалиться.
-«leaks» в `resources.md` остаётся. Камера снимает слушатель устройства первой
-строкой `dispose()`. Тест на `testing.md` `flutter_solo` закрывает контроллер
-последней строкой тела, а не `addTearDown(controller.close)`: tear-down идёт
-после остановки фейковых часов, и `close()` с идущей задачей там
-не возвращается. У `vs-bloc.md` оплата под `cancellable: false` — голый
-`await`, без `ctx.join`. (2026-09-13, 2026-09-15, 2026-09-19, 2026-10-08,
-2026-10-12; `docs/handoff.md`, `2026-10-04-solo-camera-reread-report.md`,
+**80. Small decisions on the `solo` pages.** “The second attempt” in
+`accumulation.md` stays without a cancellation entry: the attempt must fail.
+“leaks” in `resources.md` stays. The camera removes the device listener in the
+first line of `dispose()`. The test on the `flutter_solo` `testing.md` closes
+the controller in the last line of the body, not with
+`addTearDown(controller.close)`: tear-down runs after the fake clock stops, and
+`close()` with a running job does not return there. In `vs-bloc.md` the payment
+under `cancellable: false` is a bare `await`, without `ctx.join`. (2026-09-13,
+2026-09-15, 2026-09-19, 2026-10-08, 2026-10-12; `docs/handoff.md`,
+`2026-10-04-solo-camera-reread-report.md`,
 `2026-10-04-flutter-solo-readme-reread-report.md`.)
 
-**85. Тур «The dozen calls» стоит в README `solo` сразу после «Quick start».**
-Это витрина пакета: всё, к чему тянутся каждый день, в одном контроллере,
-и показывать его стоит до списка страниц. Карта чтения — в «Guides» ниже тура.
-(2026-10-11, 2026-10-20; `2026-10-02-solo-readme-reread-report.md`,
-`2026-10-20-solo-project-review.md`, M9; поднимали M9 2026-10-20.)
+**85. The “The dozen calls” tour stands in the `solo` README right after “Quick
+start”.** It is the package's showcase: everything one reaches for every day,
+in one controller, and it is worth showing before the list of pages. The
+reading map is in “Guides” below the tour. (2026-10-11, 2026-10-20;
+`2026-10-02-solo-readme-reread-report.md`, `2026-10-20-solo-project-review.md`,
+M9; raised M9 2026-10-20.)
 
-**86. `vs-bloc.md` не сокращается: вторые попытки остаются в разделах.** Вход
-на страницу — карта сценариев в её начале. После сценария в ней три столбца:
-что пробует первая попытка, что берёт ответ на bloc и что берёт solo. Столбец
-первой попытки называет то, что она пробует, а не её исход: исход — загадка
-раздела, и карта его не выдаёт. Столбец bloc добавлен 2026-11-09, чтобы карта
-не показывала одну сторону: `2026-11-09-vs-bloc-fairness-report.md`. Вторая
-попытка показывает ошибку, которую первая не отличает, и держится формой пункта
-71; одного «страница длинная» мало, чтобы её сворачивать или выносить.
-(2026-10-20; `2026-10-20-solo-project-review.md`, M9; поднимали L5 2026-10-22.)
+**86. `vs-bloc.md` is not shortened: second attempts stay in the sections.**
+The entry to the page is the scenario map at its start. After the scenario the
+map has three columns: what the first attempt tries, what the answer on bloc
+takes and what solo takes. The first-attempt column names what the attempt
+tries, not its outcome: the outcome is the section's puzzle, and the map does
+not give it away. The bloc column was added 2026-11-09 so that the map would
+not show one side: `2026-11-09-vs-bloc-fairness-report.md`. The second attempt
+shows an error the first does not distinguish, and keeps the form of decision
+71; “the page is long” alone is not enough to collapse it or move it out.
+(2026-10-20; `2026-10-20-solo-project-review.md`, M9; raised L5 2026-10-22.)
 
-**87. Куда уходит ошибка — своя страница, отдельно от наблюдения.** У ядра
-«Observing» говорит о наблюдателе, имени задачи, времени отмены и журнале,
-а «Errors» — о том, куда уходит ошибка и кто за неё отвечает. У `solo`
-«Diagnostics» — журнал, `SoloObserver`, `pending` и медленная отмена,
-а «Errors» — маршруты ошибок. В меню и в «Guides» страница наблюдателя стоит
-первой в обоих пакетах: страница ошибок на неё опирается. Страница `solo`
-называется «Diagnostics», а не «Observing»: «Observing state» на `state.md`
-значит другое. Разбиты в 0.3.0 вместе с маршрутами по пункту 44, чтобы
-не переписывать дважды; `cancellation.md` ядра разбита так же: «Letting time
-pass» и «A deadline» ушли на `time.md`. (2026-10-20;
-`2026-10-20-async-job-project-review.md`, M8,
+**87. Where an error goes is a page of its own, separate from observation.** In
+the core, “Observing” talks about the observer, the job's name, the time of
+cancellation and the log, and “Errors” about where the error goes and who is
+responsible for it. In `solo`, “Diagnostics” is the log, `SoloObserver`,
+`pending` and slow cancellation, and “Errors” is the error routes. In the menu
+and in “Guides” the observer page comes first in both packages: the errors page
+builds on it. The `solo` page is called “Diagnostics”, not “Observing”:
+“Observing state” on `state.md` means something else. Split in 0.3.0 together
+with the routes under decision 44, so as not to rewrite twice; the core's
+`cancellation.md` was split the same way: “Letting time pass” and “A deadline”
+moved to `time.md`. (2026-10-20; `2026-10-20-async-job-project-review.md`, M8,
 `2026-10-20-solo-project-review.md`, M9, `2026-10-20-docs-0-3-0-plan.md`.)
 
-**96. «So» в начале фразы остаётся, когда фраза — следствие предыдущей.** Так
-стоят «So a plain `then`…» и «So can one…» на `jobs.md` и три фразы
-на `accumulation.md`: их разделила волна читаемости, и связка несёт причину,
-без которой две фразы читаются как два несвязанных факта. Убирают её там, где
-«So» цепляется не к той фразе или следствия нет. (2026-10-21;
-`2026-10-21-readability-wave-report.md`, N2 доли A, L4 доли B.)
+**96. “So” at the start of a sentence stays when the sentence is a consequence
+of the previous one.** That is how “So a plain `then`…” and “So can one…” stand
+on `jobs.md`, and three sentences on `accumulation.md`: the readability wave
+split them apart, and the link carries the reason without which the two
+sentences read as two unrelated facts. It is removed where “So” attaches to the
+wrong sentence or there is no consequence. (2026-10-21;
+`2026-10-21-readability-wave-report.md`, N2 of slice A, L4 of slice B.)
 
-**97. Правила во входе `testing.md` `solo` не держит `_says`.** Каждое
-пересказывает свой раздел, и факт держат тесты раздела; тест формы держит
-заголовок, якорь, порядок и род каждого правила. Раздел «What one test leaves
-for the next» стоит среди правил для тестов под `fakeAsync`, хотя часов
-не запускает: он о сбросе наблюдателя, из которого эти тесты читают порядок.
-(2026-10-21; `2026-10-21-readability-wave-report.md`, M3 и N3 доли B.)
+**97. The rules in the entry of the `solo` `testing.md` are not held by
+`_says`.** Each one retells its own section, and the fact is held by the
+section's tests; the shape test holds the heading, anchor, order and kind of
+each rule. The section “What one test leaves for the next” stands among the
+rules for tests under `fakeAsync`, although it does not run the clock: it is
+about resetting the observer, from which these tests read the order.
+(2026-10-21; `2026-10-21-readability-wave-report.md`, M3 and N3 of slice B.)
 
-**98. В `outcomes.md` ядра то, что задача не ждёт future `async`-слушателя,
-стоит в списке об ошибках слушателя.** Фраза склеена с соседней о том, что
-`whenCancelled` рассчитан на синхронный колбэк, и вместе они вводят
-`async`-колбэк, о чьих ошибках весь пункт; разнести их — значит повторить
-вводную в двух списках. (2026-10-21;
-`2026-10-21-core-readability-wave-report.md`, N3 доли r1.)
+**98. In the core's `outcomes.md`, the fact that a job does not wait for the
+future of an `async` listener stands in the list about listener errors.** The
+sentence is joined with the neighboring one saying that `whenCancelled` is
+meant for a synchronous callback, and together they introduce the `async`
+callback whose errors the whole item is about; separating them would mean
+repeating the introduction in two lists. (2026-10-21;
+`2026-10-21-core-readability-wave-report.md`, N3 of slice r1.)
 
-**99. Таблица двух остановок в `extending.md` ядра повторяет в столбце правила
-то, что сказал абзац выше.** Строки `cancellable: false` и `ctx.uncancellable`
-в столбце правила совпадают с последней фразой «A cancellation of the engine's
-own»: таблица сравнивает две остановки рядом, и без этих клеток строка `_stop`
-теряет пару. Абзац остаётся, потому что объясняет, почему правило так себя
-ведёт. (2026-10-21; `2026-10-21-fifth-review-work-report.md`, находка 4.)
+**99. The table of the two stops in the core's `extending.md` repeats in the
+rule column what the paragraph above said.** The `cancellable: false` and
+`ctx.uncancellable` rows in the rule column match the last sentence of “A
+cancellation of the engine's own”: the table compares the two stops side by
+side, and without these cells the `_stop` row loses its pair. The paragraph
+stays because it explains why the rule behaves that way. (2026-10-21;
+`2026-10-21-fifth-review-work-report.md`, finding 4.)
 
-**101. Вкладка Example на pub.dev показывает полный `example/example.dart`
-ядра, а не `quick_start.dart`.** Первая вкладка — README, и она открывается
-тем же quick start с трассой; Example — следующий шаг, и полный пример там
-уместен. Обмен файлов ролями менял бы ссылки README, стенды и переводы ради
-вкладки, на которую идут уже после README. (2026-10-21;
-`2026-10-21-async-job-project-review-3.md`, L5.)
+**101. The Example tab on pub.dev shows the core's full `example/example.dart`,
+not `quick_start.dart`.** The first tab is the README, and it opens with the
+same quick start with a trace; Example is the next step, and the full example
+fits there. Swapping the files' roles would change README links, benches and
+translations for the sake of a tab that readers go to only after the README.
+(2026-10-21; `2026-10-21-async-job-project-review-3.md`, L5.)
 
-**103. Dartdoc члена — подсказка, а разбор случаев живёт на странице.** Первый
-абзац — одна фраза, второй — договор: что член делает, что бросает, одна
-главная ловушка. Блок кода — не больше одного, и только тот, что у члена уже
-был: перенесённый со страницы блок не держал бы `page_code.dart`. Разбор,
-который страница уже говорит, из dartdoc уходит; последний абзац ведёт
-на раздел страницы своего пакета абсолютным адресом `blob/main` с якорем,
-потому что относительная ссылка на странице API pub.dev ведёт в 404. Ссылки
-держит проход `///` в `tool/check_links.py`: файл и якорь в дереве, никаких
-`#…` и относительных, из ядра — не на страницы `solo`. Форму держит
-`tool/check_dartdoc.py`: первый абзац — одна фраза, абзац прозы не длиннее
-десяти строк, блок не длиннее тридцати. (2026-10-22;
+**103. A member's dartdoc is a hint, and the case analysis lives on the page.**
+The first paragraph is one sentence, the second is the contract: what the
+member does, what it throws, one main trap. At most one code block, and only
+the one the member already had: a block moved from the page would not be held
+by `page_code.dart`. Analysis that the page already gives leaves the dartdoc;
+the last paragraph links to a section of its own package's page with an
+absolute `blob/main` address with an anchor, because a relative link on a
+pub.dev API page leads to a 404. Links are held by the `///` pass in
+`tool/check_links.py`: file and anchor in the tree, no `#…` and no relative
+links, and from the core none to `solo` pages. The form is held by
+`tool/check_dartdoc.py`: the first paragraph is one sentence, a prose paragraph
+is no longer than ten lines, a block no longer than thirty. (2026-10-22;
 `2026-10-21-form-wave-plan.md`, `2026-10-21-form-wave-report.md`; M3
 `2026-10-21-async-job-project-review-3.md`, L5
-`2026-10-21-solo-project-review-3.md`; сторож —
+`2026-10-21-solo-project-review-3.md`; guard —
 `2026-10-22-eighth-review-wave-report.md`.)
 
-**105. Длинная страница делится второй страницей, а не разделом «Reference»
-в конце, и первые попытки при этом не сворачиваются.** Раздел в конце
-не сокращает страницу и не даёт места, где читатель может остановиться:
-у `accumulation.md` такой раздел был и не помог. Своя страница в меню
-и в таблице «Guides» показывает границу сама. Первые попытки держит пункт 71,
-длину страницы с ними — пункт 86. Опубликованные ссылки на уехавшие разделы
-открывают старую страницу сверху, и невидимых якорей для них нет: выпуск
-на pub.dev ведёт на `blob/main` всегда, и якоря пришлось бы держать вечно;
-вступление первой страницы сразу называет вторую. (2026-10-24;
-`2026-10-23-split-long-pages-plan.md`; вопрос 2
+**105. A long page is split by a second page, not by a “Reference” section at
+the end, and the first attempts are not collapsed in the process.** A section
+at the end does not shorten the page and gives no place where the reader can
+stop: `accumulation.md` had such a section and it did not help. A page of its
+own in the menu and in the “Guides” table shows the boundary by itself. First
+attempts are held by decision 71, the page's length with them by decision 86.
+Published links to sections that moved away open the old page at the top, and
+there are no invisible anchors for them: a release on pub.dev always links to
+`blob/main`, and the anchors would have to be kept forever; the introduction of
+the first page names the second right away. (2026-10-24;
+`2026-10-23-split-long-pages-plan.md`; question 2
 `2026-10-22-async-job-project-review.md`, L7
 `2026-10-22-solo-project-review.md`.)
 
-**106. Подзаголовков внутри длинного раздела ради навигации нет.**
-Подзаголовок — тоже раздел, и по пункту 71 он открывается кодом или таблицей,
-а `check_doc_shape.py` это держит. Код под каждым подзаголовком только ради
-того, чтобы разбить прозу, был бы натяжкой. Длинный раздел разбивают абзацами,
-списком случаев или таблицей. (2026-10-24;
-`2026-10-24-split-pages-reread-review.md`, вопрос 2.)
+**106. There are no subheadings inside a long section for the sake of
+navigation.** A subheading is a section too, and by decision 71 it opens with
+code or a table, and `check_doc_shape.py` holds this. Code under each
+subheading only to break up the prose would be a stretch. A long section is
+broken up with paragraphs, a list of cases or a table. (2026-10-24;
+`2026-10-24-split-pages-reread-review.md`, question 2.)
 
-**107. Карт разделов с якорями во вступлениях страниц нет.** Вступление
-называет темы страницы прозой, оглавление сбоку даёт сайт, на GitHub — сам
-GitHub. Второй список тех же разделов отставал бы от каждого нового. Для README
-то же решено пунктом 73. (2026-10-24;
-`2026-10-24-split-pages-reread-review.md`, вопрос 6.)
+**107. Page introductions have no section maps with anchors.** The introduction
+names the page's topics in prose; the side table of contents is given by the
+site, and on GitHub by GitHub itself. A second list of the same sections would
+lag behind every new one. For the README the same was decided by decision 73.
+(2026-10-24; `2026-10-24-split-pages-reread-review.md`, question 6.)
 
-**129. Сайт документации называется «async_job and solo», у ядра и у `solo`
-по своей теме.** Ядру вход дают главная — слоган, первая кнопка, абзац «Two
-ways in» — и первая тема боковой панели; у темы `async_job` своя панель, вместе
-с `async_job_lints`, у темы `solo` своя, вместе с `flutter_solo`
-и `solo_lints`. Репозиторий и адрес не меняются: адрес — свой домен без имени
-пакета. Вопрос о месте `solo_lints`, чьи правила смотрели и в код на одном
-ядре, вынесенный владельцу 2026-11-03, закрыт разделом линтов: правила ядра
-ушли в `async_job_lints`, который стоит в теме ядра, а `solo_lints` — плагин
-для `solo` и стоит в его теме (решение 145). (2026-10-31;
-`2026-10-31-site-core-entry-report.md`, L1. Пересмотрено 2026-11-03 решением
-144; `2026-11-03-core-first-report.md`. Дополнено 2026-11-03 решением 145.)
+**129. The documentation site is called “async_job and solo”, with a topic each
+for the core and `solo`.** The core's entry is given by the home page — the
+slogan, the first button, the “Two ways in” paragraph — and by the first topic
+of the sidebar; the `async_job` topic has its own sidebar, together with
+`async_job_lints`, and the `solo` topic its own, together with `flutter_solo`
+and `solo_lints`. The repository and the address do not change: the address is
+its own domain without a package name. The question of where `solo_lints`
+belongs, whose rules also looked at code on the core alone, put to the owner
+2026-11-03, is closed by the split of the lints: the core rules moved to
+`async_job_lints`, which stands in the core's topic, and `solo_lints` is a
+plugin for `solo` and stands in its topic (decision 145). (2026-10-31;
+`2026-10-31-site-core-entry-report.md`, L1. Revised 2026-11-03 by decision 144;
+`2026-11-03-core-first-report.md`. Extended 2026-11-03 by decision 145.)
 
-**133. `solo` не подаётся как замена bloc и riverpod.** Полку «state
-management» держат bloc и riverpod — на 2026-10-30 2,4 и 4,3 млн загрузок за 30
-дней, — и спорить с ними за неё `solo` нечем. Ярлык «state management»
-в описании `flutter_solo` и в темах `solo` и `flutter_solo` — категория поиска
-pub.dev, а не подача заменой. Тексты называют, для чего `solo`: экраны, сеансы
-и устройства, где работа делит состояние; с bloc он сравнивается бок о бок
-по сценариям в `vs-bloc.md`, без призыва переходить. К пользователям bloc
-и riverpod идёт ядро — под их слоем состояния, страница «With riverpod and
-bloc». К пользователям riverpod идёт и `solo`: страница «solo under riverpod»,
-`doc/riverpod.md`, — для читателя, который уже взял `solo` в приложение
-на riverpod: мост контроллера под провайдером и его цена, без сравнений с одним
-riverpod. Под провайдером ни один сценарий `vs-bloc.md` не дал раздела, где
-контроллер снимал бы обходной приём одного riverpod: где нужен порядок, один
-riverpod отвечает блокировкой, одним-двумя полями и парой проверок, примерно
-в те строки, что стоит мост, а в остальных сценариях держит свой ответ — запись
-`SignedOut`, `try`/`finally`, `ProviderObserver`. К пользователям bloc ядро
-идёт разделом «A handler that restarts» страницы «With riverpod and bloc»: мост
-`watch`, задача там, где обработчик делает несколько шагов по ресурсам, и прямо
-сказано, что одному вызову хватает стрима с `onCancel`. Отдельной страницы ядра
-о bloc нет: остановить работу по `restartable()` и `close()` один bloc умеет
-таким стримом, а там, где задача сильнее, — шаги по ресурсам — bloc ни при чём.
-`solo` идёт страницей «solo under bloc», `doc/bloc.md` `solo`, — контроллер под
-bloc в сценариях, где он снимает обходные приёмы одного bloc, с ценой слоя,
-и каждый сценарий ведёт ссылкой к себе самому без bloc в `vs-bloc.md`. Путь
-показан, призыва переходить нет. (2026-10-31; `2026-10-30-prospects-review.md`,
-«Сравнение двух ревьюеров», «В чём сошлись», п. 4, «Что предлагаю владельцу»,
-п. 6; `2026-10-31-dont-do-report.md`, M4, L5. Дополнено 2026-11-02 по слову
-владельца; `2026-11-02-riverpod-page-design.md`. Дополнено 2026-11-04 по слову
-владельца 2026-11-03 «как async_job и solo могут помочь в работе с bloc
-и riverpod… не заменяя bloc solo»; `2026-11-03-bloc-pages-design.md`.
-Пересмотрено 2026-11-04 по слову владельца «нам не нужно пытаться навязать себя
-bloc?» и «да, убираем»: страница ядра о bloc снята, страница `solo` сужена;
-`2026-11-04-core-bloc-page-rework-design.md`. Пересмотрено 2026-12-07 по слову
-владельца «бери вариант 1: оставить мост и цену»: разделы о камере, форме
-и цене сняты со страницы «solo under riverpod», и это слово перекрывает решение
-142 об отложенной перестройке страниц;
+**133. `solo` is not presented as a replacement for bloc and riverpod.** The
+“state management” shelf is held by bloc and riverpod — as of 2026-10-30, 2.4
+and 4.3 million downloads in 30 days — and `solo` has nothing to compete with
+them for it. The “state management” label in the `flutter_solo` description and
+in the `solo` and `flutter_solo` topics is a pub.dev search category, not a
+pitch as a replacement. The texts say what `solo` is for: screens, sessions and
+devices where work shares state; it is compared with bloc side by side,
+scenario by scenario, in `vs-bloc.md`, without a call to switch. The core goes
+to bloc and riverpod users — under their state layer, the page “With riverpod
+and bloc”. `solo` goes to riverpod users too: the page “solo under riverpod”,
+`doc/riverpod.md`, — for the reader who has already taken `solo` into a
+riverpod app: the controller bridge under a provider and its cost, without
+comparisons with riverpod alone. Under a provider, no scenario of `vs-bloc.md`
+produced a section where the controller would remove a workaround of riverpod
+alone: where order is needed, riverpod alone answers with a lock, one or two
+fields and a couple of checks, in roughly the lines the bridge costs, and in
+the other scenarios it keeps its own answer — writing `SignedOut`,
+`try`/`finally`, `ProviderObserver`. The core goes to bloc users with the
+section “A handler that restarts” of the page “With riverpod and bloc”: the
+`watch` bridge, a job where the handler takes several steps over resources, and
+a plain statement that for one call a stream with `onCancel` is enough. There
+is no separate core page about bloc: bloc alone can stop work on
+`restartable()` and `close()` with such a stream, and where the job is
+stronger — steps over resources — bloc has nothing to do with it. `solo` goes
+with the page “solo under bloc”, the `solo` `doc/bloc.md`, — the controller
+under bloc in the scenarios where it removes workarounds of bloc alone, with
+the cost of the layer, and each scenario links to its own version without bloc
+in `vs-bloc.md`. The path is shown, and there is no call to switch.
+(2026-10-31; `2026-10-30-prospects-review.md`, “Comparison of the two
+reviewers”, “Where they agreed”, item 4, “What I propose to the owner”, item 6;
+`2026-10-31-dont-do-report.md`, M4, L5. Extended 2026-11-02 on the owner's
+word; `2026-11-02-riverpod-page-design.md`. Extended 2026-11-04 on the owner's
+word of 2026-11-03 “how async_job and solo can help in working with bloc and
+riverpod… without replacing bloc with solo”; `2026-11-03-bloc-pages-design.md`.
+Revised 2026-11-04 on the owner's word “we don't need to try to impose
+ourselves on bloc?” and “yes, we remove it”: the core page about bloc was
+removed, and the `solo` page was narrowed;
+`2026-11-04-core-bloc-page-rework-design.md`. Revised 2026-12-07 on the owner's
+word “take option 1: keep the bridge and the cost”: the sections about the
+camera, the form and the cost were removed from the page “solo under riverpod”,
+and this word overrides decision 142 on the deferred restructuring of pages;
 `2026-12-07-riverpod-page-narrowing-design.md`,
 `2026-12-07-riverpod-page-bridge-design.md`.)
 
-**142. Перестройка страниц ждёт выхода 1.0 и внешних читателей.** Свод правил
-отмены отдельной страницей, разрезанные `jobs.md`, `state.md`, `errors.md`
-и `accumulation-rules.md`, разделы README `flutter_solo` на отдельной странице
-и прочее из таблиц страниц обоих ревью — та же вычитка, что в решении 132: она
-ищет то, что заметит только внешний читатель. Точность перед выпуском правится,
-плотность — по жалобе. (2026-10-31; `2026-10-31-async-job-project-review.md`,
-D3, разделы 6 и 7; `2026-10-31-solo-project-review.md`, разделы 6 и 7;
-поднимали D11 и D12 2026-11-06, `2026-11-06-async-job-1-0-1-docs-review.md`.)
+**142. Restructuring of pages waits for the 1.0 release and outside readers.**
+The cancellation rules gathered on a separate page, split `jobs.md`,
+`state.md`, `errors.md` and `accumulation-rules.md`, the `flutter_solo` README
+sections on a separate page, and the rest from the page tables of both reviews
+are the same proofreading as in decision 132: it looks for what only an outside
+reader will notice. Accuracy is fixed before a release, density on complaint.
+(2026-10-31; `2026-10-31-async-job-project-review.md`, D3, sections 6 and 7;
+`2026-10-31-solo-project-review.md`, sections 6 and 7; raised D11 and D12
+2026-11-06, `2026-11-06-async-job-1-0-1-docs-review.md`.)
 
-**143. Привычные ошибки агента из ревью перед 1.0 сказаны в README и в прозе
-страниц, а не новыми разделами `mistakes.md`.** Раздел этой страницы цитирует
-первую попытку и ответ с другой страницы, и `mistakes_page_test.dart` держит,
-что они стоят там целиком. `await` на задаче и отказ правил на старте есть
-в README, `emit` из `catch` — в прозе раздела о `catch`. (2026-10-31;
+**143. The agent's habitual mistakes from the pre-1.0 review are stated in the
+README and in the prose of pages, not in new sections of `mistakes.md`.** A
+section of that page quotes the first attempt and the answer from another page,
+and `mistakes_page_test.dart` holds that they stand there in full. `await` on a
+job and the rules' refusal at start are in the README, `emit` from `catch` is
+in the prose of the section on `catch`. (2026-10-31;
 `2026-10-31-solo-project-review.md`, A1, A2, A4.)
 
-**147. Короткий вход README ядра остаётся в своей форме.** «Why a job» названа
-и третьим абзацем README, и первой строкой «Guides»: первый экран ведёт того,
-кто дальше не листает, таблица — того, кто ищет страницу, и обе описывают одну
-страницу одними словами. «Walking away from a call» открывается кодом: задачу
-говорит его первый комментарий, а прозой её уже поставил Quick start. Пустая
-строка в списке «What the cells leave out» `reference.md` списка не рвёт —
-по CommonMark это один рыхлый список — и отделяет члены, которые ждут
-и запускают, от колбэков регистрации. (2026-11-06;
+**147. The short entry of the core README stays in its form.** “Why a job” is
+named both by the third paragraph of the README and by the first line of
+“Guides”: the first screen leads the reader who does not scroll further, the
+table the one looking for a page, and both describe one page in the same words.
+“Walking away from a call” opens with code: the problem is stated by its first
+comment, and Quick start has already posed it in prose. The blank line in the
+“What the cells leave out” list of `reference.md` does not break the list — by
+CommonMark it is one loose list — and separates the members that wait and start
+from the registration callbacks. (2026-11-06;
 `2026-11-06-async-job-1-0-1-docs-review.md`, D4, D6, D10;
 `2026-11-04-core-readme-entry-design.md`.)
 
-**148. Самописный `Lock` в «Finishing an in-flight write before restarting»
-`vs-bloc.md` остаётся, а не заменяется готовым пакетом.** Он показывает, как
-барьер устроен изнутри. (Владелец, 2026-11-07;
+**148. The hand-written `Lock` in “Finishing an in-flight write before
+restarting” of `vs-bloc.md` stays rather than being replaced by a ready-made
+package.** It shows how the barrier is built inside. (The owner, 2026-11-07;
 `2026-11-07-bloc-vs-solo-debate-report.md`,
 `2026-11-09-vs-bloc-fairness-report.md`.)
 
-## Не чиним по вердикту ревью
+## Not fixed on a review verdict
 
-Вердикты ревью без отдельного слова владельца. Довод тот же, что для решений
-выше: новый факт, а не повтор.
+Review verdicts without a separate word from the owner. The argument is the
+same as for the decisions above: a new fact, not a repeat.
 
-**81. Безымянная задача печатается `Job()`.** `Job()` стоит в трассах страниц.
-Продолжение, ручку `shared` и ребёнка `ctx.each` с 0.3.0 называет вызывающий
-через `key` и `describe`, а без `describe` они печатаются `Job(then)`,
-`Job(shared)` и `Job(each)`. (2026-10-20;
+**81. An unnamed job prints as `Job()`.** `Job()` appears in the traces of the
+pages. Since 0.3.0 the caller names the continuation, the `shared` handle and
+the `ctx.each` child through `key` and `describe`, and without `describe` they
+print as `Job(then)`, `Job(shared)` and `Job(each)`. (2026-10-20;
 `2026-10-20-async-job-project-review.md`, L10;
 `2026-10-22-async-job-project-review.md`, L1.)
 
-**82. Тесты ядра ждут настоящие миллисекунды.** Мерцаний не было; перевод
-на `fakeAsync` там, где важен порядок, — по мере правки этих тестов.
-(2026-10-20; `2026-10-20-async-job-project-review.md`, L14.)
+**82. Core tests wait real milliseconds.** There was no flakiness; moving to
+`fakeAsync` where order matters happens as these tests are edited. (2026-10-20;
+`2026-10-20-async-job-project-review.md`, L14.)
 
-**83. `ctx.run` бросает синхронно, когда бросает правило ребёнка.** Так же
-в ядре: отказ запуска приходит броском на месте вызова. Сказано
-на `children.md`. (2026-10-20; `2026-10-20-solo-project-review.md`, L7.)
+**83. `ctx.run` throws synchronously when the child's rule throws.** The same
+holds in the core: a launch refusal arrives as a throw at the call site. Stated
+on `children.md`. (2026-10-20; `2026-10-20-solo-project-review.md`, L7.)
 
-**84. Линейные операции на коротких списках `solo`.** Слушатели контроллера
-коротки, замера, где это видно, нет. Очередь под решение больше не подпадает:
-ревью 2026-11-12 замерило `clear` 40 000 задач за 3–7 с, и очередь стала
-связным списком, где задача держит своё место, — постановка, удаление и запуск
-за O(1), сторож в `queue_test.dart`. У очереди пула выбор следующей задачи
-стоит `O(log R)` по числу кандидатов, а задачи занятых ключей не стоят ничего.
-Поиск в очереди тоже вышел из-под решения: политика `droppable`, `keepLatest`
-или `restart` спрашивает задачи своего ключа, накопитель — свои группы,
-по индексу при очереди (20 000 постановок с `droppable` — 26,5 с до него, 0,19
-с с ним). Обходом остаются `lastJobWhere` и `removeWhere` с предикатом
-пользователя. У `SoloLanes` каждый проход насоса обходит все объявленные линии
-и пулы, и пустые тоже, — `O(L)` по их числу. Линии и пулы объявляются
-в конструкторе, одновременно работающих корней не больше суммы объявленных мест
-линий и пулов, а детей у каждого корня столько же, сколько было бы у него
-в `Solo`, поэтому посылка в силе; линия по ключу на лету её бы меняла. Колбэки
-отмены и слушатели задачи ядра под это решение не подпадают: одновременных
-`abandonable` в одной задаче бывают тысячи, и их снятие делается за O(1). Стек
-уборки задачи `_cleanups` остаётся списком: снимают из него редко — ремувер
-`onDispose` и конец освобождения значения, — а `disown` и так ищет в нём
-по порядку. (2026-10-20, 2026-10-21, 2026-11-11;
-`2026-10-20-solo-project-review.md`, L10,
-`2026-10-21-async-job-project-review.md`, L1; поднимали L1 2026-10-21; линии —
-`2026-11-10-solo-lanes-design.md`; очередь —
-`2026-11-12-solo-project-review.md`, C1 Fable и S1 Astra; поиск —
+**84. Linear operations on short lists in `solo`.** The controller's listeners
+are short, and there is no measurement where this shows. The queue no longer
+falls under the decision: the review of 2026-11-12 measured `clear` of 40 000
+jobs at 3–7 s, and the queue became a linked list where a job holds its own
+place — enqueue, removal and launch in O(1), guarded in `queue_test.dart`. In
+the pool's queue, choosing the next job costs `O(log R)` in the number of
+candidates, and jobs of busy keys cost nothing. Searching the queue also left
+the decision: a `droppable`, `keepLatest` or `restart` policy asks for the jobs
+of its key, the accumulator for its groups, through an index kept by the queue
+(20 000 enqueues with `droppable` — 26.5 s before it, 0.19 s with it). What
+remains a scan is `lastJobWhere` and `removeWhere` with a user predicate. In
+`SoloLanes` each pump pass walks all declared lanes and pools, the empty ones
+too, — `O(L)` in their number. Lanes and pools are declared in the constructor,
+there are no more simultaneously running roots than the sum of the declared
+slots of lanes and pools, and each root has as many children as it would have
+in `Solo`, so the premise holds; a lane per key on the fly would change it.
+Cancellation callbacks and listeners of a core job do not fall under this
+decision: one job can have thousands of simultaneous `abandonable` calls, and
+removing them is done in O(1). The job's cleanup stack `_cleanups` stays a
+list: things are removed from it rarely — by the `onDispose` remover and at the
+end of a value's release — and `disown` searches it in order anyway.
+(2026-10-20, 2026-10-21, 2026-11-11; `2026-10-20-solo-project-review.md`, L10,
+`2026-10-21-async-job-project-review.md`, L1; L1 was raised again 2026-10-21;
+lanes — `2026-11-10-solo-lanes-design.md`; queue —
+`2026-11-12-solo-project-review.md`, C1 Fable and S1 Astra; search —
 `2026-11-12-queue-key-index-report.md`.)
 
-**88. Ручка, сделанная после ответа, страхуется дважды.** Она ставит себе
-`_observed`, и `_reportUnobserved` всё равно вернётся на метке. Так же устроено
-продолжение, а `_observed` читает не только ответ. (2026-10-20;
-`2026-10-20-api-0-3-0-code-report.md`, N2.)
+**88. A handle made after the answer is insured twice.** It sets `_observed` on
+itself, and `_reportUnobserved` will return at the mark anyway. The
+continuation is built the same way, and the answer is not the only reader of
+`_observed`. (2026-10-20; `2026-10-20-api-0-3-0-code-report.md`, N2.)
 
-**89. Отказ `shared()` на задаче с `then` советует `shared()` на каждую
-ветку.** Совет о том, как ветвить с начала, и `then` первым тоже; текст держат
-страница и тесты. (2026-10-20; `2026-10-20-api-0-3-0-code-report.md`, N3.)
+**89. The refusal of `shared()` on a job with `then` advises `shared()` on each
+branch.** The advice is about how to branch from the start, and with `then`
+first too; the page and the tests hold the text. (2026-10-20;
+`2026-10-20-api-0-3-0-code-report.md`, N3.)
 
-**90. Провал ветки `runAll`, который группа бросила в тело родителя, отвечают
-дважды, если у ветки есть ручка `shared()`.** Это две задачи: родитель выпустил
-провал из тела и отвечает за свой провал, ручка несёт провал ветки. Одна
-ошибка — один ответ на каждой задаче, которая её несёт и которую никто
-не наблюдал, как `onError` в пункте 18. С `then` на ветке так было и до 0.3.0.
-(2026-10-20; `2026-10-20-api-0-3-0-code-report.md`, L4.)
+**90. A failure of a `runAll` branch that the group threw into the parent's
+body is answered twice if the branch has a `shared()` handle.** These are two
+jobs: the parent let the failure out of its body and answers for its own
+failure, the handle carries the branch's failure. One error — one answer on
+every job that carries it and that nobody observed, like `onError` in item 18.
+With `then` on a branch it was so before 0.3.0 too. (2026-10-20;
+`2026-10-20-api-0-3-0-code-report.md`, L4.)
 
-**93. `--` вместо тире во внутренних комментариях кода остаётся.** Это обычное
-письмо в простых `//` и в `///` приватных членов, dartdoc их не показывает.
-В публичном dartdoc стоит тире. (2026-10-21;
+**93. `--` instead of a dash in internal code comments stays.** It is ordinary
+writing in plain `//` and in `///` of private members; dartdoc does not show
+them. Public dartdoc uses the dash. (2026-10-21;
 `2026-10-21-solo-project-review.md`, L6.)
 
-**94. Конструкторы `AccumulationTiming` не `const`.** Они проверяют
-длительность и бросают `ArgumentError` и в релизе; перенос проверки в `assert`
-снял бы её там, где она нужнее всего. (2026-10-21;
+**94. The `AccumulationTiming` constructors are not `const`.** They check the
+duration and throw `ArgumentError` in release too; moving the check into
+`assert` would remove it where it is needed most. (2026-10-21;
 `2026-10-21-solo-project-review.md`, L2.)
 
-**108. Фраза о том, что `ctx.disown` ищет значение по идентичности, стоит
-на `cleanup.md` и на `cleanup-rules.md`.** Первая страница вводит `disown`,
-и без правила вызов на ней был бы неверным; вторая говорит о том же вызове
-в договоре регистрации. (2026-10-24;
+**108. The sentence that `ctx.disown` looks up the value by identity stands on
+`cleanup.md` and on `cleanup-rules.md`.** The first page introduces `disown`,
+and without the rule the call on it would be wrong; the second speaks of the
+same call in the registration contract. (2026-10-24;
 `2026-10-24-split-pages-reread-review-2.md`, D8.)
 
-**110. Сторож «The page» в `state_rakes_test.dart` ищет куски всех разделов
-«### The first attempt» страницы `state.md` в обоих файлах первых попыток.**
-Куски многострочные, и случайное совпадение не грозит; отделять разделы
-по `##` — правка общего `page_code.dart` в четырёх копиях ради одного сторожа.
-(2026-10-27; `2026-10-27-notice-recipe-design.md`, ревью работы, находка 14.)
+**110. The “The page” guard in `state_rakes_test.dart` looks for pieces of all
+“### The first attempt” sections of the `state.md` page in both first-attempt
+files.** The pieces are multiline, and an accidental match is no threat;
+separating the sections by `##` means editing the shared `page_code.dart` in
+four copies for the sake of one guard. (2026-10-27;
+`2026-10-27-notice-recipe-design.md`, review of the work, finding 14.)
 
-**149. `discarded_outcome` не молчит там, где о той же строке сообщает
-`outcome_after_await`.** На `await job.done;` после ожидания с выброшенным
-исходом стоят обе диагностики, а README правила 2 говорит, что ответ — раннее
-чтение с исходом в деле. Молчание первого прятало бы выброшенный исход у того,
-кто второе правило выключил. (2026-11-09; `2026-11-09-done-lints-report.md`,
-ревью работы, находка 4.)
+**149. `discarded_outcome` does not stay silent where `outcome_after_await`
+reports the same line.** On `await job.done;` after a wait with a discarded
+outcome both diagnostics stand, and the README of rule 2 says that the answer
+is an early read with the outcome put to use. Silence from the first would hide
+a discarded outcome from someone who turned the second rule off. (2026-11-09;
+`2026-11-09-done-lints-report.md`, review of the work, finding 4.)
 
-**150. `outcome_after_await` считает `(job).done` уходом задачи и молчит.**
-Скобки вокруг локальной переменной перед её членом не пишут, а снятие скобок —
-ещё одна ветка в поиске обращений ради формы, которой в коде нет. (2026-11-09;
-`2026-11-09-done-lints-report.md`, ревью работы, находка 8.)
+**150. `outcome_after_await` takes `(job).done` as the job leaving and stays
+silent.** Nobody writes parentheses around a local variable before its member,
+and stripping parentheses is one more branch in the reference search for a form
+that does not occur in code. (2026-11-09; `2026-11-09-done-lints-report.md`,
+review of the work, finding 8.)
 
-**151. `discarded_outcome` не ищет ожидаемый тип у функции, которую возвращают
-из другой функции или кладут в коллекцию.** Тип там задаёт возвращаемый тип
-внешней функции или тип элемента, и каждая форма — своя ветка поиска, а колбэк
-так передают редко; README называет обе формы среди того, что правило не видит.
-Скобки, `?:`, `??` и присваивание правило проходит. (2026-11-09;
-`2026-11-09-done-lints-report.md`, узкое ревью ffc6b5b6, находка 2.)
+**151. `discarded_outcome` does not look for the expected type of a function
+that is returned from another function or put into a collection.** There the
+type is set by the return type of the outer function or by the element type,
+and each form is its own search branch, while a callback is rarely passed that
+way; the README names both forms among what the rule does not see. The rule
+does go through parentheses, `?:`, `??` and assignment. (2026-11-09;
+`2026-11-09-done-lints-report.md`, narrow review ffc6b5b6, finding 2.)
 
-**152. `discarded_outcome` на analyzer 12 не видит `.new(...)` обобщённого
-класса.** Там параметр конструктора остаётся без подстановки аргумента типа,
-и `Future<T>` не похож на `Future<void>`; на analyzer 14 правило это ловит. Это
-только пропуск на полу, а подстановка вручную — ещё одна ветка ради формы,
-которая на текущем SDK уже работает. (2026-11-09;
-`2026-11-09-done-lints-report.md`, второе узкое ревью e9050ba1, находка 3.)
+**152. `discarded_outcome` on analyzer 12 does not see `.new(...)` of a generic
+class.** There the constructor parameter stays without the type argument
+substituted, and `Future<T>` does not look like `Future<void>`; on analyzer 14
+the rule catches it. This is only a miss on the floor, and substituting by hand
+is one more branch for a form that already works on the current SDK.
+(2026-11-09; `2026-11-09-done-lints-report.md`, second narrow review e9050ba1,
+finding 3.)
 
-**168. Бросающий `==` или `hashCode` ключа в `_release` пула оставляет ключ
-занятым.** Исключение выходит из `_onJobFinished` в `finally` метода
-`_SoloJob.finished`; ядро его ловит, но остаток `finally` не выполняется. Такой
-ключ уже прошёл `_insert` и `_takeNext` и бросил позже: это сломанный `==`
-пользователя, а у линии тот же класс сбоя есть в `_takeFirst`
-и `_byKey._unlink`. Починка, если такой ключ встретится, — `try`/`finally`
-вокруг `_release`. (2026-11-27; `2026-11-27-solo-pool-report.md`, ревью ветки,
-M3.) Туда же — ключ, чей `hashCode` сам зовёт API очереди: `queue.remove(b)`
-из `hashCode`, который пул спрашивает, снимая `b`, снимает её дважды и падает
-на `Null check operator used on a null value`. Ключ с побочным действием
-в `hashCode` — тоже сломанный ключ, защиты на пути очереди нет. Решение
-владельца. (2026-12-02; `2026-12-02-solo-debug-line-nested-claims-report.md`,
-находка 8 ревью `07e8f8f`.)
-
-**169. `// ignore: use_to_and_as_if_applicable` на `makeQueue()`
-в `lane.dart`.** Метод делает очередь для ядра, а не превращает ядро в неё, —
-так и говорит комментарий над ним; имя `toQueue` или `asQueue` было бы
-неправдой ради линта. (2026-11-27; `2026-11-27-solo-pool-report.md`, ревью
-ветки, З1.)
-
-**170. Тесты пула, чью недостающую проверку держит соседний тест.** «restart
-leaves the running jobs of other keys alone» смотрит только `isCancelled`:
-старт после конца держит «restart cancels the running job of the key and starts
-after its end». Сторож отладочных строк линии берёт простаивающий пул: занятый
-держит сторож микрозадач. `laneTurns` оставляет `close` висеть на gate, который
-не открывается: это настоящий async без таймеров, и висящий future не мешает
-ни ему, ни соседям. (2026-11-27; `2026-11-27-solo-pool-report.md`, ревью ветки,
-З2–З4.)
-
-**171. Поле, которому один конструктор пишет `pool(...)`, а другой `lane(...)`,
-линты считают пулом.** Ожидание своей очереди они сообщают в обоих случаях,
-меняется только текст сообщения, а такой код редок; разбор по конструкторам —
-ещё одна таблица в `context.dart`. (2026-11-27;
-`2026-11-27-solo-pool-report.md`, ревью ветки, З5.)
-
-**172. `async_job_lints` 0.2.4 — патч, хотя меняет то, что сообщает
-опубликованный `solo_lints` 0.3.1.** 0.3.1 берёт его по `^0.2.3`: ожидание
-своего пула уходит из `bare_await` и `discarded_outcome` в `await_own_queue`
-с сообщением о линии, `key_per_request` и `ignore_failure_hides_bugs` видят
-пул, ложное `outcome_after_await` о `job` пула уходит. Для пользователя 0.3.1
-это исправление, а новое предупреждение на коде, который проходил, бывает
-только у кода с пулом, написанного против `solo` 2.1.0 до выхода 0.2.4. Минор
-0.3.0 оставил бы пользователей README `solo` (`solo_lints: ^0.3.0`) на 0.2.3
-с ложным предупреждением до следующего выпуска `solo`. Раздел 0.2.4
-`CHANGELOG.md` говорит, что видит с ним 0.3.1. (2026-11-27;
-`2026-11-27-pool-releases-prep-review-report.md`, В1.)
-
-**173. Тексты линтов о пуле остаются в `main` до их выпуска.** README
-`async_job_lints` и `solo_lints` о пуле и «Unreleased» их списков изменений
-пришли в `main` с пулом и выходят на сайт с пушем связки `solo` 2.1.0, раньше
-самих линтов; ветка `pool-lints-release` держит вне `main` только версии
-и заголовки разделов. Унести тексты — переписать влитое ради окна, которое
-закрывают связки линтов; окно держится коротким. (2026-11-27;
-`2026-11-27-pool-releases-prep-review-report.md`, В2.)
-
-**174. Строгий `trace mutations` не сверяет ход поимки.** Строка
-`model/solo/trace/mutations.txt` держит исход — `caught` или `missed`, — его
-прогон и сверяет; журнал и ход в причине — справка, и шапка таблицы так
-и говорит. (2026-12-01; `2026-12-01-solo-model-trace-check-report.md`, итоговое
-ревью ветки.)
-
-**175. Нацеленный журнал засчитан, если мутант отверг его на любом ходе.**
-`trace push` печатает ход, а форму сценария — то место, ради которого он
-написан, — держит `model/solo/trace/test/targeted_test.dart`. (2026-12-01;
-`2026-12-01-solo-model-trace-check-report.md`, итоговое ревью ветки.)
-
-**176. Потолки задания `trace` — 10 минут на задание и 8 на шаг сверки —
-остаются.** Первый прогон на GitHub дошёл до шага сверки за полминуты,
-и задание кончилось за 2 мин 36 с, так что шаг упрётся в свой потолок раньше
-задания. Поднимают их, если установке останется меньше двух минут: потолок
-всего задания отменяет и выкладку `trace-logs` по `failure()`, а потолок шага —
-нет. (2026-12-01; `2026-12-01-solo-model-trace-check-report.md`, итоговое ревью
-ветки и шаг 8 плана.)
-
-**177. Запись состояния после отмены из строки `emit` остаётся.**
-`throwIfCancelled()` в `emit` стоит до строки отладки, и колбэк `Solo.debug`,
-который из этой строки отменяет задачу, не мешает ей записать состояние один
-раз; следующая точка проверки бросает. Бывает это только с колбэком отладки,
-который зовёт API, и стоит одной записи. (2026-12-02;
-`2026-12-01-solo-model-call-windows-design.md`, ревью дизайна, находка 11.)
-
-**178. Насос, которого колбэк пускает прокруткой микрозадач, задачи вызова
-не ждёт.** Колбэк `Solo.debug` под `fake_async`, который прокручивает
-микрозадачи (`flushMicrotasks`, `elapse`), запускает посреди вызова насос,
-запланированный до строки. Тот берёт помеченную задачу, которую вызов вот-вот
-снимет: `_takeFirst` метку не смотрит. На строке `close` корень так успевает
-кончиться `Done`. Без прокрутки внутри колбэка микрозадачи до конца синхронного
-вызова не идут, и обработчики конца задач и обычный код до этого места
-не доходят: время посреди вызова пускает только тест. Решение владельца.
-(2026-12-02; `2026-12-02-solo-debug-line-claims-report.md`, находка 10.)
-
-**179. `onClose` из прокрутки микрозадач в колбэке приходит раньше конца
-задачи, чей исход решён.** На строках `remove`, `duplicate of`
-и `enqueue …: closed` задача уже отцеплена от очереди, но ещё не кончена.
-`close()` из такой строки ничего не ждёт и кончается на микрозадаче; колбэк под
-`fake_async`, который прокручивает микрозадачи, получает `onClose` при
-`isFinished == false`. Без прокрутки задача кончается раньше этой микрозадачи.
-Причина та же, что у решения 178. Решение владельца. (2026-12-02;
-`2026-12-02-solo-debug-line-claims-report.md`, находка 11.)
-
-**180. Подлинная причина каскада, переданная руками, проходит за сам каскад.**
-Каскад ядра идёт по детям по одному; `onCancel` ребёнка, до которого он дошёл
-первым, может сам отменить брата
-`ParentCancelReason(cause: <отмена родителя>)`. Отмену с такой `cause`
-притязание вызова принимает за каскад: брат кончается сразу, с той же причиной,
-что дал бы каскад, только на миг раньше. Отличить их можно лишь закрытой меткой
-каскада в ядре — это новое API `async_job` ради исхода, который не меняется.
-Отмена с иной `cause` каскада ждёт. Решение владельца. (2026-12-02;
-`2026-12-02-solo-debug-line-nested-claims-report.md`, находка 3 ревью
+**168. A key whose `==` or `hashCode` throws in the pool's `_release` leaves
+the key busy.** The exception leaves `_onJobFinished` in the `finally` of the
+`_SoloJob.finished` method; the core catches it, but the rest of the `finally`
+does not run. Such a key has already passed `_insert` and `_takeNext` and threw
+later: this is the user's broken `==`, and the lane has the same class of
+failure in `_takeFirst` and `_byKey._unlink`. The fix, if such a key turns up,
+is `try`/`finally` around `_release`. (2026-11-27;
+`2026-11-27-solo-pool-report.md`, branch review, M3.) The same goes for a key
+whose `hashCode` itself calls the queue API: `queue.remove(b)` from a
+`hashCode` that the pool asks while removing `b` removes it twice and fails
+with `Null check operator used on a null value`. A key with a side effect in
+`hashCode` is a broken key too; there is no protection on the queue's path. The
+owner's decision. (2026-12-02;
+`2026-12-02-solo-debug-line-nested-claims-report.md`, finding 8 of review
 `07e8f8f`.)
 
-**181. Потомок, которого `takeTree` не застал, под корнем, вошедшим в секцию
-после взятия, свободен.** Корень вида `cancel` входит в секцию `uncancellable`
-уже после того, как вызов его взял; ребёнок, запущенный после этого, вызову
-не принадлежит: отмена корня, которую секция придержит, сразу до него
-не дойдёт. Отмена из обработчика кончает его своей причиной. Потомки, которых
-`takeTree` застал, ждут вызова, как и прежде. Граница дизайна, который одобрил
-владелец. (2026-12-02; `2026-12-02-solo-call-claims-reach-design.md`, B2.)
+**169. `// ignore: use_to_and_as_if_applicable` on `makeQueue()` in
+`lane.dart`.** The method makes a queue for the core rather than turning the
+core into one — the comment above it says so; the name `toQueue` or `asQueue`
+would be untrue for the sake of a lint. (2026-11-27;
+`2026-11-27-solo-pool-report.md`, branch review, З1.)
 
-**182. Причина ребёнка, которому отказано под потомком, — другой экземпляр, чем
-отмена, которой потомок потом кончится.** Ребёнку под корнем, который вызов
-вот-вот отменит, отказывают с той самой отменой, о которой вызов попросит
-корень. Ниже корня каскад ядра собирает отмену каждого потомка в миг каскада,
-а отказ — заранее, по тем же звеньям: цепочка `ParentCancelReason` та же,
-экземпляр другой. Второму ребёнку того же потомка достаётся тот же экземпляр,
-что первому. Совпадение потребовало бы от ядра брать каскадную отмену потомка
-у домена. Граница дизайна, который одобрил владелец. (2026-12-02;
-`2026-12-02-solo-call-claims-reach-design.md`, «Выбор владельца».) Тело
-потомка, которое выпускает отказ наружу до прихода каскада, кончает потомка
-этим самым экземпляром: по решению 187 так кончается и корень. Каскад потом
-находит потомка уже отменённым. Дописано 2026-12-08 по находке 7 повторного
-ревью охвата `2026-12-02-solo-call-claims-report.md`.
+**170. Pool tests whose missing check is held by a neighbouring test.**
+“restart leaves the running jobs of other keys alone” looks only at
+`isCancelled`: the start after the end is held by “restart cancels the running
+job of the key and starts after its end”. The lane's debug line guard takes an
+idle pool: a busy one is held by the microtask guard. `laneTurns` leaves
+`close` hanging on a gate that never opens: it is real async without timers,
+and the hanging future bothers neither it nor its neighbours. (2026-11-27;
+`2026-11-27-solo-pool-report.md`, branch review, З2–З4.)
 
-**183. Под корнем, который `restart` держит для `close`, ребёнок стартует.**
-`close` из строки `restart` ждёт корень в очереди `restart`; ребёнок,
-запущенный там, пока корень у `restart`, стартует: у `restart` своей отмены
-с причиной нет. Тот же запуск после того, как `restart` отпустил корень
-и передал его `close`, получает отказ. Граница дизайна, который одобрил
-владелец. (2026-12-02; `2026-12-02-solo-call-claims-reach-design.md`, D.)
+**171. A field to which one constructor writes `pool(...)` and another
+`lane(...)` is treated by the lints as a pool.** They report waiting for one's
+own queue in both cases, only the message text changes, and such code is rare;
+telling the constructors apart would be one more table in `context.dart`.
+(2026-11-27; `2026-11-27-solo-pool-report.md`, branch review, З5.)
 
-**184. `cancelAll`, упавший на сломанном ключе, уже отказал ребёнку отменой,
-которой не будет.** Снятие очереди, бросившее на `==` или `hashCode` ключа
-(решение 168), оставляет работающие корни неотменёнными. Ребёнок, которому
-во время снятия отказали под таким корнем, кончился `Cancelled(parent)`
-с причиной `cancelAll`, а корень идёт дальше. Ключ, который бросает, — ошибка
-пользователя, и вызов из неё выходит ошибкой. Граница дизайна, который одобрил
-владелец. (2026-12-02; `2026-12-02-solo-call-claims-reach-design.md`, D.)
+**172. `async_job_lints` 0.2.4 is a patch, although it changes what the
+published `solo_lints` 0.3.1 reports.** 0.3.1 takes it through `^0.2.3`:
+waiting for one's own pool moves from `bare_await` and `discarded_outcome` to
+`await_own_queue` with the lane message, `key_per_request` and
+`ignore_failure_hides_bugs` see the pool, the false `outcome_after_await` about
+a pool's `job` goes away. For a 0.3.1 user this is a fix, and a new warning on
+code that used to pass happens only for pool code written against `solo` 2.1.0
+before 0.2.4 came out. A minor 0.3.0 would leave the users of the `solo` README
+(`solo_lints: ^0.3.0`) on 0.2.3 with a false warning until the next `solo`
+release. The 0.2.4 section of `CHANGELOG.md` says what 0.3.1 sees with it.
+(2026-11-27; `2026-11-27-pool-releases-prep-review-report.md`, В1.)
 
-**185. Под задачей, которую вызов вот-вот отменит, отказывают только детям.**
-`childRefusal` ядра касается запуска детей: `run`, `start`, `each`, `runAll`.
-`join`, `abandonable`, `pause`, `uncancellable`, `check` и чтение `state` под
-такой задачей во время вызова идут дальше, а после вызова бросают её отмену.
-Отказать им заранее значило бы завести в ядре второй член на каждую из этих
-дверей. Граница дизайна, который одобрил владелец. (2026-12-02;
-`2026-12-02-solo-call-claims-reach-plan.md`, находка 11 ревью плана.)
+**173. The pool texts of the lints stay in `main` until their release.** The
+pool parts of the `async_job_lints` and `solo_lints` READMEs and the
+“Unreleased” sections of their changelogs came into `main` with the pool and
+reach the site with the push of the `solo` 2.1.0 bundle, before the lints
+themselves; the `pool-lints-release` branch keeps only the versions and the
+section headings outside `main`. Taking the texts away would mean rewriting
+what was merged for the sake of a window that the lint bundles close; the
+window is kept short. (2026-11-27;
+`2026-11-27-pool-releases-prep-review-report.md`, В2.)
 
-**186. Ребёнок, запущенный посреди каскада ядра, стартует, как и без вызова.**
-Каскад ядра обходит детей по одному. Ребёнок, которого код каскада запускает
-под веткой, до которой каскад ещё не дошёл, стартует, а корень его ждёт: так же
-и после простого `root.cancel()`, без вызова. К началу каскада вызов отдал
-корень ядру, и правка здесь меняла бы каскад ядра, а не притязание. Потомков
-корня, который держит в секции не свой срок, вызов не берёт (C2): они свободны,
-как в решении 181. Решение владельца. (2026-12-02;
-`2026-12-02-solo-call-claims-report.md`, находка 1 ревью охвата.)
+**174. The strict `trace mutations` does not check the catching step.** A line
+of `model/solo/trace/mutations.txt` holds the outcome — `caught` or `missed` —
+and that is what the run checks; the log and the step in the reason are for
+reference, and the table's header says so. (2026-12-01;
+`2026-12-01-solo-model-trace-check-report.md`, final branch review.)
 
-**187. Тело, которое бросает свою отмену после отказа ребёнку, кончает корень
-ею.** Ребёнку под корнем, которого вызов вот-вот отменит, отказано отменой
-вызова; тело корня ловит отказ и бросает свою. Корень кончается отменой тела,
-а ребёнок — `Cancelled(parent)` с причиной вызова, которой корень не кончится.
-Того же рода, что решение 184: ребёнку отказано отменой, которой не будет,
-и виновато тело пользователя. Тело, которое выпускает сам отказ, кончает корень
-им. Решение владельца. (2026-12-02; `2026-12-02-solo-call-claims-report.md`,
-находка 5 ревью охвата, второй сценарий.)
+**175. A targeted log counts if the mutant rejected it at any step.**
+`trace push` prints the step, and the shape of the scenario — the place it was
+written for — is held by `model/solo/trace/test/targeted_test.dart`.
+(2026-12-01; `2026-12-01-solo-model-trace-check-report.md`, final branch
+review.)
 
-**188. Живость модели очереди `solo` не проверяется с рамкой `cancelAll`.** Ход
-насоса возможен только между внешними вызовами, и под слабой справедливостью
-бесконечный ряд внешних `cancelAll`, каждый со своей рамкой, насос душит: петля
-без конца на закрытой очереди с работой, которая отказывает отмене. В коде
-такой петли нет: Dart между двумя внешними вызовами выполняет микрозадачи
-и таймеры, которым пришёл срок. Сильная справедливость этих ходов петлю
-убирает, но мутации яруса `full` с ней шли 3 ч 16 мин вместо 4 минут, а живость
-`livefix` не кончилась за четыре часа. Поэтому настройки живости рамку `all`
-не несут; безопасность с ней проверяют `queue`, `two`, `both` и `frames`.
-Решение владельца. (2026-12-06;
-`2026-12-05-solo-model-call-windows-review-report.md`, I1.)
+**176. The ceilings of the `trace` job — 10 minutes for the job and 8 for the
+check step — stay.** The first run on GitHub reached the check step in half a
+minute, and the job finished in 2 min 36 s, so the step will hit its ceiling
+before the job does. They are raised if setup is left with less than two
+minutes: the ceiling of the whole job also cancels the `trace-logs` upload on
+`failure()`, while the step's ceiling does not. (2026-12-01;
+`2026-12-01-solo-model-trace-check-report.md`, final branch review and step 8
+of the plan.)
 
-**189. `ClaimHolds` модели очереди `solo` не различает, кто кончил задачу.**
-Инвариант видит, как кончилась задача, которую держит вызов, а не кто её
-кончил: вложенный `cancel()` из окна `cancelAll` даёт ту же причину «manual»,
-что и сам вызов, и взлом взятого ловится только в рамке `keep`. `View` несёт
-у кончившейся задачи только «кончена закрытием», а не саму причину, и две такие
-задачи с разными причинами склеиваются; `ClaimHolds` проверяется в самом шаге,
-который кончает задачу, поэтому склейка после него нарушения не прячет. Призрак
-«кем кончена» и причина в `View` добавили бы состояние во всех настройках,
-а модель и так у потолков CI. Решение владельца. (2026-12-06;
-`2026-12-05-solo-model-call-windows-review-report.md`, M2 и M4.)
+**177. Writing the state after a cancellation from the `emit` line stays.**
+`throwIfCancelled()` in `emit` stands before the debug line, and a `Solo.debug`
+callback that cancels the job from that line does not stop it from writing the
+state once; the next checkpoint throws. This happens only with a debug callback
+that calls the API, and costs one write. (2026-12-02;
+`2026-12-01-solo-model-call-windows-design.md`, design review, finding 11.)
 
-**190. `doc/lanes.md` не оговаривает строки, которые даёт колбэк `Solo.debug`,
-зовущий API.** Документ говорит, что чтение в момент записи строки о перезаписи
-не получает. Колбэк строки `state:`, который будит задачу другой линии, даёт её
-и такому `emit`, и верно: запись той линии теряется. Оговорка о колбэке,
-зовущем API, в объясняющем документе запутала бы читателя ради случая, которого
-в обычном коде нет; поведение держат тесты группы `state from the state line`
-`packages/solo/test/debug_reentry_test.dart`. Коррекции `ifFailed`
-и `ifCancelled` о перезаписи не предупреждают и не предупреждали:
-предупреждение — о `emit`. (2026-12-10;
-`2026-12-10-solo-debug-line-close-and-overwrite-report.md`, ревью, находка 3.)
+**178. A pump that a callback lets run by flushing microtasks does not wait for
+the call's job.** A `Solo.debug` callback under `fake_async` that flushes
+microtasks (`flushMicrotasks`, `elapse`) starts, in the middle of the call, a
+pump scheduled before the line. That pump takes a marked job that the call is
+about to remove: `_takeFirst` does not look at the mark. On the `close` line
+the root thus manages to finish with `Done`. Without flushing inside the
+callback, microtasks do not run until the end of the synchronous call, and
+neither job end handlers nor ordinary code reach this point: only a test lets
+time pass in the middle of a call. The owner's decision. (2026-12-02;
+`2026-12-02-solo-debug-line-claims-report.md`, finding 10.)
+
+**179. `onClose` from flushing microtasks in a callback arrives before the end
+of a job whose outcome is decided.** On the `remove`, `duplicate of` and
+`enqueue …: closed` lines the job is already unlinked from the queue but not
+yet finished. `close()` from such a line waits for nothing and finishes on a
+microtask; a callback under `fake_async` that flushes microtasks gets `onClose`
+with `isFinished == false`. Without flushing, the job finishes before this
+microtask. The reason is the same as for decision 178. The owner's decision.
+(2026-12-02; `2026-12-02-solo-debug-line-claims-report.md`, finding 11.)
+
+**180. A genuine cascade cause passed by hand passes for the cascade itself.**
+The core's cascade goes through the children one at a time; the `onCancel` of
+the child it reached first can itself cancel a sibling with
+`ParentCancelReason(cause: <the parent's cancellation>)`. The call's claim
+takes a cancellation with such a `cause` for the cascade: the sibling finishes
+at once, with the same reason the cascade would give, only a moment earlier.
+They can be told apart only by a closed cascade mark in the core — that is new
+`async_job` API for an outcome that does not change. A cancellation with a
+different `cause` waits for the cascade. The owner's decision. (2026-12-02;
+`2026-12-02-solo-debug-line-nested-claims-report.md`, finding 3 of review
+`07e8f8f`.)
+
+**181. A descendant that `takeTree` did not catch, under a root that entered a
+section after being taken, is free.** A root of the `cancel` kind enters an
+`uncancellable` section only after the call has taken it; a child launched
+after that does not belong to the call: the root's cancellation, which the
+section will hold, will not reach it at once. A cancellation from a handler
+finishes it with its own reason. Descendants that `takeTree` caught wait for
+the call, as before. A boundary of the design the owner approved. (2026-12-02;
+`2026-12-02-solo-call-claims-reach-design.md`, B2.)
+
+**182. The reason of a child refused under a descendant is a different instance
+from the cancellation the descendant later finishes with.** A child under a
+root that the call is about to cancel is refused with the very cancellation the
+call will ask of the root. Below the root the core's cascade builds each
+descendant's cancellation at the moment of the cascade, and the refusal builds
+it in advance, along the same links: the `ParentCancelReason` chain is the
+same, the instance is different. The second child of the same descendant gets
+the same instance as the first. A match would require the core to take the
+descendant's cascade cancellation from the domain. A boundary of the design the
+owner approved. (2026-12-02; `2026-12-02-solo-call-claims-reach-design.md`,
+“Owner's choice”.) A descendant's body that lets the refusal out before the
+cascade arrives finishes the descendant with this very instance: by decision
+187 the root finishes that way too. The cascade then finds the descendant
+already cancelled. Added 2026-12-08 on finding 7 of the repeat reach review in
+`2026-12-02-solo-call-claims-report.md`.
+
+**183. Under a root that `restart` holds for `close`, a child starts.** `close`
+from the `restart` line waits for the root in the `restart` queue; a child
+launched there while the root is with `restart` starts: `restart` has no
+cancellation of its own with a reason. The same launch after `restart` has let
+go of the root and handed it to `close` is refused. A boundary of the design
+the owner approved. (2026-12-02; `2026-12-02-solo-call-claims-reach-design.md`,
+D.)
+
+**184. A `cancelAll` that failed on a broken key has already refused a child
+with a cancellation that will not come.** Clearing the queue, which threw on
+the key's `==` or `hashCode` (decision 168), leaves running roots uncancelled.
+A child refused under such a root during the clearing finished with
+`Cancelled(parent)` with the `cancelAll` reason, and the root goes on. A key
+that throws is the user's error, and the call exits from it with an error. A
+boundary of the design the owner approved. (2026-12-02;
+`2026-12-02-solo-call-claims-reach-design.md`, D.)
+
+**185. Under a job the call is about to cancel, only children are refused.**
+The core's `childRefusal` concerns launching children: `run`, `start`, `each`,
+`runAll`. `join`, `abandonable`, `pause`, `uncancellable`, `check` and reading
+`state` under such a job go on during the call, and after the call throw its
+cancellation. Refusing them in advance would mean adding a second member in the
+core for each of these doors. A boundary of the design the owner approved.
+(2026-12-02; `2026-12-02-solo-call-claims-reach-plan.md`, finding 11 of the
+plan review.)
+
+**186. A child launched in the middle of the core's cascade starts, as it would
+without a call.** The core's cascade walks the children one at a time. A child
+that the cascade's code launches under a branch the cascade has not reached yet
+starts, and the root waits for it: the same happens after a plain
+`root.cancel()`, without a call. By the start of the cascade the call has
+handed the root to the core, and a fix here would change the core's cascade,
+not the claim. The call does not take the descendants of a root that holds a
+deadline not its own in a section (C2): they are free, as in decision 181. The
+owner's decision. (2026-12-02; `2026-12-02-solo-call-claims-report.md`, finding
+1 of the reach review.)
+
+**187. A body that throws its own cancellation after a child's refusal finishes
+the root with it.** A child under a root that the call is about to cancel is
+refused with the call's cancellation; the root's body catches the refusal and
+throws its own. The root finishes with the body's cancellation, and the child
+with `Cancelled(parent)` with the call's reason, which the root will not finish
+with. Of the same kind as decision 184: the child is refused with a
+cancellation that will not come, and the user's body is to blame. A body that
+lets the refusal itself out finishes the root with it. The owner's decision.
+(2026-12-02; `2026-12-02-solo-call-claims-report.md`, finding 5 of the reach
+review, second scenario.)
+
+**188. Liveness of the `solo` queue model is not checked with the `cancelAll`
+frame.** A pump step is possible only between external calls, and under weak
+fairness an endless series of external `cancelAll` calls, each with its own
+frame, starves the pump: a loop without end on a closed queue with work that
+refuses cancellation. There is no such loop in code: between two external calls
+Dart runs microtasks and the timers that are due. Strong fairness of these
+steps removes the loop, but the `full`-tier mutations ran with it for 3 h 16
+min instead of 4 minutes, and the `livefix` liveness did not finish in four
+hours. So the liveness configurations do not carry the `all` frame; safety with
+it is checked by `queue`, `two`, `both` and `frames`. The owner's decision.
+(2026-12-06; `2026-12-05-solo-model-call-windows-review-report.md`, I1.)
+
+**189. `ClaimHolds` of the `solo` queue model does not distinguish who finished
+the job.** The invariant sees how the job held by the call finished, not who
+finished it: a nested `cancel()` from the `cancelAll` window gives the same
+“manual” reason as the call itself, and breaking into a taken job is caught
+only in the `keep` frame. For a finished job `View` carries only “finished by
+close”, not the reason itself, and two such jobs with different reasons merge;
+`ClaimHolds` is checked in the very step that finishes the job, so the merge
+after it hides no violation. A “finished by whom” ghost and the reason in
+`View` would add state in all configurations, and the model is already at the
+CI ceilings. The owner's decision. (2026-12-06;
+`2026-12-05-solo-model-call-windows-review-report.md`, M2 and M4.)
+
+**190. `doc/lanes.md` does not qualify the lines produced by a `Solo.debug`
+callback that calls the API.** The document says that a read at the moment of a
+write does not get the overwrite line. A `state:` line callback that wakes a
+job of another lane gives that line to such an `emit` too, and rightly so: the
+write of that lane is lost. A note about a callback that calls the API would
+confuse the reader of an explanatory document for the sake of a case that
+ordinary code does not have; the behaviour is held by the tests of the
+`state from the state line` group in
+`packages/solo/test/debug_reentry_test.dart`. The state corrections `ifFailed`
+and `ifCancelled` do not warn about overwriting and never did: the warning is
+about `emit`. (2026-12-10;
+`2026-12-10-solo-debug-line-close-and-overwrite-report.md`, review, finding 3.)

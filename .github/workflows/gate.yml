@@ -63,12 +63,7 @@ name: gate
 # the tree carries `pubspec_overrides.yaml` files pointing at the packages
 # next door, which pub lets through as a hint, and a dry run over those
 # does not describe the release that would go out. Readiness is a step of
-# the release, and its order is in
-# `docs/records/2026-09-11[1]-solo-release-readiness-report.md`.
-#
-# The records are not covered either: `check_line_width.py` takes
-# `packages/`, `docs/` and `AGENTS.md`, and skips `docs/records/` by
-# design, so a record stays a reading job, as the regimen says.
+# the release, kept with the maintainer's release rules.
 #
 # Every job names its image, `ubuntu-26.04`, rather than `ubuntu-latest`:
 # a label GitHub moves to a new release changes the gate with no commit

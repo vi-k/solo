@@ -5,6 +5,6 @@
 #           taken out of the reference corpus, generated at size push).
 #   name    the log: seed-N.
 #   event   the first event the model cannot explain, counted from 1.
-#   record  the file of docs/records/ with the analysis.
+#   record  the name of the maintainer's record with the analysis.
 # A known log rejected at its event is green; one that passes or is
 # rejected elsewhere is red, and its line goes in the same commit.

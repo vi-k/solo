@@ -38,7 +38,7 @@ explorer or `seeds=A..B` of the chains; several, separated by commas, are
 tried in order until one catches. `expect=` is an oracle or `miss`, and a miss
 says why: `why=` to the end of the line. A line of `known.txt` is `<run>
 <oracle> <record>`: the run that shows the violation, its oracle, and the
-record in docs/records/ with the question to the owner.
+maintainer's record with the question to the owner.
 
 The dart command is INVARIANTS_DART, `dart` by default.
 """

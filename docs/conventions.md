@@ -1,337 +1,361 @@
-# Соглашения
+# Conventions
 
-## Язык
+## Language
 
-- По-русски: `AGENTS.md`, `docs/*.md`, `docs/records/`, общение с владельцем.
-- По-английски: `README.md`, `CHANGELOG.md`, сообщения коммитов, тексты ошибок
-  и `assert`-сообщений.
-- Весь код — по-английски, включая любые комментарии: и dartdoc, и внутренние,
-  в `lib/`, `test/`, `example/`, `tool/` и файлах вроде `.gitignore`.
-- Русские переводы: `README.ru.md` рядом с оригиналом в каждом пакете,
-  остальное — в `docs/ru/<пакет>/` (`docs/ru/solo/vs-bloc.md`), и перевод
-  `CHANGELOG.md` пакета там же под своим именем. Источник правды — оригинал;
-  его правка, включая комментарии во фрагментах кода, идёт с правкой перевода
-  одним коммитом. Комментарии во фрагментах переводятся —
-  `check_translations.py` сверяет код без них. В публикацию русский текст
-  не попадает: `README.ru.md` закрыт `.pubignore` пакета, прочие переводы лежат
-  вне пакетов, а английские документы на переводы не ссылаются.
-- Имя из кода в русском тексте остаётся как в коде, а род берёт от того слова,
-  каким его зовут вслух: `future` — женского рода, «ошибка этой future»,
-  «`Future`, которая завершается», а не «этого future». Само слово «фьюча»
-  в документах не пишется. `Job` вслух зовут «джоба», и она тоже женского рода:
-  «`Job` приняла отмену», «дочерняя `Job<void>`, которой принадлежит подписка».
-  Слово «джоба» в документах тоже не пишется: в рассказе о работе стоит
-  «задача», а `Job` — там, где речь о классе.
-- `leaf` о классе внизу цепочки наследования по-русски не «лист»: в переводе
-  называется сам предмет, «контроллер приложения, который наследуется от базы»,
-  дальше «контроллер приложения» или имя класса из примера. «Лист» о классе
-  читателю непонятен.
-- В переводе `CHANGELOG.md` `Unreleased` — «Не выпущено», `Breaking:` —
-  «Ломающее:», а migration — «миграция», а не «переход»: «переход» в переводах
-  занят под `SoloTransition`. Список изменений другого пакета назван «список
-  изменений `async_job`» и связан относительной ссылкой,
-  `../async_job/CHANGELOG.md`. Имя раздела README, которое оригинал пишет
-  код-спаном (`Quick start`), в переводе стоит русским заголовком в кавычках.
-  В архив pub.dev перевод не попадает, как и `README.ru.md`, а на сайте он
-  есть: список изменений пакета — страница сайта на обоих языках.
+- Everything in the repository is in English, `AGENTS.md` and `docs/*.md`
+  included; only the translations below are in Russian. The maintainer talks to
+  the owner in Russian.
+- In English: `README.md`, `CHANGELOG.md`, commit messages, error texts and
+  `assert` messages.
+- All code is in English, including any comments: both dartdoc and internal
+  ones, in `lib/`, `test/`, `example/`, `tool/` and files like `.gitignore`.
+- Russian translations: `README.ru.md` next to the original in each package,
+  the rest in `docs/ru/<package>/` (`docs/ru/solo/vs-bloc.md`), and the
+  translation of a package's `CHANGELOG.md` in the same place under its own
+  name. The source of truth is the original; an edit to it, including comments
+  in code fragments, goes together with the edit to the translation in one
+  commit. Comments in fragments are translated: `check_translations.py`
+  compares the code without them. Russian text does not get into publication:
+  `README.ru.md` is excluded by the package's `.pubignore`, the other
+  translations live outside the packages, and the English documents do not link
+  to the translations.
+- A name from code stays in Russian text as it is in code, and takes its
+  grammatical gender from the word it is called by aloud: `future` is feminine,
+  “ошибка этой future”, “`Future`, которая завершается”, not “этого future”.
+  The word “фьюча” itself is not written in documents. `Job` is called “джоба”
+  aloud, and it is feminine too: “`Job` приняла отмену”, “дочерняя `Job<void>`,
+  которой принадлежит подписка”. The word “джоба” is not written in documents
+  either: a story about the work uses “задача”, and `Job` stands where the
+  class is meant.
+- `leaf` about a class at the bottom of an inheritance chain is not “лист” in
+  Russian: the translation names the thing itself, “контроллер приложения,
+  который наследуется от базы”, and after that “контроллер приложения” or the
+  class name from the example. “Лист” about a class is unclear to the reader.
+- In the translation of `CHANGELOG.md`, `Unreleased` is “Не выпущено”,
+  `Breaking:` is “Ломающее:”, and migration is “миграция”, not “переход”:
+  “переход” is taken in the translations for `SoloTransition`. The changelog of
+  another package is called “список изменений `async_job`” and linked with a
+  relative link, `../async_job/CHANGELOG.md`. A README section name that the
+  original writes as a code span (`Quick start`) stands in the translation as a
+  Russian heading in quotes. The translation does not get into the pub.dev
+  archive, like `README.ru.md`, but it is on the site: a package's changelog is
+  a site page in both languages.
 
-## Код
+## Code
 
-- Dart SDK: ограничение в `pubspec.yaml`, локально ставится последний stable.
-  Никаких зависимостей на Flutter в ядре.
-- Раскладка: монорепозиторий, пакеты в `packages/`. Корень держит только
-  `AGENTS.md`, `CLAUDE.md`, `docs/`, `tool/`, `LICENSE` и короткий `README.md`.
-- Линты: `analysis_options.yaml` в папке каждого пакета (pub.dev анализирует
-  пакет без корня репозитория), поверх `package:lints/recommended` со строгими
-  режимами `strict-casts`, `strict-inference`, `strict-raw-types` и набором
-  стилевых правил: строки до 80 символов, одинарные кавычки, завершающие
-  запятые, `prefer_final_locals`, `package_api_docs`. `dart analyze` должен
-  быть без предупреждений и info перед коммитом. Гейт гоняет его
-  с `--fatal-infos`: без флага на info выход нулевой. `flutter analyze`
-  краснеет на info и без флага.
-- Примеры `solo` и `flutter_solo` подключают плагин `solo_lints` с pub.dev
-  в своём `analysis_options.yaml`, с предупреждениями и всеми четырьмя линтами:
-  пример показывает код, который правила пропускают. Сам плагин
-  в `pubspec.yaml` не стоит, его скачивает сервер анализа. `flutter analyze`
-  начиная с Flutter 3.44 диагностик плагина не показывает, поэтому пример
-  `flutter_solo` гейт проверяет ещё и `dart analyze --fatal-infos`. Сами пакеты
-  плагин не подключают: в их тестах голые ожидания стоят нарочно, замер —
-  `2026-10-29-bare-await-design.md`.
-- README `async_job`, `solo` и `flutter_solo` называют плагин в разделе
-  «Install» блоком `yaml` с версией, и переводы тоже: README ядра —
-  `async_job_lints`, README `solo` и `flutter_solo` — `solo_lints`. У `solo`
-  и `flutter_solo` версию блока сторож README сверяет с `analysis_options.yaml`
-  их примера, у `async_job` сверять не с чем: сторож держит только форму блока.
-  Поэтому выпуск `solo_lints` с новой минорной версией правит версию
-  в примерах, в двух README и их переводах одним коммитом, а такой же выпуск
-  `async_job_lints` — README ядра и его перевод.
-- Markdown переносится по ширине **79 символов**, как и весь текст в `docs/`.
-  Не переносится то, чему это не по силам: строка, переполненная одним
-  неразрывным словом — длинным URL, ссылкой вида `[текст](адрес)` или
-  код-спаном, — строка таблицы, заголовок и строка внутри блока кода: у кода
-  своя ширина, 80, её держит `dart format`. Неразрывное слово здесь то же, что
-  у `reflow.py`, иначе заливка и проверка расходятся. Две пустые строки подряд
-  вне блока кода — тоже ошибка: на сайте они сливаются в одну, и заметить их
-  можно только в исходнике. Проверка того и другого —
-  `python3 tool/check_line_width.py` из корня, сторож —
+- Dart SDK: the constraint is in `pubspec.yaml`, the latest stable is installed
+  locally. No dependencies on Flutter in the core.
+- Layout: a monorepo, packages in `packages/`. The root holds only `AGENTS.md`,
+  `docs/`, `tool/`, `LICENSE` and a short `README.md`.
+- Lints: `analysis_options.yaml` in each package's folder (pub.dev analyzes a
+  package without the repository root), on top of `package:lints/recommended`
+  with the strict modes `strict-casts`, `strict-inference`, `strict-raw-types`
+  and a set of style rules: lines up to 80 characters, single quotes, trailing
+  commas, `prefer_final_locals`, `package_api_docs`. `dart analyze` must be
+  free of warnings and infos before a commit. The gate runs it with
+  `--fatal-infos`: without the flag the exit code on infos is zero.
+  `flutter analyze` turns red on infos even without the flag.
+- The examples of `solo` and `flutter_solo` enable the `solo_lints` plugin from
+  pub.dev in their `analysis_options.yaml`, with warnings and all four lints:
+  the example shows code that the rules let through. The plugin itself is not
+  in `pubspec.yaml`; the analysis server downloads it. `flutter analyze` does
+  not show the plugin's diagnostics starting with Flutter 3.44, so the gate
+  also checks the `flutter_solo` example with `dart analyze --fatal-infos`. The
+  packages themselves do not enable the plugin: bare awaits stand in their
+  tests on purpose, the measurement is `2026-10-29-bare-await-design.md`.
+- The READMEs of `async_job`, `solo` and `flutter_solo` name the plugin in the
+  “Install” section with a `yaml` block with the version, and so do the
+  translations: the core README names `async_job_lints`, the READMEs of `solo`
+  and `flutter_solo` name `solo_lints`. For `solo` and `flutter_solo` the
+  README guard checks the block's version against the `analysis_options.yaml`
+  of their example; for `async_job` there is nothing to check against: the
+  guard holds only the block's form. Therefore a `solo_lints` release with a
+  new minor version edits the version in the examples, in the two READMEs and
+  their translations in one commit, and the same kind of `async_job_lints`
+  release edits the core README and its translation.
+- Markdown is wrapped to a width of **79 characters**, like all text in
+  `docs/`. What cannot be wrapped is not wrapped: a line overflowed by one
+  unbreakable word (a long URL, a link of the form `[текст](адрес)` or a code
+  span), a table row, a heading and a line inside a code block: code has its
+  own width, 80, held by `dart format`. An unbreakable word here is the same as
+  in `reflow.py`, otherwise the fill and the check diverge. Two blank lines in
+  a row outside a code block are also an error: on the site they merge into
+  one, and they can be noticed only in the source. The check for both is
+  `python3 tool/check_line_width.py` from the root, the guard is
   `tool/check_line_width_test.py`.
-- Поля класса объявляются выше конструктора: читатель сразу видит, с чем класс
-  работает. Правило действует и в коде, и во фрагментах в документации, включая
-  фрагменты на чужих пакетах.
-- Публичное API документируется dartdoc по-английски: что делает, когда
-  бросает, что возвращает при отмене. Примеры в dartdoc — минимальные
-  и компилируемые.
-- Ошибки: `StateError` на нарушение жизненного цикла (повторный `enqueueJob`
-  задачи), `ArgumentError` на неверный аргумент (политика без ключа). Проверки,
-  которые должны работать в release, делаются через `throw`, а не `assert`.
-- Модификаторы классов. Типы, которые пользователь получает от движка (`Job`,
-  `SoloJob`, `JobContext`, `SoloContext`, `SoloQueue`, `SoloAccumulator`,
-  `SoloLane`), — `abstract interface class`, реализации приватные; реализовать
-  их можно (моки, фейки), наследовать нельзя. Иерархии исходов — `sealed class`
-  с `final class` наследниками; так и `SoloPending` с вариантами, среди них
-  `SoloPendingLanes`. `SoloLaneId` — `final class` с приватным конструктором:
-  личность линии делает только линия, и фейк за линию себя не выдаст. Причины
-  отмены: открытые абстрактные `CancelReason` и `SoloCancelReason`, встроенные
-  наследники `final`; свои причины могут нести любые данные. Проверка по типу,
-  `name` — только для журнала, равенства по имени нет. Базовые классы
-  и миксины, которые пользователь наследует или подмешивает (`Solo`,
-  `SoloLanes`, `SoloStream`, `SoloListenable`, `SoloObserver`, `JobObserver`,
-  а также основы ядра `JobBase` и `JobContextBase`), — без `base` и `final`:
-  иначе наследники обязаны ставить `base`/`final`,
-  а `Mock implements MyController` перестаёт компилироваться. Общая база
-  контроллеров `SoloController` — `abstract class` с закрытым генеративным
-  конструктором `SoloController._`: наследуют её только классы библиотеки
-  `solo.dart` и её частей, а `implements` для фейков остаётся. `sealed`
-  и `final` не годятся: `SoloStream` из отдельной библиотеки `solo`
-  и `SoloListenable` из `flutter_solo` объявлены `on SoloController<S>`,
-  а миксин из другой библиотеки на запечатанный или финальный тип не встанет.
-- Именование: задача — `job`, хэндл — `Job<T>`, контекст — `ctx`, контроллер —
-  `Solo<S>` или `SoloLanes<S>`. Фабрики задач внутри контроллера — приватные
-  методы с суффиксом `Job`: `_closeCameraJob()`.
+- A class's fields are declared above the constructor: the reader immediately
+  sees what the class works with. The rule applies both in code and in
+  fragments in the documentation, including fragments on other packages.
+- Public API is documented with dartdoc in English: what it does, when it
+  throws, what it returns on cancellation. Examples in dartdoc are minimal and
+  compilable.
+- Errors: `StateError` for a lifecycle violation (a repeated `enqueueJob` of a
+  job), `ArgumentError` for an invalid argument (a policy without a key).
+  Checks that must work in release are done with `throw`, not `assert`.
+- Class modifiers. Types the user gets from the engine (`Job`, `SoloJob`,
+  `JobContext`, `SoloContext`, `SoloQueue`, `SoloAccumulator`, `SoloLane`) are
+  `abstract interface class`, the implementations are private; they can be
+  implemented (mocks, fakes) but not extended. Outcome hierarchies are
+  `sealed class` with `final class` subclasses; so is `SoloPending` with its
+  variants, among them `SoloPendingLanes`. `SoloLaneId` is a `final class` with
+  a private constructor: only a lane makes a lane's identity, and a fake cannot
+  pass itself off as a lane. Cancel reasons: the open abstract `CancelReason`
+  and `SoloCancelReason`, built-in subclasses `final`; custom reasons can carry
+  any data. The check is by type, `name` is only for the log, there is no
+  equality by name. Base classes and mixins that the user extends or mixes in
+  (`Solo`, `SoloLanes`, `SoloStream`, `SoloListenable`, `SoloObserver`,
+  `JobObserver`, and also the core foundations `JobBase` and `JobContextBase`)
+  are without `base` and `final`: otherwise subclasses are forced to put
+  `base`/`final`, and `Mock implements MyController` stops compiling. The
+  common base of controllers, `SoloController`, is an `abstract class` with a
+  private generative constructor `SoloController._`: only classes of the
+  `solo.dart` library and its parts extend it, and `implements` stays available
+  for fakes. `sealed` and `final` do not fit: `SoloStream` from a separate
+  `solo` library and `SoloListenable` from `flutter_solo` are declared
+  `on SoloController<S>`, and a mixin from another library cannot be applied on
+  a sealed or final type.
+- Naming: a job is `job`, the handle is `Job<T>`, the context is `ctx`, the
+  controller is `Solo<S>` or `SoloLanes<S>`. Job factories inside a controller
+  are private methods with the suffix `Job`: `_closeCameraJob()`.
 
-## Тесты
+## Tests
 
-- `dart test` из `packages/async_job`, из `packages/solo`,
-  из `packages/async_job_lints` и из `packages/solo_lints`. Тесты примера —
-  `dart test` из `packages/solo/example/`. Тесты Flutter-пакета —
-  `flutter test` из `packages/flutter_solo`, его примера — `flutter test`
-  из `packages/flutter_solo/example/`.
-- Правишь то, как плагины регистрируют правила, — гоняй
-  `python3 tool/plugin_probe.py` и на полу:
-  `PATH=~/fvm/versions/3.38.1/bin:$PATH`. Гейт гоняет зонд только на свежем
-  stable.
-- Асинхронность тестируется через `FakeAsync` (`package:fake_async`), время
-  сдвигается явно. Исключение — тесты `async_job` на настоящих миллисекундах:
-  они остаются по решению 82 из `docs/settled.md` и переходят на `fakeAsync`
-  по мере правки там, где важен порядок.
-- Порядок событий проверяется по журналу: тестовый контроллер собирает через
-  observer и хуки упорядоченный список строк, тест сравнивает список целиком.
-  Это ловит ошибки порядка, которые не ловят проверки конечного состояния.
-- Один сценарий — один `test`, имя описывает ситуацию, а не ожидание:
-  `'close after 150 ms while child is running'`.
-- Тестовая иерархия состояний с объединёнными интерфейсами
-  (`InitialAndPreparing`, `PreparingAndWorking`) переиспользуется для всех
-  тестов `solo`.
+- `dart test` from `packages/async_job`, from `packages/solo`, from
+  `packages/async_job_lints` and from `packages/solo_lints`. The example's
+  tests are `dart test` from `packages/solo/example/`. The Flutter package's
+  tests are `flutter test` from `packages/flutter_solo`, its example's are
+  `flutter test` from `packages/flutter_solo/example/`.
+- If you change how the plugins register rules, run
+  `python3 tool/plugin_probe.py` on the floor too:
+  `PATH=~/fvm/versions/3.38.1/bin:$PATH`. The gate runs the probe only on the
+  latest stable.
+- Asynchrony is tested with `FakeAsync` (`package:fake_async`), time is
+  advanced explicitly. The exception is the `async_job` tests on real
+  milliseconds: they stay under decision 82 of `docs/settled.md` and move to
+  `fakeAsync` as they are edited where order matters.
+- The order of events is checked by a log: the test controller collects an
+  ordered list of strings through the observer and hooks, the test compares the
+  whole list. This catches ordering errors that checks of the final state do
+  not catch.
+- One scenario is one `test`, the name describes the situation, not the
+  expectation: `'close after 150 ms while child is running'`.
+- The test hierarchy of states with combined interfaces (`InitialAndPreparing`,
+  `PreparingAndWorking`) is reused for all `solo` tests.
 
-## Документация проекта
+## Project documentation
 
-- `docs/handoff.md` — текущее состояние, всегда актуален.
-- `docs/review-bar.md` — планка находок: что считать дефектом; её читает судья
-  находок ревью. Пожелания владельца — задачи трекера, раздел «Трекер»
-  `AGENTS.md`.
-- `docs/architecture.md` — редко меняющееся устройство.
-- `docs/settled.md` — решения «оставить» и «не делать», которые ревьюер без них
-  поднял бы снова; бриф полного ревью велит его прочитать.
-- `docs/ru/<пакет>/` — русские переводы публичных документов пакета, страниц
-  `doc/` и `CHANGELOG.md`, кроме README: тот лежит рядом с оригиналом и закрыт
-  `.pubignore`.
-- Запись `CHANGELOG.md` — одна фраза о том, что изменилось: «`ctx.wait` is
-  renamed to `ctx.abandonable`.» Остальное читатель выводит из кода. Вторая
-  фраза стоит только там, где без неё изменение не увидеть или не пережить: код
-  собирается, а ведёт себя иначе, или замена не сводится к переименованию.
-  Миграцию из одного переименования не пишут, и метки `Migrating.` в записях
-  нет. Зачем так сделано, как было раньше и как это устроено, в список не идёт:
-  это дело страниц `doc/`, и запись ведёт в нужный раздел ссылкой «See …».
-  Исправление того, чего в прошлом выпуске не было, в список не попадает:
-  читатель обновляется с выпуска, а не с дерева. Пакет не пересказывает
-  изменения пакета под собой: одна фраза в начале раздела ведёт в его список,
-  а строкой повторены только переименования, которые заденут код любого
-  пользователя. Пункты списка стоят вплотную, без пустых строк. Разделы
-  выпущенных версий остаются как выпущены.
-- Версии `async_job`, `solo` и `flutter_solo` с 1.0.0 — строгий semver, как
-  обещает раздел «Versions» их README. Исправление, которое не трогает
-  публичный API, выходит патчем; новый класс, член или необязательный
-  параметр — минором; удаление, переименование, смена сигнатуры или описанного
-  поведения — только мажором, как и новое значение публичного перечисления или
-  новый подкласс запечатанного класса (`Outcome`, `SoloPending`): исчерпывающий
-  `switch` у пользователя перестаёт компилироваться. `CancelReason` открыт,
-  новая причина — минор. Номер выпуска выбирают по разделу «Unreleased»: есть
-  «Breaking changes» или «Changes you will see on upgrade» — мажор, есть
-  «Added», «Deprecated» или «Engine protocol» — минор, иначе патч. Член,
-  который уходит, сначала получает `@Deprecated` с именем замены в миноре,
-  а удаляется в следующем мажоре. Новый член класса или миксина, от которого
-  наследуются пользователи (`Solo`, наблюдатели, `SoloListenable`), ломает их
-  одноимённый член, а новый член `Job`, `JobContext` или `SoloContext` — фейк,
-  который реализует интерфейс вручную: такой минор называет новые члены
-  в `CHANGELOG.md`. Публичный API — то, что экспортируют библиотеки в `lib/`
-  вне `lib/src/`, кроме протокола движка; текст ошибок и отладочного вывода
-  в него не входит. Протокол движка — то, что добавляет
-  `package:async_job/engine.dart`: `JobBase`, `JobContextBase`, `JobStatus`
-  и их защищённые члены. Его правка, даже ломающая, — минор с разделом «Engine
-  protocol» в `CHANGELOG.md` ядра; туда же повторяется правка типа
-  из `async_job.dart`, на которую движок обязан ответить, как член
-  `JobContext`, который движок переопределяет; движки `solo` и scopo держат
-  `async_job` в пределах минора (`>=1.0.0 <1.1.0`) и выходят с каждым минором
-  ядра; выпуск `solo` под минор ядра — минор `solo`. Мажор `async_job` тянет
-  мажор `solo` и `flutter_solo`, мажор `solo` — мажор `flutter_solo`: верхние
-  пакеты реэкспортируют нижние. `async_job_lints` и `solo_lints` под правило
-  не подпадают, пока они 0.x: минор `async_job_lints` — ломающий для
-  `solo_lints`, и `solo_lints` выходит под него своим выпуском.
-- `docs/records/` — история: каталог на месяц (`2026-09/`), в нём файлы
-  `YYYY-MM-DD-name-kind.md` с шапкой о состоянии. Правила именования и шапка
-  описаны в `AGENTS.md`.
-- Ревью: вердикт в конце каждой находки отдельным абзацем, не больше одного,
-  проза не трогается.
-- `tool/check_translations.py` — сверка переводов с оригиналами: порядок
-  заголовков, число блоков кода, код внутри блоков без комментариев и форма
-  прозы вокруг них — под каждым заголовком столько же абзацев, пунктов списка
-  и строк таблицы, сколько в оригинале, и на тех же местах. Он же следит, чтобы
-  тире в переводе было длинным: тире ставится по правилам пунктуации, в прозе
-  и в комментариях фрагментов, а скрипт краснит на коротком тире вне диапазона
-  чисел и на дефисе между пробелами в прозе. Запускать из корня после любой
-  правки публичного документа; список пар задан в самом скрипте, в `PAIRS`:
-  README и `CHANGELOG.md` четырёх пакетов и страницы `doc/` трёх, у которых они
-  есть.
-- `tool/check_doc_shape.py` — правило «секция начинается с кода»: после
-  заголовка в пределах десяти строк прозы должен быть блок кода или таблица.
-  Освобождены заголовок страницы, контейнерный раздел (следом идёт более
-  глубокий заголовок) и раздел короче десяти строк — это указатель,
-  а не объяснение. Проверяется только английская сторона: перевод повторяет
-  форму оригинала, и за этим следит `check_translations.py`. Устройство
-  публичных документов — в `2026-09-11[16]-docs-structure-design.md`. Второе
-  правило того же скрипта — пометка попытки: первый блок `dart` под заголовком
-  `The first attempt` открывается строкой `// The first attempt: ` и тем, что
-  в этом коде ломается, а под `Первая попытка` — строкой `// Первая попытка: `.
-  Код попытки неверен нарочно, и читатель, попавший на блок из поиска или
-  по ссылке, узнаёт это до кода, а не после. Это правило проверяется на обеих
-  сторонах: `check_translations.py` сравнивает код без комментариев. Тесты
-  страниц (`page_code.dart`) пометку не видят, как не видят и `// ignore:`
-  в тесте, а стенды по документам адресуют блок без объявленного имени
-  по первой строке, то есть по пометке.
-- `tool/check_dartdoc.py` — форма публичного dartdoc четырёх пакетов, решение
-  103 из `docs/settled.md`: первый абзац — одна фраза, абзац прозы не длиннее
-  десяти строк, весь блок вместе с кодом — не длиннее тридцати. Публичным
-  считается блок `///` в нулевой колонке или на два пробела внутри объявления
-  верхнего уровня, если ни у члена, ни у объявления имя не начинается с `_`;
-  `example/` и `test/` не проверяются. Пороги — `PARAGRAPH` и `BLOCK` в самом
-  скрипте, сторож — `tool/check_dartdoc_test.py`. Без порогов длину не держит
-  ничто.
-- `tool/check_page_code.py` — пять копий `test/support/page_code.dart`
-  (`async_job`, `solo`, пример `solo`, `flutter_solo`, приложение
-  `flutter_solo/camera_example`) совпадают с первой байт в байт, кроме шапки:
-  у каждой копии свой комментарий, называющий остальные. Пакеты не делят
-  тестовый код, и правка, дошедшая до четырёх копий, оставила бы пятый пакет
-  сверять страницы по старому правилу, зелёным.
-- Страница частых ошибок `solo`, `doc/mistakes.md`, показывает в каждом разделе
-  сперва неверный код, потом верный. Над неверным блоком строка «Don't do
-  this:», и блок открывается строкой `// Wrong: ` и тем, что в этом коде
-  ломается; над верным — строка «Do this:». В переводе «Так не делайте:»,
-  `// Неверно: ` и «Делайте так:». Неверный блок дословно цитирует попытку
-  из раздела, куда ведёт первая ссылка раздела, верный — ответ оттуда же. Пар
-  в разделе бывает и больше одной: первый показывает ожидание и в теле,
-  и в уборке, обе пары из одной попытки и одного ответа. Держит это
-  `mistakes_page_test.dart`, метки и пометку — на обеих сторонах; число пар
-  каждого раздела записано в нём, и пары должны стоять в том же порядке, что их
-  отрезки в попытке и в ответе. Без комментариев неверный блок не может быть
-  отрезком ответа, а верный — отрезком попытки: комментарии у попытки и ответа
-  свои, и блок, потерявший саму правку, иначе отличался бы от другой стороны
-  одним комментарием. `page_code.dart` пометку `// Wrong:` не знает, её снимает
-  сам сторож; он же убирает из блока пустые строки, чтобы `page_code.dart`
-  искал блок целиком, одним отрезком строк, а не по кускам.
-- Ссылка в публичном документе полная: ведёт туда, о чём говорит фраза, —
-  в раздел по якорю, а на страницу целиком, только когда речь о всей
-  странице, — и называет это место заголовком, как он написан, а не урезанным
-  именем страницы. Раздел другой страницы назван вместе со страницей: «раздел
+- `docs/review-bar.md` is the bar for findings: what counts as a defect; the
+  judge of review findings reads it. The owner's wishes are tasks of the
+  maintainer's tracker.
+- `docs/architecture.md` is the rarely changing structure.
+- `docs/settled.md` holds the “leave” and “won't do” decisions that a reviewer
+  would raise again without them; the full review brief tells the reviewer to
+  read it.
+- `docs/ru/<package>/` holds the Russian translations of a package's public
+  documents, the `doc/` pages and `CHANGELOG.md`, except the README: that one
+  lives next to the original and is excluded by `.pubignore`.
+- A `CHANGELOG.md` entry is one sentence about what changed: “`ctx.wait` is
+  renamed to `ctx.abandonable`.” The reader infers the rest from the code. A
+  second sentence stands only where without it the change cannot be seen or
+  survived: the code compiles but behaves differently, or the replacement does
+  not come down to a rename. A migration is not written for a single rename,
+  and there is no `Migrating.` label in entries. Why it was done this way, how
+  it was before and how it works do not go into the list: that is the business
+  of the `doc/` pages, and the entry leads to the right section with a “See …”
+  link. A fix of something that was not in the previous release does not get
+  into the list: the reader upgrades from a release, not from the tree. A
+  package does not retell the changes of the package below it: one sentence at
+  the beginning of the section leads to its list, and only renames that will
+  affect any user's code are repeated as lines. List items stand tight, without
+  blank lines. Sections of released versions stay as released.
+- Versions of `async_job`, `solo` and `flutter_solo` since 1.0.0 are strict
+  semver, as the “Versions” section of their READMEs promises. A fix that does
+  not touch the public API comes out as a patch; a new class, member or
+  optional parameter as a minor; a removal, rename, change of signature or of
+  documented behavior only as a major, as does a new value of a public enum or
+  a new subclass of a sealed class (`Outcome`, `SoloPending`): the user's
+  exhaustive `switch` stops compiling. `CancelReason` is open, a new reason is
+  a minor. The release number is chosen by the “Unreleased” section: if there
+  are “Breaking changes” or “Changes you will see on upgrade”, a major; if
+  there are “Added”, “Deprecated” or “Engine protocol”, a minor; otherwise a
+  patch. A member that is leaving first gets `@Deprecated` with the name of the
+  replacement in a minor, and is removed in the next major. A new member of a
+  class or mixin that users extend (`Solo`, observers, `SoloListenable`) breaks
+  their member of the same name, and a new member of `Job`, `JobContext` or
+  `SoloContext` breaks a fake that implements the interface by hand: such a
+  minor names the new members in `CHANGELOG.md`. The public API is what the
+  libraries in `lib/` outside `lib/src/` export, except the engine protocol;
+  the text of errors and debug output is not part of it. The engine protocol is
+  what `package:async_job/engine.dart` adds: `JobBase`, `JobContextBase`,
+  `JobStatus` and their protected members. An edit to it, even a breaking one,
+  is a minor with an “Engine protocol” section in the core's `CHANGELOG.md`; an
+  edit to a type from `async_job.dart` that the engine must answer is repeated
+  there too, such as a member of `JobContext` that the engine overrides; the
+  engines `solo` and scopo keep `async_job` within a minor (`>=1.0.0 <1.1.0`)
+  and come out with every minor of the core; a `solo` release for a core minor
+  is a `solo` minor. A major of `async_job` pulls a major of `solo` and
+  `flutter_solo`, a major of `solo` pulls a major of `flutter_solo`: the upper
+  packages re-export the lower ones. `async_job_lints` and `solo_lints` do not
+  fall under the rule while they are 0.x: a minor of `async_job_lints` is
+  breaking for `solo_lints`, and `solo_lints` comes out for it with its own
+  release.
+- The history of the work — designs, plans, reports and reviews — is kept by
+  the maintainer outside the repository; public documents do not link to it.
+- Review: the verdict at the end of each finding as a separate paragraph, no
+  more than one, the prose is not touched.
+- `tool/check_translations.py` checks translations against the originals: the
+  order of headings, the number of code blocks, the code inside blocks without
+  comments, and the shape of the prose around them: under each heading as many
+  paragraphs, list items and table rows as in the original, and in the same
+  places. It also makes sure the dash in a translation is long: the dash is
+  placed by the rules of punctuation, in prose and in fragment comments, and
+  the script turns red on a short dash outside a number range and on a hyphen
+  between spaces in prose. Run it from the root after any edit to a public
+  document; the list of pairs is set in the script itself, in `PAIRS`: the
+  README and `CHANGELOG.md` of four packages and the `doc/` pages of the three
+  that have them.
+- `tool/check_doc_shape.py` enforces the rule “a section starts with code”:
+  after a heading, within ten lines of prose there must be a code block or a
+  table. Exempt are the page heading, a container section (a deeper heading
+  follows) and a section shorter than ten lines: that is an index, not an
+  explanation. Only the English side is checked: the translation repeats the
+  shape of the original, and `check_translations.py` watches over that. The
+  structure of public documents is in
+  `2026-09-11[16]-docs-structure-design.md`. The second rule of the same script
+  is the attempt marker: the first `dart` block under the heading
+  `The first attempt` opens with the line `// The first attempt: ` and what
+  breaks in this code, and under `Первая попытка` with the line
+  `// Первая попытка: `. The attempt's code is wrong on purpose, and a reader
+  who lands on the block from a search or a link learns this before the code,
+  not after. This rule is checked on both sides: `check_translations.py`
+  compares code without comments. Page tests (`page_code.dart`) do not see the
+  marker, just as they do not see `// ignore:` in a test, and the benches over
+  documents address a block without a declared name by its first line, that is,
+  by the marker.
+- `tool/check_dartdoc.py` checks the shape of the public dartdoc of four
+  packages, decision 103 of `docs/settled.md`: the first paragraph is one
+  sentence, a prose paragraph is no longer than ten lines, the whole block
+  together with code is no longer than thirty. A `///` block counts as public
+  at column zero or two spaces inside a top-level declaration, if neither the
+  member's nor the declaration's name starts with `_`; `example/` and `test/`
+  are not checked. The thresholds are `PARAGRAPH` and `BLOCK` in the script
+  itself, the guard is `tool/check_dartdoc_test.py`. Without thresholds nothing
+  holds the length.
+- `tool/check_page_code.py` checks that the five copies of
+  `test/support/page_code.dart` (`async_job`, `solo`, the `solo` example,
+  `flutter_solo`, the app `flutter_solo/camera_example`) match the first byte
+  for byte, except the header: each copy has its own comment naming the others.
+  The packages do not share test code, and an edit that reached four copies
+  would leave the fifth package checking pages by the old rule, green.
+- The `solo` page of common mistakes, `doc/mistakes.md`, shows in each section
+  first the wrong code, then the right one. Above the wrong block is the line
+  “Don't do this:”, and the block opens with the line `// Wrong: ` and what
+  breaks in this code; above the right one is the line “Do this:”. In the
+  translation they are “Так не делайте:”, `// Неверно: ` and “Делайте так:”.
+  The wrong block quotes verbatim the attempt from the section the section's
+  first link leads to, the right one the answer from the same place. A section
+  can have more than one pair: the first shows a wait both in the body and in
+  the cleanup, both pairs from one attempt and one answer. This is held by
+  `mistakes_page_test.dart`, the labels and the marker on both sides; the
+  number of pairs in each section is recorded in it, and the pairs must stand
+  in the same order as their excerpts in the attempt and in the answer. Without
+  comments the wrong block cannot be an excerpt of the answer, nor the right
+  one an excerpt of the attempt: the attempt and the answer have their own
+  comments, and a block that lost the edit itself would otherwise differ from
+  the other side by a single comment. `page_code.dart` does not know the
+  `// Wrong:` marker; the guard itself strips it; it also removes blank lines
+  from the block so that `page_code.dart` searches for the block whole, as one
+  run of lines, not in pieces.
+- A link in a public document is complete: it leads to what the sentence speaks
+  about (to a section by anchor, and to a whole page only when the whole page
+  is meant) and names that place by its heading as written, not by a shortened
+  page name. A section of another page is named together with the page: “раздел
   `[«Почему задачу отменили»](outcomes.md#почему-задачу-отменили)` страницы
-  об исходах». По ссылке на страницу целиком нужное место приходится искать
-  на всей странице. Английская страница ссылается на другой пакет адресом
-  на GitHub, потому что pub.dev показывает пакет без соседей; русская —
-  относительной ссылкой на русскую страницу, `../async_job/cleanup.md`.
-- Ссылки между пакетами идут вниз, по направлению зависимостей: `solo` построен
-  на `async_job`, `flutter_solo` — на `solo`. Страница `doc/` объясняет свой
-  пакет читателю, у которого пакета над ним может не быть вовсе, поэтому
-  в документы пакета над собой она не ведёт. Назвать его примером можно —
-  «`solo`, построенный на этом ядре, …», — а объяснение своего страница держит
-  у себя. README — лицо пакета и знакомит с семейством: он советует пакет над
-  собой тому, кому тот нужен, и может вести в его README, как README `solo`
-  ведёт к `flutter_solo` за `SoloSelector`.
-- `tool/check_links.py` — ссылки ведут туда, где что-то есть: файл существует,
-  а якорь совпадает с заголовком целевой страницы. Якорь слаггируется как
-  на GitHub, повторяющийся заголовок получает хвост `-1`, `-2`. Внешние ссылки
-  и ссылки внутри блоков кода не проверяются, `docs/records/` — тоже. Ссылка
-  на сам репозиторий на GitHub (`https://github.com/vi-k/solo/blob/main/…`)
-  не внешняя, а абсолютная, и проверяется как относительная: файл и раздел
-  за ней лежат в этом дереве. Ещё он ловит страницу `doc/` или её перевод,
-  которая ведёт в документ пакета над своим; какой пакет над каким, скрипт
-  читает из `dependencies` в `pubspec.yaml`, README не проверяет. Сторож —
-  `tool/check_links_test.py`, шаг в задании `docs` гейта.
-- `tool/build_site.py` — собирает страницы сайта из README, `CHANGELOG.md`
-  и `doc/` пакетов, а русские — из `README.ru.md` и `docs/ru/<пакет>/`,
-  в `site/src/content/docs/`. Список изменений — страница `<пакет>/changelog/`
-  на обоих языках и последний пункт своей группы в боковом меню. Заголовка `#`
-  у него нет, поэтому имя страницы, «Changelog» и «Список изменений», даёт
-  скрипт; ссылка на `CHANGELOG.md`, относительная или адресом на GitHub, ведёт
-  на эту страницу. Эти страницы генерируемые и не под гитом: источник правды —
-  сами пакеты. Скрипт снимает заголовок `#` в frontmatter, который нужен
-  Starlight, и переписывает ссылки между файлами в ссылки между страницами.
-  Относительная ссылка читается от своего файла, как её читает GitHub, а адрес
-  репозитория на GitHub становится страницей сайта вместе с якорем. Абзац
-  прозы, который ссылается только на ту самую страницу, где стоит, — «Also on
-  the documentation site» у README — на сайт не попадает. Сторож —
-  `tool/build_site_test.py`, шаг в задании `docs` гейта. Настройки —
-  `site/site.json`, их читают и скрипт, и конфиг Astro. Подробности —
-  `site/README.md`.
-- `tool/archive_floor.py` — гейт, повторённый из архивов и на полу: `stage`
-  раскладывает то, что загрузил бы `dart pub publish`, `run` прогоняет
-  раскладку на SDK из PATH и требует, чтобы это был пол из `pubspec.yaml`.
-  Задание `floor` гейта; порядок и границы — в разделе «Проверки» `AGENTS.md`.
-  Сторож разбора — `tool/archive_floor_test.py`, шаг в задании `docs`.
-  Запускать перед выпуском и после правки зависимостей или пола.
-- `tool/doc_snippets.py` — стенды для фрагментов `doc/vs-bloc.md`: режет код
-  прямо из markdown и собирает запускаемые файлы против bloc и против
-  локального `solo`. Запускать после любой правки фрагментов или трасс в этом
-  документе и в его переводе. Драйверы идут на виртуальном времени: `main`
-  каждому даёт сам скрипт, он прогоняет сценарий драйвера под `FakeAsync`.
-  Процитированное в прозе держит список `QUOTED`: сборка падает, если такого
-  код-спана нет на странице или в переводе, а драйвер — если его прогон этого
-  не напечатал. Число, названное в прозе словами, держит список `SAID` вместе
-  со сторожем драйвера. Блок страницы, который не взял ни один драйвер, тоже
-  роняет сборку.
-- `tool/adapter_snippets.py` — стенд для `doc/riverpod-and-bloc.md` ядра:
-  собирает фрагменты против путевого `async_job` и самых свежих riverpod 3
-  не ниже 3.5, bloc 9, http и dio, задание `snippets` гейта. Запускать после
-  любой правки кода или трасс страницы. Разделы о riverpod и bloc идут
-  на виртуальном времени с раннером `tool/doc_snippets.py`, раздел о запросе —
-  на настоящем, с сервером на сыром сокете. Сказанное в прозе держат сторожа
-  драйверов, в том числе на вариантах блока со снятой строкой; блок страницы,
-  который не взял ни один драйвер, роняет сборку.
-- `tool/flutter_snippets.py` — стенд для README пакета `flutter_solo` и его
-  `packages/flutter_solo/doc/mixins.md`
-  и `packages/flutter_solo/doc/testing.md`, заодно и для быстрого старта README
-  `solo`: собирает их фрагменты в виджетные тесты, задание `flutter` гейта.
-  Запускать после любой правки кода в этих документах. Блок README
-  `flutter_solo`, `mixins.md` или `testing.md`, который не взял ни один
-  драйвер, роняет сборку; из README `solo` стенд берёт только два блока
-  быстрого старта. Импортов сверх показанных на странице драйвер README
-  не добавляет, кроме `flutter_test`.
+  об исходах”. With a link to a whole page, the needed place has to be searched
+  for across the whole page. An English page links to another package by a
+  GitHub address, because pub.dev shows a package without its neighbors; a
+  Russian page links with a relative link to the Russian page,
+  `../async_job/cleanup.md`.
+- Links between packages go down, in the direction of dependencies: `solo` is
+  built on `async_job`, `flutter_solo` on `solo`. A `doc/` page explains its
+  package to a reader who may not have the package above it at all, so it does
+  not lead into the documents of the package above itself. It may name that
+  package as an example (“`solo`, built on this core, …”), but the page keeps
+  the explanation of its own subject with itself. The README is the face of the
+  package and introduces the family: it recommends the package above itself to
+  whoever needs it, and may lead into its README, as the `solo` README leads to
+  `flutter_solo` for `SoloSelector`.
+- `tool/check_links.py` checks that links lead where something exists: the file
+  exists, and the anchor matches a heading of the target page. The anchor is
+  slugged as on GitHub, a repeated heading gets the suffix `-1`, `-2`. External
+  links and links inside code blocks are not checked. A link to the repository
+  itself on GitHub (`https://github.com/vi-k/solo/blob/main/…`) is not external
+  but absolute, and is checked as a relative one: the file and section behind
+  it live in this tree. It also catches a `doc/` page or its translation that
+  leads into a document of the package above its own; which package is above
+  which, the script reads from `dependencies` in `pubspec.yaml`; it does not
+  check READMEs. The guard is `tool/check_links_test.py`, a step in the `docs`
+  job of the gate.
+- `tool/build_site.py` builds the site pages from the packages' README,
+  `CHANGELOG.md` and `doc/`, and the Russian ones from `README.ru.md` and
+  `docs/ru/<package>/`, into `site/src/content/docs/`. The changelog is the
+  page `<package>/changelog/` in both languages and the last item of its group
+  in the sidebar. It has no `#` heading, so the page name, “Changelog” and
+  “Список изменений”, is given by the script; a link to `CHANGELOG.md`,
+  relative or by a GitHub address, leads to this page. These pages are
+  generated and not under git: the source of truth is the packages themselves.
+  The script moves the `#` heading into the frontmatter, which Starlight needs,
+  and rewrites links between files into links between pages. A relative link is
+  read from its own file, as GitHub reads it, and the repository's GitHub
+  address becomes a site page together with the anchor. A prose paragraph that
+  links only to the very page it stands on (“Also on the documentation site” in
+  the README) does not get onto the site. The guard is
+  `tool/build_site_test.py`, a step in the `docs` job of the gate. The settings
+  are `site/site.json`; both the script and the Astro config read them. Details
+  are in `site/README.md`.
+- `tool/archive_floor.py` is the gate, repeated from the archives and on the
+  floor: `stage` lays out what `dart pub publish` would upload, `run` runs the
+  layout on the SDK from PATH and requires it to be the floor from
+  `pubspec.yaml`. It is the `floor` job of the gate; the order and boundaries
+  are in the “Checks” section of `AGENTS.md`. The guard of the parsing is
+  `tool/archive_floor_test.py`, a step in the `docs` job. Run it before a
+  release and after an edit to dependencies or the floor.
+- `tool/doc_snippets.py` is the benches for the fragments of `doc/vs-bloc.md`:
+  it cuts code straight from the markdown and builds runnable files against
+  bloc and against the local `solo`. Run it after any edit to fragments or
+  traces in this document and in its translation. The drivers run on virtual
+  time: the script itself gives each one its `main`, and it runs the driver's
+  scenario under `FakeAsync`. What is quoted in prose is held by the `QUOTED`
+  list: the build fails if such a code span is not on the page or in the
+  translation, and the driver fails if its run did not print it. A number named
+  in prose in words is held by the `SAID` list together with the driver's
+  guard. A page block that no driver took also fails the build.
+- `tool/adapter_snippets.py` is the bench for the core's
+  `doc/riverpod-and-bloc.md`: it builds the fragments against the path
+  `async_job` and the latest riverpod 3 no lower than 3.5, bloc 9, http and
+  dio, the `snippets` job of the gate. Run it after any edit to the page's code
+  or traces. The sections on riverpod and bloc run on virtual time with the
+  runner from `tool/doc_snippets.py`, the section on the request on real time,
+  with a server on a raw socket. What is said in prose is held by the drivers'
+  guards, including on variants of a block with a line removed; a page block
+  that no driver took fails the build.
+- `tool/flutter_snippets.py` is the bench for the README of the `flutter_solo`
+  package and its `packages/flutter_solo/doc/mixins.md` and
+  `packages/flutter_solo/doc/testing.md`, and along the way for the quick start
+  of the `solo` README: it builds their fragments into widget tests, the
+  `flutter` job of the gate. Run it after any edit to code in these documents.
+  A block of the `flutter_solo` README, `mixins.md` or `testing.md` that no
+  driver took fails the build; from the `solo` README the bench takes only the
+  two quick start blocks. The README driver adds no imports beyond those shown
+  on the page, except `flutter_test`.
 
 ## Git
 
-- Ветка `main`, без PR. Мерж прямо в `main`.
-- Conventional Commits, по-английски: `feat:`, `fix:`, `docs:`, `test:`,
-  `refactor:`, `chore:`, `build:`. Область в скобках по желанию:
+- Branch `main`, no PRs. Merge straight into `main`.
+- Conventional Commits, in English: `feat:`, `fix:`, `docs:`, `test:`,
+  `refactor:`, `chore:`, `build:`. A scope in parentheses is optional:
   `feat(queue): ...`.
-- Один коммит — одна логическая правка вместе с её тестами и документами.
-- Чужие правки в дереве не коммитить. Файлы вроде `.DS_Store` игнорируются
-  через `.gitignore`.
-- Публикация на pub.dev — только по правилам из `AGENTS.md`.
+- One commit is one logical change together with its tests and documents.
+- Do not commit other people's changes in the tree. Files like `.DS_Store` are
+  ignored through `.gitignore`.
+- Publishing to pub.dev only under the rules of `AGENTS.md`.
