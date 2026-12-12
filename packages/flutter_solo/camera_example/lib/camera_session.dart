@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:camera/camera.dart';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_solo/flutter_solo.dart';
 
 import 'camera_lights.dart';
@@ -33,17 +34,24 @@ final class CameraSession extends Solo<CameraState> {
 
   /// Asks the platform what the cameras of the device can light, and
   /// opens the first of them; with a camera open already it does nothing.
-  Job<void> open() => enqueue<CameraState, void>((ctx) async {
-    if (ctx.state is Ready) return;
-    ctx.emit(const Opening());
-    final cameras = await ctx.join(availableCameras);
-    if (cameras.isEmpty) {
-      ctx.emit(const NoCamera());
-      return;
-    }
-    _lights = await ctx.join(() => CameraLights.ask(cameras));
-    await _initialize(ctx, cameras.first);
-  });
+  ///
+  /// A list of the cameras the platform fails to give is [Broken], as a
+  /// failed opening is, and the error goes no further: the screen shows it.
+  Job<void> open() => enqueue<CameraState, void>(
+    (ctx) async {
+      if (ctx.state is Ready) return;
+      ctx.emit(const Opening());
+      final cameras = await ctx.join(availableCameras);
+      if (cameras.isEmpty) {
+        ctx.emit(const NoCamera());
+        return;
+      }
+      _lights = await ctx.join(() => CameraLights.ask(cameras));
+      await _initialize(ctx, cameras.first);
+    },
+    isExpectedError: _isPlatformError,
+    ifFailed: _brokenIfOpening,
+  );
 
   /// Takes a picture and hands it to [onCaptured]; a tap during a shot
   /// gets the shot that is under way.
@@ -268,7 +276,7 @@ final class CameraSession extends Solo<CameraState> {
     _suspended = null;
     ctx.emit(const Opening());
     await _initialize(ctx, description);
-  });
+  }, ifFailed: _brokenIfOpening);
 
   /// Stops a recording and hands it to [onCaptured], then frees the camera
   /// on the platform; the job ends once the platform has.
@@ -313,11 +321,19 @@ final class CameraSession extends Solo<CameraState> {
   /// is [Broken]. A camera the platform has created is let go; a create
   /// that failed leaves the plugin's controller on [_noCamera], with
   /// nothing to let go.
+  ///
+  /// A cancellation during the opening, from a [close] without a [release]
+  /// before it, comes out of `join` once the camera is open: the release is
+  /// registered before the wait, and dropped where the state takes the
+  /// camera.
   Future<void> _initialize(
     SoloContext<CameraState, CameraState> ctx,
     CameraDescription description,
   ) async {
     final camera = CameraController(description, ResolutionPreset.medium);
+    final dropRelease = ctx.onDiscard(() async {
+      if (camera.cameraId != _noCamera) await camera.dispose();
+    });
     try {
       await ctx.join(camera.initialize);
     } on CameraException catch (error) {
@@ -329,6 +345,8 @@ final class CameraSession extends Solo<CameraState> {
       return;
     }
     _watch(camera);
+    ctx.check();
+    dropRelease();
     ctx.emit(
       Ready(camera: camera, flash: camera.value.flashMode, recording: false),
     );
@@ -396,3 +414,18 @@ const _denials = {
   'AudioAccessDeniedWithoutPrompt',
   'AudioAccessRestricted',
 };
+
+/// What `availableCameras` throws when the platform fails:
+/// `camera_avfoundation` gives a `CameraException`, and
+/// `camera_android_camerax` lets out the `PlatformException` of a CameraX
+/// that failed to start.
+bool _isPlatformError(Object error) =>
+    error is CameraException || error is PlatformException;
+
+/// A failed opening leaves no spinner: the screen shows [Broken], with
+/// Retry.
+CameraState _brokenIfOpening(
+  CameraState state,
+  Object error,
+  StackTrace stackTrace,
+) => state is Opening ? Broken(error) : state;

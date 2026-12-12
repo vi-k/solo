@@ -911,7 +911,7 @@ Job<void> resume() => enqueue<CameraState, void>((ctx) async {
   _suspended = null;
   ctx.emit(const Opening());
   await _initialize(ctx, description);
-});
+}, ifFailed: _brokenIfOpening);
 ```
 
 `suspend()` выдаёт `Closed` до начала освобождения, и экран убирает превью:
@@ -1167,17 +1167,30 @@ Galaxy A55 вернул бы сам, тоже освобождается: оши
 заново, потому что без записи камера получает новый `id`:
 
 ```dart
-Job<void> open() => enqueue<CameraState, void>((ctx) async {
-  if (ctx.state is Ready) return;
-  ctx.emit(const Opening());
-  final cameras = await ctx.join(availableCameras);
-  if (cameras.isEmpty) {
-    ctx.emit(const NoCamera());
-    return;
-  }
-  _lights = await ctx.join(() => CameraLights.ask(cameras));
-  await _initialize(ctx, cameras.first);
-});
+Job<void> open() => enqueue<CameraState, void>(
+  (ctx) async {
+    if (ctx.state is Ready) return;
+    ctx.emit(const Opening());
+    final cameras = await ctx.join(availableCameras);
+    if (cameras.isEmpty) {
+      ctx.emit(const NoCamera());
+      return;
+    }
+    _lights = await ctx.join(() => CameraLights.ask(cameras));
+    await _initialize(ctx, cameras.first);
+  },
+  isExpectedError: _isPlatformError,
+  ifFailed: _brokenIfOpening,
+);
+
+bool _isPlatformError(Object error) =>
+    error is CameraException || error is PlatformException;
+
+CameraState _brokenIfOpening(
+  CameraState state,
+  Object error,
+  StackTrace stackTrace,
+) => state is Opening ? Broken(error) : state;
 
 Future<void> _initialize(
   SoloContext<CameraState, CameraState> ctx,
@@ -1229,7 +1242,10 @@ Job<void> switchCamera() => enqueue<Ready, void>((ctx) async {
 `_initialize` приложения — в разделе [Отказ в разрешении](#отказ-в-разрешении).
 
 Камера, которая не открылась, тоже `Broken`, и `_letGo` освобождает то, что
-контроллер плагина успел создать на платформе. Смена камеры без записи — тоже
+контроллер плагина успел создать на платформе. Так же `Broken` и список камер,
+который платформа не смогла отдать: `ifFailed` у `open()` переводит `Opening`
+в `Broken`, где повтор просит список заново, а `isExpectedError` не пускает эту
+ошибку, которую показывает экран, дальше в зону. Смена камеры без записи — тоже
 открытие: плагин освобождает камеру, прежде чем открыть следующую, поэтому
 неудачная смена так же `Broken`. Камера, которую он открывает, начинает
 со своего режима вспышки, а контроллер плагина хранит прежний, поэтому смена
@@ -1460,6 +1476,9 @@ Future<void> _initialize(
   CameraDescription description,
 ) async {
   final camera = CameraController(description, ResolutionPreset.medium);
+  final dropRelease = ctx.onDiscard(() async {
+    if (camera.cameraId != _noCamera) await camera.dispose();
+  });
   try {
     await ctx.join(camera.initialize);
   } on CameraException catch (error) {
@@ -1471,6 +1490,8 @@ Future<void> _initialize(
     return;
   }
   _watch(camera);
+  ctx.check();
+  dropRelease();
   ctx.emit(
     Ready(camera: camera, flash: camera.value.flashMode, recording: false),
   );
@@ -1497,6 +1518,15 @@ const _denials = {
 держит плагин. Такой `dispose` закрыл бы и камеру, открытую после отказа. После
 контроллера с отказом остаётся его слушатель ориентации устройства, который он
 заводит до создания камеры, — по одному на каждое открытие с отказом.
+
+Освобождение на `onDiscard` стоит до ожидания `initialize`. `close()` без
+`release()` перед ним отменяет открытие: `join` остаётся с вызовом и бросает,
+когда камера уже открыта, а освобождение отпускает эту камеру. Там, где камеру
+берёт состояние, `check`, функция, которую вернул `onDiscard`, и `emit` идут
+подряд, как в разделе
+[Check, disown, emit](https://github.com/vi-k/solo/blob/main/packages/solo/doc/resources.md#check-disown-emit)
+страницы о ресурсах `solo`: регистрацию, сделанную через `onDiscard`, `disown`
+не находит.
 
 Экран показывает `Denied` — что разрешить и где, а при обычном отказе ещё
 и кнопку повтора. Повтор зовёт `open()`, как и для `Broken`, и плагин
@@ -1597,14 +1627,14 @@ Duration torchTime = const Duration(milliseconds: 50);
 Где два вызова встречаются, фейк делает то же, что делали телефоны, а `phone`
 выбирает между правилами Galaxy и правилами iPhone. По правилам Galaxy
 `dispose` под снимком теряет снимок, со строкой `capture #N failed`;
-по правилам iPhone `dispose` ждёт снимка. `failOpen`, `failCapture`,
-`failStop`, `failSwitch` и `failCreate`, пока заданы, роняют такой вызов,
-а `hangStop` не даёт стопу кончиться. `failFromOutside` присылает ошибку
-камеры, как это делает платформа, когда камеру забирает другое приложение,
-а `closeOnHide` теряет идущий снимок, как Galaxy, когда приложение в `hidden`:
-оба — шаги теста, по правилам любого телефона. По правилам Galaxy фейк, как
-и сам Galaxy, присылает ещё событие закрытия, `CameraClosingEvent`, когда
-начинается запись, при смене во время записи и после стопа, хотя камера
+по правилам iPhone `dispose` ждёт снимка. `failList`, `failOpen`,
+`failCapture`, `failStop`, `failSwitch` и `failCreate`, пока заданы, роняют
+такой вызов, а `hangStop` не даёт стопу кончиться. `failFromOutside` присылает
+ошибку камеры, как это делает платформа, когда камеру забирает другое
+приложение, а `closeOnHide` теряет идущий снимок, как Galaxy, когда приложение
+в `hidden`: оба — шаги теста, по правилам любого телефона. По правилам Galaxy
+фейк, как и сам Galaxy, присылает ещё событие закрытия, `CameraClosingEvent`,
+когда начинается запись, при смене во время записи и после стопа, хотя камера
 остаётся открытой; сессия `onCameraClosing` не слушает и потерей ни одно из них
 не считает. Фейк отвечает и на канал `CameraLights`, из `lights`: у его задней
 камеры есть фонарик и вспышка, у фронтальной — одна вспышка, а `useCamerasOf`

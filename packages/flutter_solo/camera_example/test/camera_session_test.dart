@@ -71,6 +71,11 @@ final class SessionDriver implements CameraDriver {
   /// The close cancels the job of the release, once the camera is let go.
   @override
   Matcher get releaseCutByClose => isA<Cancelled>();
+
+  /// The close cancels the opening once the camera is open, and the
+  /// session lets that camera go itself.
+  @override
+  Matcher get closeDuringOpening => isA<Opening>();
 }
 
 void main() {

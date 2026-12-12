@@ -51,6 +51,11 @@ abstract interface class CameraDriver {
   /// What [release] ends with when a [close] comes during it: a matcher of
   /// the error it throws, or of `null` for a release that ends as usual.
   Matcher get releaseCutByClose;
+
+  /// The state a [close] during the opening leaves: a matcher of [Ready]
+  /// for a close that waits for the opening, whose camera the state then
+  /// holds, as after a close with the camera open.
+  Matcher get closeDuringOpening;
 }
 
 /// Makes a [CameraDriver] whose controller hands every picture and video
@@ -105,6 +110,28 @@ void controllerCases(MakeDriver make) {
     return controller;
   }
 
+  /// Closes [controller] during an opening and lets the opening end. A
+  /// camera the state holds after the close is the owner's to let go, as
+  /// after a release that failed, and the owner lets it go here; any
+  /// other camera the controller has to let go itself.
+  Future<void> closeDuringOpening(
+    WidgetTester tester,
+    CameraDriver controller,
+  ) async {
+    final closed = controller.close();
+    await tester.pump(platform.openTime);
+    await tester.pump(platform.disposeTime);
+    await letCloseEnd(tester);
+    await closed;
+
+    expect(controller.currentState, controller.closeDuringOpening);
+    if (controller.currentState case Ready(:final camera)) {
+      final released = camera.dispose();
+      await tester.pump(platform.disposeTime);
+      await released;
+    }
+  }
+
   testWidgets('open shows the preview', (tester) async {
     final controller = await openShown(tester);
 
@@ -128,6 +155,21 @@ void controllerCases(MakeDriver make) {
     expect(controller.currentState, isA<NoCamera>());
     expect(platform.openCameras, 0);
     await finish(tester, controller);
+  });
+
+  testWidgets('a close during the opening lets the camera go', (tester) async {
+    final controller = make(captured.add);
+    controller.open();
+    await tester.pump(platform.openTime ~/ 2);
+    expect(platform.log, ['create back #1', 'initialize #1 start']);
+    // Closed without a release, as after a release that failed.
+    await closeDuringOpening(tester, controller);
+
+    expect(
+      platform.log,
+      containsAllInOrder(['initialize #1 end', 'dispose #1 end']),
+    );
+    expect(platform.openCameras, 0);
   });
 
   testWidgets('a picture goes to onCaptured', (tester) async {
@@ -1860,6 +1902,27 @@ void controllerCases(MakeDriver make) {
       await finish(tester, controller);
     });
 
+    testWidgets('a close during the opening on coming back lets the camera '
+        'go', (tester) async {
+      final controller = await openShown(tester);
+      lifecycle(tester, [...leave, ...back]);
+      await tester.pump(platform.disposeTime);
+      await tester.pump(platform.openTime ~/ 2);
+      expect(
+        platform.log,
+        containsAllInOrder(['dispose #1 end', 'initialize #2 start']),
+      );
+      expect(platform.log, isNot(contains('initialize #2 end')));
+      await tester.pumpWidget(const SizedBox());
+      await closeDuringOpening(tester, controller);
+
+      expect(
+        platform.log,
+        containsAllInOrder(['initialize #2 end', 'dispose #2 end']),
+      );
+      expect(platform.openCameras, 0);
+    });
+
     testWidgets('a permission dialog during open releases nothing', (
       tester,
     ) async {
@@ -2633,6 +2696,62 @@ void controllerCases(MakeDriver make) {
       expect(controller.currentState, isA<Broken>());
       expect(retry, findsOneWidget);
       expect(platform.log, isNot(contains(startsWith('dispose'))));
+      await tester.pumpWidget(const SizedBox());
+      await finish(tester, controller);
+    });
+  });
+
+  group('the camera list fails', () {
+    final retry = find.byKey(const Key('retry'));
+
+    /// What `availableCameras` lets out of each plugin, by the type of the
+    /// error.
+    final failures = <String, Exception>{
+      'CameraException': CameraException(
+        'CameraError',
+        'The camera service failed.',
+      ),
+      'PlatformException': PlatformException(
+        code: 'error',
+        message: 'Expected camera missing from device.',
+      ),
+    };
+
+    for (final MapEntry(key: name, value: failure) in failures.entries) {
+      testWidgets('a failed camera list shows Retry ($name)', (tester) async {
+        platform.failList = failure;
+        final controller = await openShown(tester);
+
+        expect(
+          controller.currentState,
+          isA<Broken>().having((s) => s.error, 'error', same(failure)),
+        );
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(retry, findsOneWidget);
+        expect(platform.log, ['list failed']);
+        expect(platform.openCameras, 0);
+        await tester.pumpWidget(const SizedBox());
+        await finish(tester, controller);
+      });
+    }
+
+    testWidgets('Retry after the platform recovered opens the camera', (
+      tester,
+    ) async {
+      platform.failList = failures['CameraException'];
+      final controller = await openShown(tester);
+      platform.failList = null;
+      await tester.tap(retry);
+      await tester.pump(platform.openTime);
+
+      expect(controller.currentState, isA<Ready>());
+      expect(platform.log, [
+        'list failed',
+        'create back #1',
+        'initialize #1 start',
+        'initialize #1 end',
+      ]);
+      expect(platform.openCameras, 1);
       await tester.pumpWidget(const SizedBox());
       await finish(tester, controller);
     });

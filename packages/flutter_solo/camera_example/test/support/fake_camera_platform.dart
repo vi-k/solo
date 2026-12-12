@@ -236,6 +236,12 @@ class FakeCameraPlatform extends CameraPlatform {
   /// the tests, not a rule of a phone.
   CameraException? failSwitch;
 
+  /// When set, `availableCameras` throws this, with the line `list
+  /// failed`: a `CameraException` as `camera_avfoundation` 0.11.1 gives,
+  /// or a `PlatformException` as `camera_android_camerax` gives when
+  /// CameraX fails to start. A knob for the tests, not a rule of a phone.
+  Exception? failList;
+
   /// When set, creating a camera throws this, as both phones do without
   /// the permission: the denial comes from `createCameraWithSettings`,
   /// not from `initialize`. See [deniedOnAndroid] and the others for the
@@ -296,7 +302,14 @@ class FakeCameraPlatform extends CameraPlatform {
   }
 
   @override
-  Future<List<CameraDescription>> availableCameras() async => cameras;
+  Future<List<CameraDescription>> availableCameras() async {
+    final failure = failList;
+    if (failure != null) {
+      log.add('list failed');
+      throw failure;
+    }
+    return cameras;
+  }
 
   @override
   Future<int> createCameraWithSettings(

@@ -916,7 +916,7 @@ Job<void> resume() => enqueue<CameraState, void>((ctx) async {
   _suspended = null;
   ctx.emit(const Opening());
   await _initialize(ctx, description);
-});
+}, ifFailed: _brokenIfOpening);
 ```
 
 `suspend()` emits `Closed` before the release starts, and the screen takes the
@@ -1175,17 +1175,30 @@ and the camera stays open all the while; a camera taken away comes as an error.
 since without a recording it gets a new id:
 
 ```dart
-Job<void> open() => enqueue<CameraState, void>((ctx) async {
-  if (ctx.state is Ready) return;
-  ctx.emit(const Opening());
-  final cameras = await ctx.join(availableCameras);
-  if (cameras.isEmpty) {
-    ctx.emit(const NoCamera());
-    return;
-  }
-  _lights = await ctx.join(() => CameraLights.ask(cameras));
-  await _initialize(ctx, cameras.first);
-});
+Job<void> open() => enqueue<CameraState, void>(
+  (ctx) async {
+    if (ctx.state is Ready) return;
+    ctx.emit(const Opening());
+    final cameras = await ctx.join(availableCameras);
+    if (cameras.isEmpty) {
+      ctx.emit(const NoCamera());
+      return;
+    }
+    _lights = await ctx.join(() => CameraLights.ask(cameras));
+    await _initialize(ctx, cameras.first);
+  },
+  isExpectedError: _isPlatformError,
+  ifFailed: _brokenIfOpening,
+);
+
+bool _isPlatformError(Object error) =>
+    error is CameraException || error is PlatformException;
+
+CameraState _brokenIfOpening(
+  CameraState state,
+  Object error,
+  StackTrace stackTrace,
+) => state is Opening ? Broken(error) : state;
 
 Future<void> _initialize(
   SoloContext<CameraState, CameraState> ctx,
@@ -1237,7 +1250,10 @@ Job<void> switchCamera() => enqueue<Ready, void>((ctx) async {
 The app's `_initialize` is in [A denied permission](#a-denied-permission).
 
 A camera that fails to open is `Broken` as well, and `_letGo` releases what the
-plugin's controller has created on the platform. A switch without a recording
+plugin's controller has created on the platform. So is a list of the cameras
+the platform fails to give: `ifFailed` of `open()` takes `Opening` to `Broken`,
+whose Retry asks for the list again, and `isExpectedError` keeps that error,
+which the screen shows, from going on to the zone. A switch without a recording
 is an opening too: the plugin releases the camera before it opens the next one,
 so a switch that fails is `Broken` the same way. The camera it opens starts
 with a flash mode of its own, while the plugin's controller keeps the one it
@@ -1473,6 +1489,9 @@ Future<void> _initialize(
   CameraDescription description,
 ) async {
   final camera = CameraController(description, ResolutionPreset.medium);
+  final dropRelease = ctx.onDiscard(() async {
+    if (camera.cameraId != _noCamera) await camera.dispose();
+  });
   try {
     await ctx.join(camera.initialize);
   } on CameraException catch (error) {
@@ -1484,6 +1503,8 @@ Future<void> _initialize(
     return;
   }
   _watch(camera);
+  ctx.check();
+  dropRelease();
   ctx.emit(
     Ready(camera: camera, flash: camera.value.flashMode, recording: false),
   );
@@ -1511,6 +1532,15 @@ holds. Such a `dispose` would close a camera opened after the denial as well.
 What the denied controller leaves is its listener of the orientation of the
 device, which it starts before it creates the camera, one for each denied
 opening.
+
+The release on `onDiscard` stands before the wait for `initialize`. A `close()`
+without a `release()` before it cancels the opening: `join` stays with the call
+and throws once the camera is open, and the release lets that camera go. Where
+the state takes the camera, `check`, the function `onDiscard` returned and
+`emit` follow one another, as in
+[Check, disown, emit](https://github.com/vi-k/solo/blob/main/packages/solo/doc/resources.md#check-disown-emit)
+on the resources page of `solo`: `disown` does not find a registration made
+with `onDiscard`.
 
 The screen shows `Denied` with what to allow and where, and with Retry for a
 plain denial. Retry calls `open()`, as for `Broken`, and the plugin asks again
@@ -1612,18 +1642,19 @@ Duration torchTime = const Duration(milliseconds: 50);
 Where two calls meet, the fake does what the phones did, and `phone` picks
 between the Galaxy's rules and the iPhone's. On the Galaxy's a `dispose` under
 a picture loses the picture, with the line `capture #N failed`; on the iPhone's
-the `dispose` waits for the picture. `failOpen`, `failCapture`, `failStop`,
-`failSwitch` and `failCreate` make such a call fail while they are set, and
-`hangStop` makes a stop never end. `failFromOutside` sends an error of the
-camera, as the platform does when another app takes it, and `closeOnHide` loses
-the picture under way, as the Galaxy does once the app is `hidden`: both are
-steps of a test, on the rules of either phone. On the Galaxy's rules the fake
-also sends a closing event, `CameraClosingEvent`, when a recording starts, at a
-switch during a recording and after a stop, as the Galaxy does with the camera
-still open; the session does not listen to `onCameraClosing` and takes none of
-them for a loss. The fake answers the channel of `CameraLights` as well, from
-`lights`: its back camera has a torch and a flash, its front camera a flash
-alone, and `useCamerasOf` puts in the cameras and the answer of either phone.
+the `dispose` waits for the picture. `failList`, `failOpen`, `failCapture`,
+`failStop`, `failSwitch` and `failCreate` make such a call fail while they are
+set, and `hangStop` makes a stop never end. `failFromOutside` sends an error of
+the camera, as the platform does when another app takes it, and `closeOnHide`
+loses the picture under way, as the Galaxy does once the app is `hidden`: both
+are steps of a test, on the rules of either phone. On the Galaxy's rules the
+fake also sends a closing event, `CameraClosingEvent`, when a recording starts,
+at a switch during a recording and after a stop, as the Galaxy does with the
+camera still open; the session does not listen to `onCameraClosing` and takes
+none of them for a loss. The fake answers the channel of `CameraLights` as
+well, from `lights`: its back camera has a torch and a flash, its front camera
+a flash alone, and `useCamerasOf` puts in the cameras and the answer of either
+phone.
 
 The tests keep the three rules of
 [Testing](https://github.com/vi-k/solo/blob/main/packages/flutter_solo/doc/testing.md):

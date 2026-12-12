@@ -11,6 +11,7 @@ import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:camera/camera.dart';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:scopo/scopo.dart';
@@ -236,10 +237,23 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
     }
   }
 
+  /// A list of the cameras the platform fails to give is [Broken], as a
+  /// failed opening is: `camera_avfoundation` throws a `CameraException`,
+  /// and `camera_android_camerax` lets out the `PlatformException` of a
+  /// CameraX that failed to start.
   Future<void> _open(Emitter<CameraState> emit) async {
     if (state is Ready) return;
     emit(const Opening());
-    final cameras = await availableCameras();
+    final List<CameraDescription> cameras;
+    try {
+      cameras = await availableCameras();
+    } on CameraException catch (error) {
+      emit(Broken(error));
+      return;
+    } on PlatformException catch (error) {
+      emit(Broken(error));
+      return;
+    }
     if (cameras.isEmpty) {
       emit(const NoCamera());
       return;

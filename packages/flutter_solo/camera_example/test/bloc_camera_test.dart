@@ -66,6 +66,13 @@ final class BlocDriver implements CameraDriver {
   /// The bloc runs the event of the release to its end before it closes.
   @override
   Matcher get releaseCutByClose => isNull;
+
+  /// The close waits for the handler of the opening: `sequential()` holds
+  /// the stream of events paused while a handler runs, and the close of
+  /// the bloc waits for that stream to close. The camera the handler
+  /// opened is in the state.
+  @override
+  Matcher get closeDuringOpening => isA<Ready>();
 }
 
 void main() {
