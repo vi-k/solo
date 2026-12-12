@@ -471,10 +471,16 @@ final class _SoloClaim<S extends Object> {
     if (!releasing) _live--;
     releasing = true;
     _root = null;
+    // Rounds over a snapshot of the keys: taking the head of the map one
+    // job at a time walks again the slots each removal leaves, and a call
+    // that took n jobs paid n² for it. A job taken while they are let go of
+    // is in the map but not in the round, and the next round reaches it.
     while (_jobs.isNotEmpty) {
-      final job = _jobs.keys.first;
-      final entry = _jobs.remove(job);
-      if (_letGo(job)) _drainAndShow(job, entry);
+      for (final job in _jobs.keys.toList()) {
+        final entry = _jobs.remove(job);
+        if (entry == null) continue;
+        if (_letGo(job)) _drainAndShow(job, entry);
+      }
     }
     final failure = _failure;
     _failure = null;

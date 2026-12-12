@@ -485,6 +485,59 @@ void main() {
     expect(await _scaling(run, 20000), lessThan(4));
   }, timeout: const Timeout(Duration(minutes: 1)));
 
+  test(
+    'a call that takes many jobs lets go of each at the same cost',
+    () async {
+      // `clear`, `cancelAll`, a cancelling `close` and a `keepLatest` that
+      // replaces a key take every job they end and let go of them at the
+      // end of the call. Taken from the head of an identity map, one at a
+      // time, each paid again for the slots its predecessors left: 160 000
+      // jobs took 9 seconds to clear, a hundred times 10 000 of them, where
+      // 2.1.1 took a fifth of a second. Only the call is timed. Measured,
+      // the ratio is 0.9 to 1.6 now, and that walk makes it 7 to 9; at
+      // 40 000 jobs the two ranges met.
+      Future<int> run(int n) async {
+        var elapsed = 0;
+        for (final call in <String>['clear', 'cancelAll', 'close', 'keep']) {
+          final solo = TestSolo();
+          final gate = Completer<void>();
+          solo.enqueue<TestState, void>((ctx) => ctx.join(() => gate.future));
+          await Future<void>.delayed(Duration.zero);
+          for (var i = 0; i < n; i++) {
+            solo.enqueue<TestState, void>(key: 'same', (ctx) async {});
+          }
+          final watch = Stopwatch()..start();
+          final Future<void>? done;
+          switch (call) {
+            case 'clear':
+              expect(solo.queue.clear(), n);
+              done = null;
+            case 'cancelAll':
+              done = solo.cancelAll();
+            case 'close':
+              done = solo.close();
+            default:
+              solo.enqueue<TestState, void>(
+                key: 'same',
+                policy: Policy.keepLatest,
+                (ctx) async {},
+              );
+              done = null;
+          }
+          elapsed += watch.elapsedMicroseconds;
+          expect(solo.queue.length, call == 'keep' ? 1 : 0);
+          gate.complete();
+          await done;
+          await solo.close();
+        }
+        return elapsed;
+      }
+
+      expect(await _scaling(run, 80000), lessThan(4));
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
   test('droppable hands back the last job of its key in the queue', () {
     runSolo((solo, journal, async) {
       solo.enqueueJob(slow(solo, 'busy'));

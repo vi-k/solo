@@ -11,6 +11,11 @@
   `queue has no ready jobs` line of a group waiting in a lane or a pool came
   twice. A pass those microtasks ask for now runs once the pass under way ends:
   a job queued there starts after it, not inside the code that flushed them.
+- `queue.clear()`, `cancelAll`, a cancelling `close` and a `keepLatest` or
+  `restart` that replaces the jobs of a key cost each job they end the same
+  again, as in 2.1.1. Since 2.2.0 they cost the square of the number of jobs
+  they end: 160 000 queued jobs took 9 seconds to clear, where 2.1.1 took a
+  fifth of a second.
 
 ## 2.2.1
 
