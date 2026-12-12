@@ -1063,11 +1063,10 @@ does not resolve on it. The dev dependencies `meta` of `flutter_solo` and
 `test_api: ^0.7.12` of `solo` are needed by the tests. The examples depend on
 their package by path. scopo in the `dev_dependencies` of `flutter_solo` ties
 its releases to the releases of scopo, and this is accepted: the README
-examples with scopo are worth it, and the release order is written in
-`AGENTS.md`, “Publishing on pub.dev”. (2026-09-02, 2026-09-11, 2026-10-12,
-2026-10-23; the floor was raised from `^3.6.0` and Flutter 3.27.0 by the
-owner's decision on 2026-10-28, `2026-10-28-sdk-floor-3-10-report.md`;
-`2026-09-02[2]-solo-plan.md`,
+examples with scopo are worth it, and the release order is in the maintainer's
+release rules. (2026-09-02, 2026-09-11, 2026-10-12, 2026-10-23; the floor was
+raised from `^3.6.0` and Flutter 3.27.0 by the owner's decision on 2026-10-28,
+`2026-10-28-sdk-floor-3-10-report.md`; `2026-09-02[2]-solo-plan.md`,
 `2026-09-11[5]-flutter-solo-example-path-report.md`,
 `2026-10-23-scopo-examples-report.md`, finding 3.)
 
@@ -1118,9 +1117,9 @@ pages, one for each, like “With riverpod and bloc” for the core and “solo 
 riverpod” for `solo`; on the site the core and `solo` each have their own
 sidebar topic, the core first, `async_job_lints` in the core topic,
 `flutter_solo` and `solo_lints` in the `solo` topic, decisions 129 and 145. The
-rule for agents is the section “The bet is the core” of `AGENTS.md`.
-(2026-11-03; `2026-10-30-prospects-review.md`, “Where they agreed”, items 3 and
-7; `2026-11-03-core-first-report.md`.)
+rule for agents is in `AGENTS.md`, “What is here”. (2026-11-03;
+`2026-10-30-prospects-review.md`, “Where they agreed”, items 3 and 7;
+`2026-11-03-core-first-report.md`.)
 
 **132. We start no new proofreading rounds until the first external users.** By
 a measurement on 2026-10-30, since 2026-09-09 there were about 1.4 thousand
@@ -1278,9 +1277,10 @@ takes and what solo takes. The first-attempt column names what the attempt
 tries, not its outcome: the outcome is the section's puzzle, and the map does
 not give it away. The bloc column was added 2026-11-09 so that the map would
 not show one side: `2026-11-09-vs-bloc-fairness-report.md`. The second attempt
-shows an error the first does not distinguish, and keeps the form of decision
-71; “the page is long” alone is not enough to collapse it or move it out.
-(2026-10-20; `2026-10-20-solo-project-review.md`, M9; raised L5 2026-10-22.)
+shows an error the first does not distinguish, and the form rule of decision 71
+keeps it in place; “the page is long” alone is not enough to collapse it or
+move it out. (2026-10-20; `2026-10-20-solo-project-review.md`, M9; raised L5
+2026-10-22.)
 
 **87. Where an error goes is a page of its own, separate from observation.** In
 the core, “Observing” talks about the observer, the job's name, the time of

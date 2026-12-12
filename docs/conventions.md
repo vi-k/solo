@@ -139,7 +139,7 @@
   not catch.
 - One scenario is one `test`, the name describes the situation, not the
   expectation: `'close after 150 ms while child is running'`.
-- The test hierarchy of states with combined interfaces (`InitialAndPreparing`,
+- The test hierarchy of states with union interfaces (`InitialAndPreparing`,
   `PreparingAndWorking`) is reused for all `solo` tests.
 
 ## Project documentation
