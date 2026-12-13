@@ -49,6 +49,19 @@ final recording = Job<void>((ctx) async {
     rethrow;
   }
   await commit(); // bare_await
+  // The context of the parent in a callback of `each` hears only the
+  // parent's cancellation.
+  await ctx
+      .each(Stream.value(1), (child, tick) => ctx.abandonable(commit)) // bare_await
+      .value;
+  await ctx.each(Stream.value(1), (child, tick) {
+    ctx.check(); // bare_await
+    return ctx.join(commit); // bare_await
+  }).value;
+  await ctx.each(Stream.value(1), (child, tick) {
+    child.check();
+    return child.join(commit);
+  }).value;
 });
 
 void elapse() {
