@@ -9,4 +9,9 @@ are the owner's word; a class the bar is silent about is asked of the owner as
 against one of them is raised only with a new argument and marked “repeat of
 decision N”.
 
-There are no classes yet.
+## Not a defect
+
+- A command that fails while the screen keeps what it had — the camera and its
+  preview stay, the command works again once the platform recovers — and whose
+  error goes to the zone with no sign on the screen (2026-12-13). The user
+  loses a hint, not a thing they had.
