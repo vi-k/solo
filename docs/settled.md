@@ -1847,3 +1847,15 @@ and that `Cancelled` are reachable. Every child that ends `Cancelled` after its
 start is kept the same way: one entry, gone with the parent, and the outcome of
 the parent's body needs it. (2026-12-13; review of the fix for a child
 cancelled before its run, finding 3.)
+
+**193. A parent of another engine takes a cancelled job of `solo` as
+cancelled.** The core asks no `adoptedBy` of a job cancelled before anyone ran
+it: an engine released before that path, `solo` 2.2.1 among them, takes the job
+there and writes its lane and its parent on a job that is over, and a patch of
+the core reaches it. So the refusals of such a job live in the engine's own
+`startChild`, which only a parent of that engine runs: under a parent of the
+core or of scopo, a cancelled job of `solo` hands back its cancellation where
+an uncancelled one is refused with `ArgumentError`. Nothing starts and nothing
+is written. Asking the engine on that path is a change of the engine protocol
+and waits for a minor of the core. The owner's decision. (2026-12-13; review of
+the fix for a child cancelled before its run, round 3.)

@@ -535,10 +535,11 @@ it. `packages/async_job/lib/src/`:
   ones that refuse. The `each` method creates the child through the protected
   factory `createEachJob`, which by default takes it from `child`. The
   protected `startChild` synchronously adopts and starts a `Job` without
-  observing the outcome; a job cancelled before anyone ran it is only shown to
-  its `adoptedBy` and not started. It is used by `run`, `each` and the `runAll`
-  group for each branch. `run` additionally waits and checks the parent, while
-  `each` returns the original handle at once.
+  observing the outcome; a job cancelled before anyone ran it is neither
+  adopted nor started, and its `adoptedBy` is not asked: an engine that refuses
+  one does it in its own `startChild`. It is used by `run`, `each` and the
+  `runAll` group for each branch. `run` additionally waits and checks the
+  parent, while `each` returns the original handle at once.
 - `run_all.dart` — `part`: the group coordinator `_RunAllGroup` behind
   `runAll`. It holds each branch on two barriers so that none reaches an
   outcome before the group decides, and hands out the values in one synchronous

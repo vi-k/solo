@@ -1465,10 +1465,11 @@ abstract class JobContextBase implements JobContext {
   /// itself away from [run] does not guard it: such a job is refused here with
   /// an [ArgumentError] — one from `Job(body)`, [Job.then] or [Job.each].
   ///
-  /// A job cancelled before anyone ran it is over already: its
-  /// [JobBase.adoptedBy] is asked, and it may refuse, but the job is not
-  /// started and [beforeChildStart] is not asked. It is still a checkpoint:
-  /// a job giving up throws its refusal from here.
+  /// A job cancelled before anyone ran it is over already: it is neither
+  /// adopted nor started, and neither [JobBase.adoptedBy] nor
+  /// [beforeChildStart] is asked; an engine that refuses such a job checks
+  /// it here before calling `super`. It is still a checkpoint: a job giving
+  /// up throws its refusal from here.
   @protected
   @mustCallSuper
   void startChild<T>(Job<T> child) {
@@ -1482,16 +1483,15 @@ abstract class JobContextBase implements JobContext {
       _attemptChild = null;
     }
     if (_cancelledBeforeStart(child) case final cancelled?) {
-      // Over already, and never started: nothing to start, and the domain's
-      // last word before a start is not asked. The child's word on who may
-      // adopt it is: a handle this job may not have is refused whenever it
-      // was cancelled. A checkpoint all the same, as any start is: a job
-      // giving up turns it away with its refusal. Else the child is linked
-      // to this job by its outcome, as a child that ended under it is, so
-      // the body that lets the cancellation out ends [Cancelled] by its
-      // child -- the same as when the cancellation comes a moment after the
-      // start.
-      child.adoptedBy(this);
+      // Over already, and never started: nothing to adopt and nothing to
+      // start, and the domain is not asked -- an engine released before
+      // this path would take the handle in `adoptedBy`. An engine that
+      // refuses such a handle does it in its own `startChild`. A checkpoint
+      // all the same, as any start is: a job giving up turns it away with
+      // its refusal. Else the child is linked to this job by its outcome,
+      // as a child that ended under it is, so the body that lets the
+      // cancellation out ends [Cancelled] by its child -- the same as when
+      // the cancellation comes a moment after the start.
       final pending = identical(child, _turningAway)
           ? _turningAwayWith
           : childRefusal;

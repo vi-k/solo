@@ -392,7 +392,14 @@ final class _SoloContext<S extends Object, W extends S, R>
     // Ownership is the parent's business: a bare job of the core has no
     // `adoptedBy` of ours to refuse it. The queue is asked by the child,
     // in `adoptedBy`.
-    _solo._own(child);
+    final own = _solo._own(child);
+    // The core takes a job cancelled before anyone ran it as cancelled and
+    // asks no `adoptedBy` of it. One this controller took first -- queued,
+    // then cancelled there -- is spoken for, and is refused as it was while
+    // it waited.
+    if (own.isFinished && own.level == 0 && own._taken) {
+      throw StateError('$own has already been enqueued or run');
+    }
     super.startChild(child);
   }
 }

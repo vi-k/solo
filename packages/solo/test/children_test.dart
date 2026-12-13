@@ -660,37 +660,38 @@ void main() {
     });
   });
 
-  test('a job of a controller cancelled before its run is still refused by '
-      'a parent of the core', () {
+  test('a job of a controller cancelled before its run is taken as '
+      'cancelled by a parent of the core', () {
     runSolo((solo, journal, async) {
-      final thrown = <String, Object?>{};
+      final outcomes = <String, String>{};
       for (final call in ['run', 'start', 'runAll']) {
         final child = solo.job<TestState, void>(key: call, (ctx) async {});
         child.cancel().ignore();
         async.flushMicrotasks();
-        ForeignJob<void>((ctx) async {
-          try {
-            switch (call) {
-              case 'run':
-                ctx.run(child).ignore();
-              case 'start':
-                ctx.start(child);
-              default:
-                ctx.runAll([child]).ignore();
-            }
-          } on Object catch (error) {
-            thrown[call] = error;
+        final parent = ForeignJob<void>((ctx) async {
+          switch (call) {
+            case 'run':
+              await ctx.run(child);
+            case 'start':
+              ctx.start(child);
+            default:
+              await ctx.runAll([child]);
           }
-        }).launch();
+        })..launch();
         async.flushTimers();
+        outcomes[call] = switch (parent.outcome) {
+          Cancelled(:final reason) => 'Cancelled(${reason.runtimeType})',
+          final other => '$other',
+        };
       }
-      expect(thrown, {
-        for (final call in ['run', 'start', 'runAll'])
-          call: isA<ArgumentError>().having(
-            (e) => e.message,
-            'message',
-            'runs as a child only in a body of the Solo that made it',
-          ),
+      // The core asks no engine of a job that is over: an engine released
+      // before it would take the job in `adoptedBy`. An uncancelled one is
+      // still refused with ArgumentError, and so is this one under a parent
+      // of the controller that made it.
+      expect(outcomes, {
+        'run': 'Cancelled(BodyCancelReason)',
+        'start': 'Done(null)',
+        'runAll': 'Cancelled(BodyCancelReason)',
       });
     });
   });

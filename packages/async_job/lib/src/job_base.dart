@@ -2010,9 +2010,9 @@ abstract class JobBase<T> implements Job<T> {
   /// already started have stopped — before the child has a parent, and the
   /// child stays `created`.
   ///
-  /// Also asked of a job cancelled before anyone ran it, which is over
-  /// already: refuse it as an uncancelled one, and write nothing, since it
-  /// gets no parent and does not start.
+  /// Not asked of a job cancelled before anyone ran it, which is over
+  /// already and is neither adopted nor started:
+  /// [JobContextBase.startChild] is where an engine refuses such a job.
   ///
   /// See [One loop, and no other way to start](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/engine.md#one-loop-and-no-other-way-to-start)
   /// on the engine page.
