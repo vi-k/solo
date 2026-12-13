@@ -2022,7 +2022,7 @@ CameraController? _camera;
 bool _lost = false;
 
 void _lose(CameraLost event, Emitter<CameraState> emit) {
-  if (state is! Ready) return;
+  if (isClosed || state is! Ready) return;
   emit(Broken(event.description));
   _lost = true;
   add(const LetGo());
@@ -2113,9 +2113,10 @@ What each situation takes, on bloc and on solo:
 | A switch during a recording | the same handler; `recordingAsked` and `_recordingPending`, set in `add` | the same queue; `recordingAsked`, kept by `_ask` until the job of the latest tap ends | nothing more |
 | Leaving the screen | `Release` with a `Completer`; `_letGo` with `leaving`; `AsyncDataScope` with a `scopeKey`; `BlocProvider.value` | `release()`; `AsyncDataScope` with a `scopeKey` | bloc: `letCloseEnd`, for `close()` |
 | Going to the background | `Suspend` and `Resume` in the queue | `suspend()` and `resume()` in the queue | for a stop that breaks, bloc: the bloc made in `runZonedGuarded`; solo: `Solo.unansweredHandler` |
-| Losing the camera | `on<CameraLost>` of its own; a check of the state after every `await`; `LetGo` in the queue; `_camera` and `_lost`; `close()` that cancels `_errors`; `_watch`, which follows no camera for a closed bloc | `externalSetState`; `ctx.join` at every `await` of a command on `Ready`; `_letGo` with `first: true`; `onClose` that cancels `_errors` | for a failed switch during a recording, bloc: the bloc made in `runZonedGuarded`; solo: `Solo.unansweredHandler` |
+| Losing the camera | `on<CameraLost>` of its own; a check of the state after every `await`; `LetGo` in the queue; `_camera` and `_lost`; `close()` that cancels `_errors`; `_watch` and `_lose`, which do nothing for a closed bloc | `externalSetState`; `ctx.join` at every `await` of a command on `Ready`; `_letGo` with `first: true`; `onClose` that cancels `_errors` | for a failed switch during a recording, bloc: the bloc made in `runZonedGuarded`; solo: `Solo.unansweredHandler` |
 | A denied permission | `_initialize`, which awaits `dispose` itself | `_initialize`, with `_letGo` | nothing more |
 
-The bloc's tests are the cases of the previous section and two of their own: an
-error of the camera after `close()` changes nothing, and after a close during
-an opening or a resume it reaches no one.
+The bloc's tests are the cases of the previous section and three of their own:
+an error of the camera after `close()` changes nothing, after a close during an
+opening or a resume it reaches neither the zone nor the bloc, and a loss still
+in the queue at `close()` leaves the camera to the owner.

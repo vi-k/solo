@@ -1594,7 +1594,7 @@ void main() {
         '| Losing the camera | `on<CameraLost>` of its own; '
             'a check of the state after every `await`; `LetGo` in the '
             'queue; `_camera` and `_lost`; `close()` that cancels `_errors`; '
-            '`_watch`, which follows no camera for a closed bloc | '
+            '`_watch` and `_lose`, which do nothing for a closed bloc | '
             '`externalSetState`; `ctx.join` at every `await` of a command on '
             '`Ready`; `_letGo` with `first: true`; `onClose` that cancels '
             '`_errors` | for a failed switch during a recording, bloc: the '

@@ -478,9 +478,11 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
   }
 
   /// The state shows the failure at once; the camera is let go after the
-  /// command under way, which may still be using it.
+  /// command under way, which may still be using it. A loss that reaches a
+  /// closed bloc, from the queue it was in at [close], changes nothing: the
+  /// camera in the state is the owner's, as after any close.
   void _lose(CameraLost event, Emitter<CameraState> emit) {
-    if (state is! Ready) return;
+    if (isClosed || state is! Ready) return;
     emit(Broken(event.description));
     _lost = true;
     add(const LetGo());
