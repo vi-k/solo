@@ -164,6 +164,31 @@ void main() {
       ]);
     });
 
+    test('a closed door of another job', () {
+      final errors = _zoneErrors((async) {
+        late JobContext otherContext;
+        final other = Job<void>((ctx) async => otherContext = ctx);
+        async.flushMicrotasks();
+        expect(other.isFinished, isTrue);
+        final job = Job<void>(
+          (ctx) => ctx.abandonable(() async {
+            await delay(20);
+            await otherContext.join(() async {});
+          }),
+        );
+        async.elapse(const Duration(milliseconds: 5));
+        job.cancel().ignore();
+      });
+
+      expect(errors, [
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('has already finished, cannot join'),
+        ),
+      ]);
+    });
+
     test('a disposer that waits through the context', () {
       final errors = _zoneErrors((async) {
         final job = Job<void>((ctx) async {
