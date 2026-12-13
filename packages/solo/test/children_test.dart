@@ -723,6 +723,55 @@ void main() {
     });
   });
 
+  test('runAll refuses a queued job cancelled before its run as the branch is '
+      'taken in', () {
+    runSolo((solo, journal, async) {
+      final gate = Completer<void>();
+      solo.enqueue<TestState, void>(key: 'first', (ctx) async {
+        await ctx.join(() => gate.future);
+      });
+      final queued = solo.enqueue<TestState, void>(
+        key: 'queued',
+        (ctx) async {},
+      );
+      queued.cancel().ignore();
+      async.flushMicrotasks();
+      gate.complete();
+      final sound = solo.job<TestState, void>(key: 'sound', (ctx) async {
+        await ctx.pause(const Duration(seconds: 1));
+      });
+      Object? thrownAtTheCall;
+      Object? thrownByTheFuture;
+      solo.enqueue<TestState, void>(key: 'parent', (ctx) async {
+        final Future<void> group;
+        try {
+          group = ctx.runAll([sound, queued]);
+        } on Object catch (error) {
+          thrownAtTheCall = error;
+          return;
+        }
+        try {
+          await group;
+        } on Object catch (error) {
+          thrownByTheFuture = error;
+        }
+      });
+      async.flushTimers();
+      // Only the adoption refuses it, as it refuses a job still waiting in
+      // the queue: decision 191.
+      expect(thrownAtTheCall, isNull);
+      expect(thrownByTheFuture, isA<StateError>());
+      expect(
+        sound.outcome,
+        isA<Cancelled>().having(
+          (c) => c.reason,
+          'reason',
+          isA<SiblingCancelReason>(),
+        ),
+      );
+    });
+  });
+
   test('a job cancelled before its run is taken as cancelled every time', () {
     runSolo((solo, journal, async) {
       final child = solo.job<TestState, void>(key: 'child', (ctx) async {});

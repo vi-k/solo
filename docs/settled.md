@@ -1837,8 +1837,12 @@ engine's refusal of a later branch to the call.** In
 group, while `runAll([foreign])` throws it from the call. The dartdoc of
 `runAll` says a refusal only the adoption can give may come after some branches
 have started, and a branch an engine's `canStart` turned away behaved the same
-way before. (2026-12-13; review of the fix for a child cancelled before its
-run, finding 2.)
+way before. So does a job `solo` queued and cancelled there: `solo` refuses it
+in its own `startChild` as the branch is taken in, so in `runAll([sound, it])`
+the `StateError` comes through the future after the sound branch has started,
+as it does for a job still waiting in the queue. A check before the first start
+would need a hook the engine protocol does not have. (2026-12-13; review of the
+fix for a child cancelled before its run, finding 2 and round 4.)
 
 **192. The core keeps a child cancelled before its run as long as the parent's
 outcome.** `ctx.start` of such a child links its cancellation to the child in

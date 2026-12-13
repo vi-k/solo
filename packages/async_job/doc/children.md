@@ -276,11 +276,13 @@ before the child runs:
 | Any job, once the parent body has ended | Throws `StateError` | Nothing |
 | Any job, once the parent is cancelled | Throws the parent's `Cancelled` | It is cancelled before its start |
 
-An engine may still refuse a job cancelled before anyone ran it, under a parent
-of its own: `solo`, for one, refuses with `StateError` a job it has queued. A
-child refused with `ArgumentError` or `StateError` stays with the code that
-made it. A `Job.deferred` stays unstarted, and its `done` waits until that code
-starts or cancels it.
+A job of `solo` or another engine on this core, cancelled before anyone ran it,
+is the second row under a parent of any engine, even one that refuses it with
+`ArgumentError` while it is uncancelled: the engine is not asked. Under a
+parent of its own engine it may still be refused: `solo`, for one, refuses with
+`StateError` a job it has queued. A child refused with `ArgumentError` or
+`StateError` stays with the code that made it. A `Job.deferred` stays
+unstarted, and its `done` waits until that code starts or cancels it.
 
 [`ctx.runAll`](groups.md) makes the same checks for every job of its list
 before the first start. It also refuses the same job twice with an
