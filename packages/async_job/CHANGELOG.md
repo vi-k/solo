@@ -13,6 +13,13 @@
   hook that hands it a late error on the spot — fail its group any more: the
   group stopped the siblings and failed with nothing to throw, though the
   branch had ended `Done`.
+- A child cancelled before its parent runs it is taken as cancelled. `ctx.run`
+  of such a job hands back its cancellation, and a parent that lets it out ends
+  `Cancelled` by its child, as when the cancellation comes a moment after the
+  start; `ctx.start` leaves it as it is, and `ctx.runAll` takes it for a branch
+  cancelled at its start. Before, each threw a `StateError` that said the job
+  had run already, and the parent ended `Failed`: which outcome it got depended
+  on which came first.
 
 ## 1.1.2
 

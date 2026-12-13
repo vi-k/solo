@@ -10,6 +10,7 @@ import 'package:test/test.dart';
 import 'support/compile_errors.dart';
 import 'support/foreign_job.dart';
 import 'support/run_solo.dart';
+import 'support/test_solo.dart';
 import 'support/test_state.dart';
 
 /// What a controller says of a job it did not make.
@@ -611,6 +612,51 @@ void main() {
         'runs as a child only in a body of the Solo that made it',
       );
       expect(child.outcome, isNull, reason: 'never started, never dropped');
+    });
+  });
+
+  test('a job of another controller cancelled before its run is still '
+      'refused as not ours', () {
+    runSolo((solo, journal, async) {
+      final other = TestSolo();
+      final child = other.job<TestState, void>(key: 'child', (ctx) async {});
+      child.cancel().ignore();
+      async.flushMicrotasks();
+      Object? thrown;
+      solo.enqueue<TestState, void>(key: 'parent', (ctx) async {
+        try {
+          ctx.run(child).ignore();
+        } on Object catch (error) {
+          thrown = error;
+        }
+      });
+      async.flushTimers();
+      expect(child.outcome, isA<Cancelled>());
+      expect(thrown, isA<ArgumentError>());
+      other.close().ignore();
+      async.flushTimers();
+    });
+  });
+
+  test('a job of this controller cancelled before its run is taken as '
+      'cancelled', () {
+    runSolo((solo, journal, async) {
+      final child = solo.job<TestState, void>(key: 'child', (ctx) async {});
+      child.cancel().ignore();
+      async.flushMicrotasks();
+      final parent = solo.enqueue<TestState, void>(
+        key: 'parent',
+        (ctx) => ctx.run(child),
+      );
+      async.flushTimers();
+      expect(
+        parent.outcome,
+        isA<Cancelled>().having(
+          (c) => c.reason,
+          'reason',
+          isA<BodyCancelReason>(),
+        ),
+      );
     });
   });
 

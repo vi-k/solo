@@ -264,7 +264,8 @@ before the child runs:
 | The child | What `ctx.run` does | What happens to the child |
 | --- | --- | --- |
 | A job from another implementation | Throws `ArgumentError` | Nothing |
-| A job that has already started or finished | Throws `StateError` | Nothing |
+| A job cancelled before anyone ran it | Hands back its cancellation: the future throws it | Nothing: it is over already |
+| A job that has already started, or finished after a start | Throws `StateError` | Nothing |
 | Any job, once the parent body has ended | Throws `StateError` | Nothing |
 | Any job, once the parent is cancelled | Throws the parent's `Cancelled` | It is cancelled before its start |
 
@@ -278,9 +279,11 @@ before the first start. It also refuses the same job twice with an
 job of the list as it was: the group starts none of them, the sound ones
 included, and the `done` of each waits until the code that made it starts or
 cancels it. A body that has caught the refusal and awaits a job of the list
-waits for good. Under a cancelled parent, every job of the list is cancelled
-before its start. So is the rest of the list when a branch cancels the parent
-before its first `await`.
+waits for good. A job of the list cancelled before anyone ran it is a branch
+that ended with that cancellation at its start: the rest start, and the group
+stops them, as it does when any branch is cancelled. Under a cancelled parent,
+every job of the list is cancelled before its start. So is the rest of the list
+when a branch cancels the parent before its first `await`.
 
 The list is read once, by copy, before the first start. Some refusals come only
 as a job is taken in: from an engine that turns the parent down, or from a rule

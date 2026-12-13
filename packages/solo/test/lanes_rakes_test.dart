@@ -895,21 +895,21 @@ void main() {
   });
 
   group('A pool of places', () {
-    test('the worker falls on an upload cancelled before it comes to it', () {
+    test('the worker steps over an upload cancelled before it comes to it', () {
       _says(
         'Four photos are picked at 0 ms, the user cancels the third at once, '
         'and a drain is asked for at 20 ms',
       );
       _says(
-        'The body of the worker fails, and the error goes to the zone. The '
-        'worker ends at 100 ms, once its children `a.jpg` and `b.jpg` have, '
-        'and the drain closes the controller.',
+        '`ctx.run` of a job cancelled before it ran hands back that '
+        'cancellation, `ignore` drops it, and the worker goes on to `d.jpg`. '
+        'Three uploads go to the server at once, and the drain never ends.',
       );
       final errors = <Object>[];
       final trace = _uploadsTrace(_worker, cancelThird: true, errors: errors);
 
       expect(trace, _quotes()[9]);
-      expect(errors, [isA<StateError>()]);
+      expect(errors, isEmpty);
     });
 
     test('the worker sends every upload at once and holds a drain', () {

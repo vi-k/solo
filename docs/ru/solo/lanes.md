@@ -621,19 +621,18 @@ SoloJob<Photo> upload(String file) {
 0 ms: c.jpg: Cancelled(manual)
 0 ms: upload a.jpg sent
 0 ms: upload b.jpg sent
+0 ms: upload d.jpg sent
 20 ms: close(mode: drain)
 100 ms: a.jpg: Done(Photo(a.jpg))
 100 ms: b.jpg: Done(Photo(b.jpg))
-100 ms: worker: Failed(Bad state: Job() has already finished; a job runs once, and a child needs a new Job.deferred)
-100 ms: closed
-60000 ms: d.jpg: no outcome
+100 ms: d.jpg: Done(Photo(d.jpg))
+60000 ms: closing is held by SoloPending(uploads: SoloPending([no key] in its body, draining))
 ```
 
-Отмена сразу кончает `c.jpg`, но та остаётся во входящих, а `ctx.run` задачи,
-которая уже кончилась, бросает. Тело исполнителя падает, и ошибка уходит
-в зону. Исполнитель кончается в 100 мс, когда кончились его дети `a.jpg`
-и `b.jpg`, и дренаж закрывает контроллер. `d.jpg` не запускается и не кончается
-никогда: кто её ждёт, ждёт вечно.
+Отмена сразу кончает `c.jpg`, но та остаётся во входящих. `ctx.run` задачи,
+отменённой до запуска, отдаёт эту отмену, `ignore` её отбрасывает,
+и исполнитель идёт дальше, к `d.jpg`. Три загрузки уходят на сервер разом,
+и дренаж не кончается никогда.
 
 Без отмены те же четыре фотографии:
 

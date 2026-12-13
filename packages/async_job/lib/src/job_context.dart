@@ -308,10 +308,13 @@ abstract interface class JobContext {
   /// [ArgumentError] thrown before the child starts. Admission errors are
   /// synchronous: an [ArgumentError] for a handle that is not a job of this
   /// core or one an engine does not own; a [StateError] for a job already
-  /// started or finished, and for a call made after this job's body has ended
-  /// or from [unattended] work; and the parent's own [Cancelled] if the parent
-  /// is already cancelled. An [ArgumentError] or a [StateError] leaves [child]
-  /// with the code that made it: a job of [Job.deferred] stays unstarted.
+  /// started, or finished after a start, and for a call made after this job's
+  /// body has ended or from [unattended] work; and the parent's own
+  /// [Cancelled] if the parent is already cancelled. An [ArgumentError] or a
+  /// [StateError] leaves [child] with the code that made it: a job of
+  /// [Job.deferred] stays unstarted. A job cancelled before anyone ran it is
+  /// not refused: nothing starts, and the future throws its cancellation, as
+  /// it would had the cancellation come after the start.
   ///
   /// See [Running a child](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/children.md#running-a-child)
   /// and [When `ctx.run` refuses a child](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/children.md#when-ctxrun-refuses-a-child)
@@ -339,9 +342,10 @@ abstract interface class JobContext {
   /// `cancellable: false` refuses that cascade. A child with no observer of its
   /// own takes the parent's.
   ///
-  /// Admission errors are those of [run], and as synchronous. A rule of the
-  /// engine's domain that throws ends [child] [Failed], with
-  /// [Job.ignoreFailure] called on it, and its error is thrown from here.
+  /// Admission errors are those of [run], and as synchronous. A job cancelled
+  /// before anyone ran it is left as it is. A rule of the engine's domain that
+  /// throws ends [child] [Failed], with [Job.ignoreFailure] called on it, and
+  /// its error is thrown from here.
   ///
   /// `ctx.run(child).ignore()` is not the same: [run] observes the value of
   /// the child, and `ignore()` drops the error, so nobody answers for a
@@ -1463,6 +1467,10 @@ abstract class JobContextBase implements JobContext {
   /// outcome. It takes any [Job], so the type that keeps a job which starts
   /// itself away from [run] does not guard it: such a job is refused here with
   /// an [ArgumentError] — one from `Job(body)`, [Job.then] or [Job.each].
+  ///
+  /// A job cancelled before anyone ran it is over already: it is neither
+  /// adopted nor started, and [beforeChildStart] is not asked. It is still a
+  /// checkpoint: a job giving up throws its refusal from here.
   @protected
   @mustCallSuper
   void startChild<T>(Job<T> child) {
@@ -1474,6 +1482,28 @@ abstract class JobContextBase implements JobContext {
     final ofGroup = identical(child, _attemptChild);
     if (ofGroup) {
       _attemptChild = null;
+    }
+    if (_cancelledBeforeStart(child) case final cancelled?) {
+      // Over already, and never started: nothing to adopt and nothing to
+      // start, and the domain is not asked. A checkpoint all the same, as
+      // any start is: a job giving up turns it away with its refusal. Else
+      // the child is linked to this job by its outcome, as a child that
+      // ended under it is, so the body that lets the cancellation out ends
+      // [Cancelled] by its child -- the same as when the cancellation comes
+      // a moment after the start.
+      final pending = identical(child, _turningAway)
+          ? _turningAwayWith
+          : childRefusal;
+      if (pending != null) {
+        if (ofGroup) {
+          _attemptRefusal = pending;
+        } else {
+          _owner._giveRefusal(pending);
+        }
+        throw pending;
+      }
+      _owner._outcomeChild[cancelled] = child;
+      return;
     }
     child
       ..adoptedBy(this)
@@ -1593,6 +1623,12 @@ abstract class JobContextBase implements JobContext {
         'follows its stream by itself; a child is made with ctx.each',
       );
     }
+    if (_cancelledBeforeStart(child) != null) {
+      // Cancelled where it stood, before anyone ran it: a race the caller
+      // did not lose by mistake. [startChild] takes it as a child that ended
+      // with that cancellation at its start.
+      return;
+    }
     if (child.status != JobStatus.created) {
       // Words of the way out too, as the refusals above give: a handle
       // started by hand, or passed to a second call, is the usual cause.
@@ -1604,6 +1640,23 @@ abstract class JobContextBase implements JobContext {
                   'needs a new Job.deferred',
       );
     }
+  }
+
+  /// The cancellation [child] ended with before anyone ran it, or `null`.
+  ///
+  /// A handle nobody adopted: one a context took and turned away was run by
+  /// that call, and is refused as any handle that has had its run. The level
+  /// tells, and not the parent: a job lets go of its parent when it ends.
+  ///
+  /// Off the fields and not the getters: the getters are code of a domain.
+  static Cancelled? _cancelledBeforeStart(JobBase<Object?> child) {
+    if (child._status != JobStatus.finished || child._level != 0) {
+      return null;
+    }
+    return switch (child._outcome) {
+      final Cancelled cancelled when !cancelled.started => cancelled,
+      _ => null,
+    };
   }
 
   /// Asks the rule of the domain and starts [child], adopted already.

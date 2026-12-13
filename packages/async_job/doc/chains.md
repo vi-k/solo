@@ -333,7 +333,7 @@ whether it still waits for the child:
 
 | What | While `tail` waits for the child | While `tail` runs |
 | --- | --- | --- |
-| Cancelling the parent | Stops it: the parent cancels the child, and the child's cancellation travels forward as `ChainCancelReason` | Does not reach it |
+| Cancelling the parent | Stops it once `ctx.run(child)` has run: the parent cancels the child, and the child's cancellation travels forward as `ChainCancelReason`. Before that the child is nobody's, and the code that holds it cancels it | Does not reach it |
 | `tail.cancel()` | Stops it | Stops it |
 | `ctx.onCancel(() => tail.cancel().ignore())` in a parent body that still runs | Stops it | Stops it |
 

@@ -618,19 +618,18 @@ cancels the third at once, and a drain is asked for at 20 ms:
 0 ms: c.jpg: Cancelled(manual)
 0 ms: upload a.jpg sent
 0 ms: upload b.jpg sent
+0 ms: upload d.jpg sent
 20 ms: close(mode: drain)
 100 ms: a.jpg: Done(Photo(a.jpg))
 100 ms: b.jpg: Done(Photo(b.jpg))
-100 ms: worker: Failed(Bad state: Job() has already finished; a job runs once, and a child needs a new Job.deferred)
-100 ms: closed
-60000 ms: d.jpg: no outcome
+100 ms: d.jpg: Done(Photo(d.jpg))
+60000 ms: closing is held by SoloPending(uploads: SoloPending([no key] in its body, draining))
 ```
 
-The cancel ends `c.jpg` at once, but it stays in the inbox, and `ctx.run` of a
-job that has finished throws. The body of the worker fails, and the error goes
-to the zone. The worker ends at 100 ms, once its children `a.jpg` and `b.jpg`
-have, and the drain closes the controller. `d.jpg` never runs and never ends:
-whoever awaits it waits for good.
+The cancel ends `c.jpg` at once, but it stays in the inbox. `ctx.run` of a job
+cancelled before it ran hands back that cancellation, `ignore` drops it, and
+the worker goes on to `d.jpg`. Three uploads go to the server at once, and the
+drain never ends.
 
 Without the cancellation, the same four photos:
 
