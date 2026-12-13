@@ -99,4 +99,48 @@ void main() {
     await tester.pump(platform.disposeTime);
     await released;
   });
+
+  for (final (name, during) in [
+    ('the opening', <CameraCommand>[const OpenCamera()]),
+    (
+      'a resume',
+      <CameraCommand>[const OpenCamera(), const Suspend(), const Resume()],
+    ),
+  ]) {
+    testWidgets('a camera error after a close during $name is heard by none', (
+      tester,
+    ) async {
+      final platform = FakeCameraPlatform();
+      CameraPlatform.instance = platform;
+      final errors = <Object>[];
+      final bloc = runZonedGuarded(
+        () => CameraBloc(onCaptured: (file) {}),
+        (error, stackTrace) => errors.add(error),
+      )!;
+      for (final event in during.take(during.length - 1)) {
+        bloc.add(event);
+        await tester.pump(platform.openTime);
+        await tester.pump(platform.disposeTime);
+      }
+      bloc.add(during.last);
+      await tester.pump(platform.openTime ~/ 2);
+      // Closed without a release, as after a release that failed: the
+      // handler under way still opens the camera.
+      final closed = bloc.close();
+      await tester.pump(platform.openTime);
+      await letCloseEnd(tester);
+      await closed;
+      expect(bloc.state, isA<Ready>());
+      final camera = (bloc.state as Ready).camera;
+      platform.failFromOutside(camera.cameraId, 'camera error');
+      await tester.pump();
+      await tester.pump();
+
+      expect(errors, isEmpty);
+      expect(tester.takeException(), isNull);
+      final released = camera.dispose();
+      await tester.pump(platform.disposeTime);
+      await released;
+    });
+  }
 }

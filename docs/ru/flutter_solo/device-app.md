@@ -2031,9 +2031,12 @@ Future<void> _letGo({bool leaving = false}) async {
 
 Владелец ждёт освобождения через `Completer` в событии. `close()` сначала
 перестаёт слушать ошибки платформы: ошибка после него добавила бы событие
-в закрытый блок, а `add` там бросает. Освобождение идёт через `_letGo`
-с `leaving`, который останавливает запись, а после стопа гасит горящий фонарик,
-в `_putTorchOut`, как это делает `release()` сессии:
+в закрытый блок, а `add` там бросает. Закрытие во время открытия или
+возобновления обработчик не останавливает: `sequential()` даёт ему доиграть,
+и тогда `_watch` не следит ни за какой камерой, потому что блок закрыт.
+Освобождение идёт через `_letGo` с `leaving`, который останавливает запись,
+а после стопа гасит горящий фонарик, в `_putTorchOut`, как это делает
+`release()` сессии:
 
 ```dart
 Future<void> release() {
@@ -2094,8 +2097,9 @@ Future<void> letCloseEnd(WidgetTester tester) => tester.runAsync(() async {});
 | Смена камеры во время записи | тот же обработчик; `recordingAsked` и `_recordingPending`, которые ставятся в `add` | та же очередь; `recordingAsked`, который `_ask` держит, пока не кончится задача последнего нажатия | ничего сверх |
 | Уход с экрана | `Release` с `Completer`; `_letGo` с `leaving`; `AsyncDataScope` со `scopeKey`; `BlocProvider.value` | `release()`; `AsyncDataScope` со `scopeKey` | bloc: `letCloseEnd`, для `close()` |
 | Уход в фон | `Suspend` и `Resume` в очереди | `suspend()` и `resume()` в очереди | для стопа, который ломается, bloc: блок, созданный в `runZonedGuarded`; solo: `Solo.unansweredHandler` |
-| Потеря камеры | свой `on<CameraLost>`; проверка состояния после каждого `await`; `LetGo` в очереди; `_camera` и `_lost`; `close()`, который отменяет `_errors` | `externalSetState`; `ctx.join` при каждом `await` команды над `Ready`; `_letGo` с `first: true`; `onClose`, который отменяет `_errors` | для упавшей смены камеры во время записи, bloc: блок, созданный в `runZonedGuarded`; solo: `Solo.unansweredHandler` |
+| Потеря камеры | свой `on<CameraLost>`; проверка состояния после каждого `await`; `LetGo` в очереди; `_camera` и `_lost`; `close()`, который отменяет `_errors`; `_watch`, который у закрытого блока не следит ни за какой камерой | `externalSetState`; `ctx.join` при каждом `await` команды над `Ready`; `_letGo` с `first: true`; `onClose`, который отменяет `_errors` | для упавшей смены камеры во время записи, bloc: блок, созданный в `runZonedGuarded`; solo: `Solo.unansweredHandler` |
 | Отказ в разрешении | `_initialize`, который сам ждёт `dispose` | `_initialize`, с `_letGo` | ничего сверх |
 
-Тесты блока — случаи предыдущего раздела и один свой: ошибка камеры после
-`close()` ничего не меняет.
+Тесты блока — случаи предыдущего раздела и два своих: ошибка камеры после
+`close()` ничего не меняет, а после закрытия во время открытия или
+возобновления не доходит ни до кого.

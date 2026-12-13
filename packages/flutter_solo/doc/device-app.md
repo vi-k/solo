@@ -2048,9 +2048,11 @@ Future<void> _letGo({bool leaving = false}) async {
 
 The owner waits for the release through a `Completer` in the event. `close()`
 stops the errors of the platform first: an error after it would add an event to
-a closed bloc, and `add` throws there. The release goes through `_letGo` with
-`leaving`, which stops a recording and puts a lit torch out after the stop, in
-`_putTorchOut`, as `release()` of the session does:
+a closed bloc, and `add` throws there. A close during an opening or a resume
+does not stop the handler: `sequential()` lets it run to its end, and `_watch`
+then follows no camera, since the bloc is closed. The release goes through
+`_letGo` with `leaving`, which stops a recording and puts a lit torch out after
+the stop, in `_putTorchOut`, as `release()` of the session does:
 
 ```dart
 Future<void> release() {
@@ -2111,8 +2113,9 @@ What each situation takes, on bloc and on solo:
 | A switch during a recording | the same handler; `recordingAsked` and `_recordingPending`, set in `add` | the same queue; `recordingAsked`, kept by `_ask` until the job of the latest tap ends | nothing more |
 | Leaving the screen | `Release` with a `Completer`; `_letGo` with `leaving`; `AsyncDataScope` with a `scopeKey`; `BlocProvider.value` | `release()`; `AsyncDataScope` with a `scopeKey` | bloc: `letCloseEnd`, for `close()` |
 | Going to the background | `Suspend` and `Resume` in the queue | `suspend()` and `resume()` in the queue | for a stop that breaks, bloc: the bloc made in `runZonedGuarded`; solo: `Solo.unansweredHandler` |
-| Losing the camera | `on<CameraLost>` of its own; a check of the state after every `await`; `LetGo` in the queue; `_camera` and `_lost`; `close()` that cancels `_errors` | `externalSetState`; `ctx.join` at every `await` of a command on `Ready`; `_letGo` with `first: true`; `onClose` that cancels `_errors` | for a failed switch during a recording, bloc: the bloc made in `runZonedGuarded`; solo: `Solo.unansweredHandler` |
+| Losing the camera | `on<CameraLost>` of its own; a check of the state after every `await`; `LetGo` in the queue; `_camera` and `_lost`; `close()` that cancels `_errors`; `_watch`, which follows no camera for a closed bloc | `externalSetState`; `ctx.join` at every `await` of a command on `Ready`; `_letGo` with `first: true`; `onClose` that cancels `_errors` | for a failed switch during a recording, bloc: the bloc made in `runZonedGuarded`; solo: `Solo.unansweredHandler` |
 | A denied permission | `_initialize`, which awaits `dispose` itself | `_initialize`, with `_letGo` | nothing more |
 
-The bloc's tests are the cases of the previous section and one of their own: an
-error of the camera after `close()` changes nothing.
+The bloc's tests are the cases of the previous section and two of their own: an
+error of the camera after `close()` changes nothing, and after a close during
+an opening or a resume it reaches no one.

@@ -465,9 +465,13 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
 
   /// Follows the errors of [camera] in place of those of the camera before
   /// it: the id changes with every opening and with a switch without a
-  /// recording.
+  /// recording. A bloc closed during an opening or a resume follows none:
+  /// `sequential()` lets the handler run to its end after [close], and an
+  /// error then would add an event to a closed bloc.
   void _watch(CameraController camera) {
     unawaited(_errors?.cancel());
+    _errors = null;
+    if (isClosed) return;
     _errors = CameraPlatform.instance
         .onCameraError(camera.cameraId)
         .listen((event) => add(CameraLost(event.description)));
