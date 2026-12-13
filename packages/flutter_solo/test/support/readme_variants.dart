@@ -175,6 +175,36 @@ final class Background extends Solo<Profile> with SoloListenable {
   }
 }
 
+/// A controller whose job walks away from a request that fails later.
+final class WalkedAway extends Solo<Profile> with SoloListenable {
+  /// Whether this controller answers for what no outcome holds.
+  final bool answers;
+
+  /// What it answered for.
+  final answered = <Object>[];
+
+  /// A controller in `Empty`.
+  WalkedAway({this.answers = false}) : super(Empty());
+
+  /// A job that waits for a request under `ctx.abandonable`; the request
+  /// fails 10 ms after it starts.
+  Job<void> fetch() => enqueue<Profile, void>((ctx) async {
+    await ctx.abandonable(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      throw StateError('the request failed');
+    });
+  });
+
+  @override
+  void onUnanswered(Job<Object?> job, Object error, StackTrace stackTrace) {
+    if (answers) {
+      answered.add(error);
+    } else {
+      super.onUnanswered(job, error, stackTrace);
+    }
+  }
+}
+
 /// An observer that writes down the errors it is told of.
 final class Watching extends SoloObserver {
   /// Every error `onError` was given.

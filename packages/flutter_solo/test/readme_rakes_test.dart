@@ -2607,23 +2607,25 @@ void main() {
       );
     });
 
-    testWidgets('unattended work that fails takes the same road', (
-      tester,
-    ) async {
-      Future<List<Object>> inZone(Background controller) async {
+    testWidgets('a request a cancelled job walked away from takes the '
+        'same road', (tester) async {
+      // The user leaves the screen 5 ms into the request: the close
+      // cancels the job, and the request fails 5 ms later.
+      Future<List<Object>> inZone(WalkedAway controller) async {
         final errors = <Object>[];
         runZonedGuarded(
-          () => controller.ping().ignoreFailure(),
+          () => controller.fetch().ignoreFailure(),
           (error, stackTrace) => errors.add(error),
         );
         await tester.pump(const Duration(milliseconds: 5));
         await controller.close();
+        await tester.pump(const Duration(milliseconds: 10));
         return errors;
       }
 
-      expect(await inZone(Background()), [isA<StateError>()]);
+      expect(await inZone(WalkedAway()), [isA<StateError>()]);
 
-      final answering = Background(answers: true);
+      final answering = WalkedAway(answers: true);
       expect(await inZone(answering), isEmpty);
       expect(answering.answered, [isA<StateError>()]);
 
@@ -2631,7 +2633,7 @@ void main() {
       addTearDown(() => Solo.unansweredHandler = null);
       Solo.unansweredHandler = (solo, job, error, stackTrace) =>
           handled.add(error);
-      expect(await inZone(Background()), isEmpty);
+      expect(await inZone(WalkedAway()), isEmpty);
       expect(handled, [isA<StateError>()]);
       handled.clear();
       final errors = <Object>[];
@@ -2647,7 +2649,8 @@ void main() {
 
       _says(
         'The same road carries the errors no outcome holds, such as the '
-        'failure of work a body handed to `ctx.unattended`. A controller '
+        'failure of a request `ctx.abandonable` walked away from when the '
+        'user left the screen. A controller '
         'that overrides `onUnanswered`, or a `Solo.unansweredHandler`, '
         'answers for them instead, and for an unobserved `Failed` as '
         'well.',

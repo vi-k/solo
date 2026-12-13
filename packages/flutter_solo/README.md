@@ -182,7 +182,9 @@ in it. Inside a body:
 
 - `ctx.emit` is the only way to write the state.
 - `ctx.abandonable` awaits like `await`, except that it gives up the moment the
-  job is cancelled.
+  job is cancelled. The call runs on, and a failure of it after that rides on
+  no outcome: `load` names `ApiException` in `isExpectedError` for that too,
+  and any other error reaches the zone, as [Outcomes](#outcomes) says.
 - `ctx.join` waits its call out either way, so a save is not cut in half.
 
 `ifFailed` and `ifCancelled` are the way back. They say what state a load that
@@ -808,10 +810,10 @@ errors, as `load` names `ApiException`, needs nothing more: the call is
 outcome at all ends with `ignoreFailure()`: it says the outcome is nobody's
 business, even when a bug ended the job.
 
-The same road carries the errors no outcome holds, such as the failure of work
-a body handed to `ctx.unattended`. A controller that overrides `onUnanswered`,
-or a `Solo.unansweredHandler`, answers for them instead, and for an unobserved
-`Failed` as well.
+The same road carries the errors no outcome holds, such as the failure of a
+request `ctx.abandonable` walked away from when the user left the screen. A
+controller that overrides `onUnanswered`, or a `Solo.unansweredHandler`,
+answers for them instead, and for an unobserved `Failed` as well.
 [Where each error goes](https://github.com/vi-k/solo/blob/main/packages/solo/doc/errors.md#where-each-error-goes)
 on the errors page of `solo` has the table of them. A `SoloObserver` sees such
 a failure and does not take it: watching is not answering.

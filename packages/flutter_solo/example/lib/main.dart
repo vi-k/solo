@@ -6,11 +6,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_solo/flutter_solo.dart';
 
-/// The model of the README's Usage, its job without `isExpectedError`,
-/// with a state to fall back to, on a screen that answers every way a load
-/// can end: with a name, with a failure, cancelled, or handed to a tap that
-/// came while it ran.
+/// The model of the README's Usage, its job with the error it expects and a
+/// state to fall back to, on a screen that answers every way a load can end:
+/// with a name, with a failure, cancelled, or handed to a tap that came while
+/// it ran.
 void main() => runApp(MaterialApp(home: ProfileScreen(api: ProfileApi())));
+
+/// The failure the service answers with when the network fails it.
+final class ProfileException implements Exception {
+  final String message;
+
+  ProfileException(this.message);
+
+  @override
+  String toString() => message;
+}
 
 /// A fake profile service: slow, and failing every third call.
 class ProfileApi {
@@ -23,7 +33,7 @@ class ProfileApi {
     final call = ++_calls;
     await Future<void>.delayed(const Duration(seconds: 2));
     if (call % 3 == 0) {
-      throw StateError('the network is having a day');
+      throw ProfileException('the network is having a day');
     }
 
     return 'Ada Lovelace';
@@ -59,6 +69,11 @@ final class ProfileController extends Solo<Profile> {
 
       return name;
     },
+    // The service's own failure, and the job's to show: it reaches the
+    // screen through `done`, and a failure of a call `ctx.abandonable`
+    // walked away from after a cancel goes nowhere. Any other error is a
+    // bug and still reaches the zone.
+    isExpectedError: (error) => error is ProfileException,
     // Without these a load that fails or is cancelled leaves the state
     // on Loading: a spinner, and nothing on the screen to tap.
     ifFailed: (state, error, stackTrace) => Empty(),

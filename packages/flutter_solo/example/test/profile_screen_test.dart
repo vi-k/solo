@@ -58,7 +58,7 @@ void main() {
     // The third call is the one the service fails.
     await _loadWith(tester, find.byTooltip('Reload'));
 
-    expect(find.text('Bad state: the network is having a day'), findsOneWidget);
+    expect(find.text('the network is having a day'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
 
     await _loadWith(tester, find.text('Load'));
@@ -84,6 +84,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Load'), findsOneWidget);
     expect(api.calls, 1);
+  });
+
+  testWidgets('Cancel on the load the service fails leaves no error behind', (
+    tester,
+  ) async {
+    final api = await _open(tester);
+    await _loadWith(tester, find.text('Load'));
+    await _loadWith(tester, find.byTooltip('Reload'));
+    // The third call is the one the service fails, after the job has
+    // walked away from it. A failure of it that reached the zone would
+    // fail this test.
+    await tester.tap(find.byTooltip('Reload'));
+    await tester.pump();
+    await tester.tap(find.text('Cancel'));
+    await tester.pump(_fetch);
+    await tester.pumpAndSettle();
+
+    expect(api.calls, 3);
+    expect(find.text('Load'), findsOneWidget);
+    expect(
+      find.text('the network is having a day'),
+      findsNothing,
+      reason: 'Cancelled says nothing',
+    );
+  });
+
+  testWidgets('leaving the screen during the load the service fails leaves '
+      'no error behind', (tester) async {
+    final api = await _open(tester);
+    await _loadWith(tester, find.text('Load'));
+    await _loadWith(tester, find.byTooltip('Reload'));
+    await tester.tap(find.byTooltip('Reload'));
+    await tester.pump();
+    // Leaving the screen closes the controller, which cancels the load.
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    await tester.pump(_fetch);
+    await tester.pumpAndSettle();
+
+    expect(api.calls, 3);
   });
 
   testWidgets('a tap while the load runs gets the running job', (tester) async {
