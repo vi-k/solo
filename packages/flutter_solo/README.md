@@ -782,6 +782,10 @@ further down reads the controller with
 
 ## Outcomes
 
+A job is not a `Future`: `await controller.load()` compiles and waits for
+nothing, and the fix `await_only_futures` suggests, removing the `await`, keeps
+the bug. Await `done` or `value`.
+
 A method hands back its job, so the screen can wait for the end of the work it
 started:
 
