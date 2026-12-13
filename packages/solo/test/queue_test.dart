@@ -372,7 +372,7 @@ void main() {
   // A bound in seconds does not hold on a shared machine: under the load of
   // other sessions the linear pump took nine seconds where six were the
   // bound. So the two tests below run their work at `n` and at `n / 16`,
-  // best of three runs each in turn, and set the large run against sixteen
+  // best of several runs each in turn, and set the large run against sixteen
   // small ones: the machine of the moment slows both, and a stall in one
   // run does not count. Work that costs each job a constant keeps the
   // ratio low; a walk of the queue on every job makes it grow with `n`.
@@ -407,11 +407,11 @@ void main() {
         return elapsed;
       }
 
-      expect(await _scaling(run, 40000), lessThan(10));
+      expect(await _scaling(run, 40000, bound: 10), lessThan(10));
     },
     // Above the runs: the file's timeout would end them before the ratio is
     // read.
-    timeout: const Timeout(Duration(minutes: 1)),
+    timeout: const Timeout(Duration(minutes: 5)),
   );
 
   test(
@@ -420,7 +420,8 @@ void main() {
       // Only the run of the queued jobs is timed: in the test above the
       // queueing and the clear hide a walk of the queue at each take, which
       // brings its ratio to 6, under its bound. Measured, the ratio here is
-      // about 1.3, and such a walk makes it 6 to 8.
+      // about 1.3, and such a walk makes it 6 to 8 on a quiet machine and 20
+      // to 30 at a load of 30, where a walk also takes the test its minutes.
       Future<int> run(int n) async {
         final solo = TestSolo();
         final gate = Completer<void>();
@@ -439,9 +440,9 @@ void main() {
         return elapsed;
       }
 
-      expect(await _scaling(run, 40000), lessThan(3));
+      expect(await _scaling(run, 40000, bound: 3), lessThan(3));
     },
-    timeout: const Timeout(Duration(minutes: 1)),
+    timeout: const Timeout(Duration(minutes: 5)),
   );
 
   test('a policy with a key asks the jobs of its key, not the queue', () async {
@@ -482,8 +483,8 @@ void main() {
       return elapsed;
     }
 
-    expect(await _scaling(run, 20000), lessThan(4));
-  }, timeout: const Timeout(Duration(minutes: 1)));
+    expect(await _scaling(run, 20000, bound: 4), lessThan(4));
+  }, timeout: const Timeout(Duration(minutes: 5)));
 
   test(
     'a call that takes many jobs lets go of each at the same cost',
@@ -533,9 +534,9 @@ void main() {
         return elapsed;
       }
 
-      expect(await _scaling(run, 80000), lessThan(4));
+      expect(await _scaling(run, 80000, bound: 4), lessThan(4));
     },
-    timeout: const Timeout(Duration(minutes: 2)),
+    timeout: const Timeout(Duration(minutes: 5)),
   );
 
   test('children of one root that end together cost each the same', () async {
@@ -562,10 +563,11 @@ void main() {
       return elapsed;
     }
 
-    // The ratio is 0.5 to 1 now, and the list made it 18 to 20; at 32 000
-    // children the two ranges came within a factor of three.
-    expect(await _scaling(run, 64000), lessThan(4));
-  }, timeout: const Timeout(Duration(minutes: 2)));
+    // The ratio is 0.5 to 1 now, and the list made it 18 to 20, 25 to 38 at
+    // a load of 30; at 32 000 children the two ranges came within a factor of
+    // three.
+    expect(await _scaling(run, 64000, bound: 4), lessThan(4));
+  }, timeout: const Timeout(Duration(minutes: 5)));
 
   test('droppable hands back the last job of its key in the queue', () {
     runSolo((solo, journal, async) {
@@ -693,16 +695,36 @@ void main() {
 }
 
 /// The time [run] takes at [n] over sixteen times what it takes at `n / 16`,
-/// best of three runs each, in turn; one small run first, unmeasured, for the
-/// compiler. Work whose cost per job does not grow with the queue keeps it
-/// to a few; work that walks the queue on every job makes it 16 and more.
-Future<double> _scaling(Future<int> Function(int n) run, int n) async {
+/// each the best of its runs, small and large in turn; one small run first,
+/// unmeasured, for the compiler. Work whose cost per job does not grow with
+/// the queue keeps it to a few; work that walks the queue on every job makes
+/// it 16 and more.
+///
+/// Three pairs of runs at least, and more, up to nine, while the ratio lies
+/// between [bound] and twice that: other work on the machine slows a large
+/// run more often than a small one, and three pairs could take three slowed
+/// large runs. Measured on a machine at a load of 30 to 60, the noise took
+/// the ratio to 1.7 times its bound at most, and the walks these tests guard
+/// against keep it over twice the bound; past that the pairs stop, since more
+/// of them would only spend the test's time on a broken pump. The first pair
+/// alone says too little: its small run still pays for the compiler.
+Future<double> _scaling(
+  Future<int> Function(int n) run,
+  int n, {
+  required double bound,
+}) async {
   await run(n ~/ 16);
   var large = 1 << 62;
   var small = 1 << 62;
-  for (var i = 0; i < 3; i++) {
+  var ratio = double.infinity;
+  for (
+    var i = 0;
+    i < 9 && (i < 3 || (ratio >= bound && ratio < 2 * bound));
+    i++
+  ) {
     small = min(small, await run(n ~/ 16));
     large = min(large, await run(n));
+    ratio = large / (16 * small);
   }
-  return large / (16 * small);
+  return ratio;
 }
