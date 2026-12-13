@@ -275,6 +275,13 @@ final class _SoloContext<S extends Object, W extends S, R>
         description: rejection,
         stackTrace: StackTrace.current,
       );
+      if (_job._bodyEnded) {
+        // Once the body has ended the rules cancel nothing: the code reading
+        // through this context now -- a child that kept it, a callback of
+        // `each`, unattended work -- hears the refusal, and the job keeps the
+        // outcome its body chose.
+        throw cancelled;
+      }
       // The rules give the job up, so its handlers may not correct a state
       // the rules turned down. The reason cannot say it: anyone may build a
       // `RulesCancelReason` and pass it to `cancel`.
@@ -304,6 +311,9 @@ final class _SoloContext<S extends Object, W extends S, R>
         description: 'is not $T',
         stackTrace: StackTrace.current,
       );
+      if (_job._bodyEnded) {
+        throw cancelled;
+      }
       _job._stateCorrectionRevoked = true;
       cancelOwnJob(cancelled);
       throw pendingCancel ?? cancelled;

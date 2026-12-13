@@ -130,6 +130,25 @@ final class _Any extends Solo<Object> {
         return 'body ended';
       });
 
+  /// Ends its body at once and leaves a [child] behind that keeps the
+  /// context of this job: once [gate] opens, the child calls [read] on it.
+  Job<String> leavesAReader(
+    Completer<void> gate,
+    FutureOr<void> Function(SoloContext<Object, String> ctx) read,
+  ) => enqueue<String, String>(keepWhile: _notBlocked, (ctx) async {
+    final reader = child = job<Object, String>((c) async {
+      await c.join(() => gate.future);
+      try {
+        await read(ctx);
+      } on Cancelled catch (error) {
+        trace.add('the reader heard $error');
+      }
+      return 'reader done';
+    });
+    ctx.run(reader).ignore();
+    return 'body ended';
+  });
+
   /// A parent whose [child] ends its body at once and leaves a cleanup
   /// behind.
   Job<void> parentOfEnded(Completer<void> cleanup, Completer<void> gate) =>
@@ -1349,6 +1368,36 @@ void main() {
         expect('${job.outcome}', 'Done(body ended)');
         any.close().ignore();
         async.flushTimers();
+      });
+    });
+
+    test('a read through the context after the body has ended cancels '
+        'nothing', () {
+      fakeAsync((async) {
+        final reads =
+            <String, FutureOr<void> Function(SoloContext<Object, String>)>{
+              'state': (ctx) => ctx.state,
+              'check': (ctx) => ctx.check(),
+              'stateAs': (ctx) => ctx.stateAs<String>(),
+              'abandonable': (ctx) => ctx.abandonable(() async {}),
+            };
+        for (final MapEntry(key: name, value: read) in reads.entries) {
+          final any = _Any();
+          final gate = Completer<void>();
+          final job = any.leavesAReader(gate, read);
+          async.flushMicrotasks();
+          any.reflect('blocked');
+          gate.complete();
+          async.flushMicrotasks();
+          expect('${job.outcome}', 'Done(body ended)', reason: name);
+          expect(job.isCancelled, isFalse, reason: name);
+          expect('${any.child!.outcome}', 'Done(reader done)', reason: name);
+          expect(any.trace, [
+            'the reader heard Cancelled(rules: keepWhile)',
+          ], reason: name);
+          any.close().ignore();
+          async.flushTimers();
+        }
       });
     });
 

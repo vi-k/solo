@@ -21,6 +21,13 @@
   running jobs, and each removal moved the jobs after it: a root with n
   children paid n² for them, and 64 000 children took seven seconds to end
   where the core took a third of a second.
+- Once the body of a job has ended, its rules cancel nothing, whoever reads
+  through its context. A child that kept the context of its parent, a callback
+  of `each` or unattended work that read `state`, called `check` or waited
+  through that context after the body ended cancelled the job by its rules: an
+  outcome of `Done` became `Cancelled(rules)`, and the cascade cancelled its
+  children too, the reader among them. The read now throws the refusal of the
+  rules into the code that read, and the job keeps the outcome its body chose.
 
 ## 2.2.1
 
