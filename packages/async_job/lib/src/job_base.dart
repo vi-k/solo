@@ -1692,9 +1692,42 @@ abstract class JobBase<T> implements Job<T> {
     StackTrace stackTrace, {
     List<_Verdict> verdicts = const [],
     required JobErrorAnswer otherwise,
+    bool quietDoors = false,
   }) {
     _debug(() => '$this error: $error');
-    _announce(error, stackTrace, verdicts, otherwise: otherwise);
+    _announce(
+      error,
+      stackTrace,
+      verdicts,
+      otherwise: otherwise,
+      quietDoors: quietDoors,
+    );
+  }
+
+  /// Whether [error] is a door of this job's context that closed after the
+  /// job accepted a cancellation: the answer the work the body left behind
+  /// gets at it is the cancellation, not a failure.
+  bool _isOwnClosedDoor(Object error) =>
+      error is _ClosedDoor &&
+      identical(error._job, _forkKey) &&
+      error._afterCancel;
+
+  /// [notifyError] for an error of work the body left behind: an action
+  /// [JobContext.abandonable] stopped waiting for, or work of
+  /// [JobContext.unattended]. The doors of this job it met after the
+  /// cancellation stay out inside a `ParallelWaitError` as they do alone:
+  /// neither `onError` nor the answer hears them, and the rest of the
+  /// envelope goes on as [notifyError] sends it.
+  void _notifyLeftBehind(Object error, StackTrace stackTrace) {
+    final verdicts = _verdicts(error, stackTrace, quietDoors: true);
+    _notifyObserver(
+      error,
+      stackTrace,
+      verdicts: verdicts,
+      otherwise: JobErrorAnswer.never,
+      quietDoors: true,
+    );
+    _askForAnswers(error, verdicts);
   }
 
   /// Tells the observer about each error inside [error], each failure with
@@ -1707,12 +1740,14 @@ abstract class JobBase<T> implements Job<T> {
   /// verdict used once: an envelope whose second walk meets other failures,
   /// or the same ones in another order, still has each failure told what the
   /// answer does with it. A cancellation always goes with
-  /// [JobErrorAnswer.cancellation].
+  /// [JobErrorAnswer.cancellation]. With [quietDoors], a door of this job
+  /// that closed after the cancellation is not told at all.
   void _announce(
     Object error,
     StackTrace stackTrace,
     List<_Verdict> verdicts, {
     required JobErrorAnswer otherwise,
+    bool quietDoors = false,
   }) {
     final observer = _observer;
     if (observer == null) {
@@ -1750,8 +1785,12 @@ abstract class JobBase<T> implements Job<T> {
     _visitErrors(
       error,
       stackTrace,
-      onFailure: (failure, failureStackTrace) =>
-          tell(failure, failureStackTrace, answer: answerFor(failure)),
+      onFailure: (failure, failureStackTrace) {
+        final answer = answerFor(failure);
+        if (!(quietDoors && _isOwnClosedDoor(failure))) {
+          tell(failure, failureStackTrace, answer: answer);
+        }
+      },
       onCancelled: (cancelled, cancelledStackTrace) {
         // The job's own cancellation inside an envelope is not news: the
         // outcome says it. One that comes alone was thrown by a callback,
@@ -1861,8 +1900,14 @@ abstract class JobBase<T> implements Job<T> {
   /// [JobObserver.onError] and the answer: [notifyError] settles them before
   /// `onError` hears the error, so that the [JobErrorAnswer] it is handed says
   /// what then happens. So does the route of a body that fails in a job that
-  /// has accepted a cancellation: see [_bodyVerdicts].
-  List<_Verdict> _verdicts(Object error, StackTrace stackTrace) {
+  /// has accepted a cancellation: see [_bodyVerdicts]. With [quietDoors],
+  /// for work the body left behind, nor is it asked for a door of this job
+  /// that closed after the cancellation.
+  List<_Verdict> _verdicts(
+    Object error,
+    StackTrace stackTrace, {
+    bool quietDoors = false,
+  }) {
     // Read once for the whole walk, and only for a job that has accepted a
     // cancellation: what the filter names is an error the cancellation of
     // this job stopped, and a job nobody cancelled has none.
@@ -1875,8 +1920,9 @@ abstract class JobBase<T> implements Job<T> {
         failure: failure,
         stackTrace: failureStackTrace,
         answered:
-            isCancellationError == null ||
-            !_askIsCancellationError(isCancellationError, failure),
+            !(quietDoors && _isOwnClosedDoor(failure)) &&
+            (isCancellationError == null ||
+                !_askIsCancellationError(isCancellationError, failure)),
       )),
     );
     return verdicts;

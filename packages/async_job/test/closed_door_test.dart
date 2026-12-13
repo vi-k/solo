@@ -18,7 +18,22 @@ final Map<String, Future<void> Function(JobContext ctx)> _doors = {
   'uncancellable': (ctx) => ctx.uncancellable(() async {}),
   'run': (ctx) => ctx.run(Job.deferred<void>((child) async {})),
   'runAll': (ctx) => ctx.runAll<void>([Job.deferred<void>((child) async {})]),
+  'start': (ctx) async => ctx.start(Job.deferred<void>((child) async {})),
+  'onCancel': (ctx) async => ctx.onCancel(() {}),
 };
+
+/// An observer that writes down each error `onError` hears.
+final class _Heard extends JobObserver {
+  final errors = <Object>[];
+
+  @override
+  void onError(
+    Job<Object?> job,
+    Object error,
+    StackTrace stackTrace, {
+    required JobErrorAnswer answer,
+  }) => errors.add(error);
+}
 
 /// Runs [build] in a zone of its own and returns what reached that zone.
 List<Object> _zoneErrors(void Function(FakeAsync async) build) {
@@ -129,7 +144,89 @@ void main() {
     }
   });
 
+  group('several closed doors in one wait', () {
+    test('reach no one', () {
+      final heard = _Heard();
+      Object? thrown;
+      final errors = _zoneErrors((async) {
+        final job = Job<void>(
+          observer: heard,
+          (ctx) => ctx.abandonable(() async {
+            await delay(20);
+            try {
+              await [
+                ctx.join(() async {}),
+                ctx.pause(const Duration(milliseconds: 1)),
+              ].wait;
+            } on Object catch (error) {
+              thrown = error;
+              rethrow;
+            }
+          }),
+        );
+        async.elapse(const Duration(milliseconds: 5));
+        job.cancel().ignore();
+      });
+
+      expect(thrown, isA<ParallelWaitError<Object?, Object?>>());
+      expect(errors, isEmpty);
+      expect(heard.errors, isEmpty);
+    });
+
+    test('leave a real failure beside them to go on', () {
+      final heard = _Heard();
+      final errors = _zoneErrors((async) {
+        final job = Job<void>(
+          observer: heard,
+          (ctx) => ctx.abandonable(() async {
+            await delay(20);
+            await [
+              ctx.join(() async {}),
+              Future<void>.error(ArgumentError('the request failed')),
+            ].wait;
+          }),
+        );
+        async.elapse(const Duration(milliseconds: 5));
+        job.cancel().ignore();
+      });
+
+      expect(errors, [isA<ArgumentError>()]);
+      expect(heard.errors, [isA<ArgumentError>()]);
+    });
+  });
+
   group('stays loud', () {
+    test('a closed door met before the cancellation and rethrown after', () {
+      late Job<void> job;
+      final errors = _zoneErrors((async) {
+        job = Job<void>((ctx) async {
+          // A mistake: work that waits through the context of a job that
+          // cleans up. Nobody has cancelled the job when the door throws.
+          ctx.onDispose(() => delay(50));
+          ctx.unattended(() async {
+            await delay(20);
+            try {
+              await ctx.join(() async {});
+            } on Object {
+              await delay(10);
+              rethrow;
+            }
+          });
+        });
+        async.elapse(const Duration(milliseconds: 25));
+        expect(job.isFinished, isFalse, reason: 'the job cleans up');
+        job.cancel().ignore();
+      });
+
+      expect(errors, [
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('is cleaning up'),
+        ),
+      ]);
+    });
+
     test('a closed door of unattended work on a job that ended Done', () {
       final errors = _zoneErrors((async) {
         Job<void>((ctx) async {

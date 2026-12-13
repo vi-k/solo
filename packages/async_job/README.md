@@ -88,8 +88,8 @@ cancelled: manual
 reached the body; `cancel()` returned once the job was over, cleanup included.
 `done` is taken next to the constructor, so a failure that comes before the
 cancellation lands in the `switch` instead of ending the program. An error the
-read throws after the cancellation is not the outcome, nor does
-`ignoreFailure()` take it: left uncaught, it ends a plain Dart program, as
+read throws after the cancellation is not the outcome: the job ends
+`Cancelled`, and the error is left uncaught, as
 [Where errors go](doc/errors.md#where-errors-go) shows. A job cancelled right
 away never starts its body, so the block waits until the read is in flight.
 
@@ -126,8 +126,8 @@ call that holds nothing the job cleans up: the read of the Quick start, under
 awaited with `ctx.join`, which hands it the cancellation through `onCancel`;
 [A token through `onCancel`](doc/cancellation.md#a-token-through-oncancel)
 shows how, and how `Job.isCancellationError` keeps the error of each stop out
-of the crash reports of the app. An error the call throws after the
-cancellation is left uncaught, as in the Quick start.
+of the crash reports of the app. A later error of the call is left uncaught,
+past `ignoreFailure()`, and ends a plain Dart program.
 
 ## Guides
 

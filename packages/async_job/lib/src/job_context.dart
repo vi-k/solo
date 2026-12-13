@@ -1297,7 +1297,7 @@ abstract class JobContextBase implements JobContext {
           // left waiting on it waits for ever; `ignore` keeps that copy from
           // being announced a second time by the zone.
           if (!_isOwnCancellation(error)) {
-            notifyError(error, stackTrace);
+            _owner._notifyLeftBehind(error, stackTrace);
           }
           completer.completeError(error, stackTrace);
           completer.future.ignore();
@@ -1312,7 +1312,7 @@ abstract class JobContextBase implements JobContext {
           // has heard already. The same filter stands in `_unattendedError`,
           // for work handed over the same way.
           if (!_isOwnCancellation(error)) {
-            notifyError(error, stackTrace);
+            _owner._notifyLeftBehind(error, stackTrace);
           }
         } else {
           completer.completeError(error, stackTrace);
@@ -1789,7 +1789,7 @@ abstract class JobContextBase implements JobContext {
     if (_isOwnCancellation(error)) {
       return;
     }
-    notifyError(error, stackTrace);
+    _owner._notifyLeftBehind(error, stackTrace);
   }
 
   /// Whether [error] is this job giving up rather than something failing.
@@ -1802,8 +1802,7 @@ abstract class JobContextBase implements JobContext {
       // A door of this job it met after the job accepted a cancellation:
       // the work stops at it, and nothing failed. On a job that ended
       // otherwise, or at a door of another job, it is a mistake to hear.
-      return identical(error.job, _owner) &&
-          (_owner._pendingCancel != null || _owner._outcome is Cancelled);
+      return _owner._isOwnClosedDoor(error);
     }
     // The type first: everything below compares by identity against an
     // outcome, and an outcome is not always a cancellation. Work that
@@ -1842,11 +1841,19 @@ final class _CoreContext extends JobContextBase {
 /// The [StateError] a door of a job's context throws once the job no longer
 /// takes the call: it has finished, it cleans up after its body, or its body
 /// has ended. A plain [StateError] to whoever catches it; the core knows it
-/// apart to keep it out of `onError` when the job accepted a cancellation
-/// and work the body left behind meets it.
+/// apart to keep it out of `onError` when the job had accepted a cancellation
+/// as the door closed and work the body left behind meets it.
 final class _ClosedDoor extends StateError {
-  /// The job whose door this is.
-  final JobBase<Object?> job;
+  /// The mark of the job whose door this is: its fork key, not the job, so
+  /// that an error somebody keeps does not keep the job and its outcome.
+  final Object _job;
 
-  _ClosedDoor(this.job, super.message);
+  /// Whether the job had accepted a cancellation when the door threw. Taken
+  /// then and not when the error comes back: a door met by a mistake before
+  /// the cancellation stays a mistake when the work rethrows it after.
+  final bool _afterCancel;
+
+  _ClosedDoor(JobBase<Object?> job, super.message)
+    : _job = job._forkKey,
+      _afterCancel = job._pendingCancel != null || job._outcome is Cancelled;
 }

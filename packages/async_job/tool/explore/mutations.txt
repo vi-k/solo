@@ -21,7 +21,7 @@ K4 lib/src/job_context.dart run=FRP,RUF expect=C16
 -     if (_isOwnCancellation(error)) {
 -       return;
 -     }
--     notifyError(error, stackTrace);
+-     _owner._notifyLeftBehind(error, stackTrace);
 +   void _unattendedError(Object error, StackTrace stackTrace) {
 +     if (_isOwnCancellation(error)) {
 +       return;
@@ -41,8 +41,8 @@ K6 lib/src/job_context.dart run=RU expect=C19
 +       // Whatever the checkpoint threw, the value stops here: it reaches no
 
 K7 lib/src/job_base.dart run=AN expect=C20
--             !_askIsCancellationError(isCancellationError, failure),
-+             true,
+-                 !_askIsCancellationError(isCancellationError, failure)),
++                 true),
 
 M08 lib/src/job_context.dart run=RUF expect=C19
 -     if (_owner.bodyEnded && _inOwnFork) {
