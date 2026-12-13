@@ -8,7 +8,7 @@ takes each of them apart.
 
 | Method | If the job accepts cancellation while waiting |
 | --- | --- |
-| `ctx.abandonable(action)` | Throws `Cancelled` without waiting for the operation to finish. |
+| `ctx.abandonable(action)` | Throws `Cancelled` without waiting for the operation to finish; a later failure of the operation rides on no outcome, as [Answering for an error](errors.md#answering-for-an-error) says. |
 | `ctx.join(action)` | Waits for the operation to finish, then throws `Cancelled` in place of a successful result. |
 | `ctx.uncancellable(action)` | Holds ordinary cancellation until the action finishes, then returns its result without throwing `Cancelled`; code after it runs until the next checkpoint, which throws it. |
 | `ctx.pause(duration)` | Throws `Cancelled` at once, and cancels its timer. |

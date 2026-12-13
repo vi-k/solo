@@ -131,6 +131,14 @@ wait before `cancel()` lets the refresh start: a job cancelled before its body
 runs leaves the state alone. `close()` drops the listener; in Flutter,
 `flutter_solo` has the widgets and a `listen` that hands back a subscription.
 
+The call `ctx.abandonable` walked away from runs on, and it may still fail.
+That failure rides on no outcome, so `value`, `done` and `ignoreFailure()` do
+not take it: unless the job names it in `isExpectedError` or a
+`Solo.unansweredHandler` is set, it reaches the zone, and in a plain Dart
+program ends it.
+[Naming the expected errors](doc/errors.md#naming-the-expected-errors) and
+[Answering for an error](doc/errors.md#answering-for-an-error) show the two.
+
 The cancelled refresh left the controller at `loading`, and nothing takes it
 out of there.
 [State after failure or cancellation](doc/state.md#state-after-failure-or-cancellation)
@@ -180,7 +188,7 @@ final class Player extends Solo<PlayerState> {
       // Waited out whatever happens: the track playing now stops
       // before another one loads.
       await ctx.join(device.stop);
-      // Cancellation ends this wait at once; the request may go on.
+      // Cancellation ends this wait at once; the request may go on and fail.
       final track = await ctx.abandonable(() => api.fetch(id));
       // Waited out as well. `dispose` closes the download when the
       // job ends, or as soon as the call returns if the job was

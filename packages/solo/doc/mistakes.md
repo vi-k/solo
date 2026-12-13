@@ -190,7 +190,9 @@ no way back waits only while that lane runs it, as
 A failure nobody reads is answered for: by `Solo.unansweredHandler` when one is
 set, and otherwise in the zone the job was created in, where an unhandled error
 can end the app. An error the job names in `isExpectedError` is not answered
-for at all.
+for at all. The late failure of a call `ctx.abandonable` walked away from is
+such a failure too: no outcome carries it, so neither `value` nor
+`ignoreFailure()` reads it.
 
 Don't do this:
 

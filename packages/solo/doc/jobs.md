@@ -119,7 +119,7 @@ error and stack trace, `Cancelled` the cancellation reason.
 | `job.done` | Await an `Outcome<T>` without throwing. |
 | `job.outcome` | Read the outcome synchronously; `null` until the job has finished. |
 | `job.cancel()` | Request cancellation and wait for completion. |
-| `job.ignoreFailure()` | Keep the failure of a job nobody awaits from being reported as unhandled; the errors a job expects are named in its `isExpectedError` instead. |
+| `job.ignoreFailure()` | Keep the failure of a job nobody awaits from being reported as unhandled; the errors a job expects are named in its `isExpectedError` instead. It takes the failure of the body: a late failure of a call `ctx.abandonable` walked away from is not taken. |
 | `job.whenCancelled(callback)` | Hear the cancellation the moment the job accepts it, running or still queued. |
 | `job.whenFinished(callback)` | Hear the end with the outcome, without observing a failure. |
 
