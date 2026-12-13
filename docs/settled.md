@@ -1509,17 +1509,21 @@ there are no more simultaneously running roots than the sum of the declared
 slots of lanes and pools, and each root has as many children as it would have
 in `Solo`, so the premise holds; a lane per key on the fly would change it. The
 jobs a controller runs left the decision too: one root may run thousands of
-children at once, whatever the lanes and pools, and the list `_running` was
-searched for each one that ended — 64 000 children took 10 s to end where the
-core took 0.4 s. `_running` is an identity `LinkedHashSet` since then, in the
-order the jobs started, and each walk of a write takes a snapshot of its own;
-the walks themselves stay linear in the running jobs (the owner's word on
-2026-12-13 “only the set, in 2.2.2”). Cancellation callbacks and listeners of a
-core job do not fall under this decision: one job can have thousands of
-simultaneous `abandonable` calls, and removing them is done in O(1). The job's
-cleanup stack `_cleanups` stays a list: things are removed from it rarely — by
-the `onDispose` remover and at the end of a value's release — and `disown`
-searches it in order anyway. (2026-10-20, 2026-10-21, 2026-11-11, 2026-12-13;
+children at once, whatever the lanes and pools, and each one that ended was
+removed from the list `_running`, which searched it and moved the rest down —
+64 000 children took 7 s to end where the core took 0.3 s. `_running` is an
+identity `LinkedHashSet` since then, in the order the jobs started, and each
+walk of a write takes a snapshot of its own. The walks stay linear in the jobs
+started since the set last grew: it does not shrink when jobs end, so after a
+burst each write walks the slots of the burst — after 64 000 children about 0.1
+ms a write, for as long as the controller lives; a rebuild waits for a
+measurement that asks for it (the owner's word on 2026-12-13 “only the set, in
+2.2.2”). Cancellation callbacks and listeners of a core job do not fall under
+this decision: one job can have thousands of simultaneous `abandonable` calls,
+and removing them is done in O(1). The job's cleanup stack `_cleanups` stays a
+list: things are removed from it rarely — by the `onDispose` remover and at the
+end of a value's release — and `disown` searches it in order anyway.
+(2026-10-20, 2026-10-21, 2026-11-11, 2026-12-13;
 `2026-10-20-solo-project-review.md`, L10,
 `2026-10-21-async-job-project-review.md`, L1; L1 was raised again 2026-10-21;
 lanes — `2026-11-10-solo-lanes-design.md`; queue —

@@ -540,9 +540,9 @@ void main() {
 
   test('children of one root that end together cost each the same', () async {
     // Measured where the children end, not where they start: each ending
-    // child is let go of by the controller. A list searched for it made a
-    // root with n children pay n² for them -- 64 000 took 10 s where the
-    // core took 0.4 s.
+    // child is let go of by the controller. Removing each from a list, which
+    // moved the children after it down, made a root with n children pay n²
+    // for them -- 64 000 took 7 s where the core took 0.3 s.
     Future<int> run(int n) async {
       final solo = TestSolo();
       final gate = Completer<void>();

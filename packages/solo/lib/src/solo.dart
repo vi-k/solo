@@ -123,8 +123,9 @@ abstract class SoloController<S extends Object> {
   /// The jobs running under this controller, children included, in the
   /// order they started: the walks of a write go through it backwards,
   /// children before their parents, each over a snapshot of its own. A set
-  /// and not a list: every job that ends is taken out of it, and searching a
-  /// list for each made a root with n children pay n² for them.
+  /// and not a list: every job that ends is taken out of it, and removing each
+  /// from a list, which searches it and moves the rest down, made a root with
+  /// n children pay n² for them.
   final _running = LinkedHashSet<_SoloJob<S, S, Object?>>.identity();
 
   /// The changes waiting to be published, oldest first.
