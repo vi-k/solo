@@ -1829,3 +1829,21 @@ ordinary code does not have; the behaviour is held by the tests of the
 and `ifCancelled` do not warn about overwriting and never did: the warning is
 about `emit`. (2026-12-10;
 `2026-12-10-solo-debug-line-close-and-overwrite-report.md`, review, finding 3.)
+
+**191. A branch of `runAll` cancelled before anyone ran it does not move an
+engine's refusal of a later branch to the call.** In
+`runAll([cancelled, foreign])` the cancelled branch counts as started, so the
+`ArgumentError` for the foreign one comes through the future and stops the
+group, while `runAll([foreign])` throws it from the call. The dartdoc of
+`runAll` says a refusal only the adoption can give may come after some branches
+have started, and a branch an engine's `canStart` turned away behaved the same
+way before. (2026-12-13; review of the fix for a child cancelled before its
+run, finding 2.)
+
+**192. The core keeps a child cancelled before its run as long as the parent's
+outcome.** `ctx.start` of such a child links its cancellation to the child in
+the parent's `_outcomeChild`, which keeps the handle as long as the parent or
+that `Cancelled` is reachable. Every child that ends `Cancelled` after its
+start is kept the same way: one entry, gone with the parent, and the outcome of
+the parent's body needs it. (2026-12-13; review of the fix for a child
+cancelled before its run, finding 3.)

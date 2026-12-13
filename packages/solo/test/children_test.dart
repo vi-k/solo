@@ -660,6 +660,68 @@ void main() {
     });
   });
 
+  test('a job of a controller cancelled before its run is still refused by '
+      'a parent of the core', () {
+    runSolo((solo, journal, async) {
+      final thrown = <String, Object?>{};
+      for (final call in ['run', 'start', 'runAll']) {
+        final child = solo.job<TestState, void>(key: call, (ctx) async {});
+        child.cancel().ignore();
+        async.flushMicrotasks();
+        ForeignJob<void>((ctx) async {
+          try {
+            switch (call) {
+              case 'run':
+                ctx.run(child).ignore();
+              case 'start':
+                ctx.start(child);
+              default:
+                ctx.runAll([child]).ignore();
+            }
+          } on Object catch (error) {
+            thrown[call] = error;
+          }
+        }).launch();
+        async.flushTimers();
+      }
+      expect(thrown, {
+        for (final call in ['run', 'start', 'runAll'])
+          call: isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            'runs as a child only in a body of the Solo that made it',
+          ),
+      });
+    });
+  });
+
+  test('a queued job cancelled before its run is still refused as taken', () {
+    runSolo((solo, journal, async) {
+      final gate = Completer<void>();
+      Object? thrown;
+      solo.enqueue<TestState, void>(key: 'first', (ctx) async {
+        await ctx.join(() => gate.future);
+      });
+      final queued = solo.enqueue<TestState, void>(
+        key: 'queued',
+        (ctx) async {},
+      );
+      queued.cancel().ignore();
+      async.flushMicrotasks();
+      gate.complete();
+      solo.enqueue<TestState, void>(key: 'parent', (ctx) async {
+        try {
+          ctx.run(queued).ignore();
+        } on Object catch (error) {
+          thrown = error;
+        }
+      });
+      async.flushTimers();
+      expect(queued.outcome, isA<Cancelled>());
+      expect(thrown, isA<StateError>());
+    });
+  });
+
   test('solo refuses a job of the core as a child', () {
     runSolo((solo, journal, async) {
       var foreignRan = false;

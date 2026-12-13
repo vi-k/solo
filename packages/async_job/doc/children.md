@@ -272,7 +272,7 @@ before the child runs:
 | --- | --- | --- |
 | A job from another implementation | Throws `ArgumentError` | Nothing |
 | A job cancelled before anyone ran it | Hands back its cancellation: the future throws it | Nothing: it is over already |
-| A job that has already started, or finished after a start | Throws `StateError` | Nothing |
+| Any other job that has already started or finished | Throws `StateError` | Nothing |
 | Any job, once the parent body has ended | Throws `StateError` | Nothing |
 | Any job, once the parent is cancelled | Throws the parent's `Cancelled` | It is cancelled before its start |
 

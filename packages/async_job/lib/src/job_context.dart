@@ -307,14 +307,11 @@ abstract interface class JobContext {
   /// [dispose] and [discard] work as in [abandonable], and passing both is an
   /// [ArgumentError] thrown before the child starts. Admission errors are
   /// synchronous: an [ArgumentError] for a handle that is not a job of this
-  /// core or one an engine does not own; a [StateError] for a job already
-  /// started, or finished after a start, and for a call made after this job's
-  /// body has ended or from [unattended] work; and the parent's own
-  /// [Cancelled] if the parent is already cancelled. An [ArgumentError] or a
-  /// [StateError] leaves [child] with the code that made it: a job of
-  /// [Job.deferred] stays unstarted. A job cancelled before anyone ran it is
-  /// not refused: nothing starts, and the future throws its cancellation, as
-  /// it would had the cancellation come after the start.
+  /// core or one an engine does not own; a [StateError] for any other job
+  /// already started or finished, and for a call made after this job's body
+  /// has ended or from [unattended] work; and the parent's own [Cancelled] if
+  /// the parent is already cancelled. A job cancelled before anyone ran it is
+  /// not refused: nothing starts, and the future throws its cancellation.
   ///
   /// See [Running a child](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/children.md#running-a-child)
   /// and [When `ctx.run` refuses a child](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/children.md#when-ctxrun-refuses-a-child)
@@ -1468,9 +1465,10 @@ abstract class JobContextBase implements JobContext {
   /// itself away from [run] does not guard it: such a job is refused here with
   /// an [ArgumentError] — one from `Job(body)`, [Job.then] or [Job.each].
   ///
-  /// A job cancelled before anyone ran it is over already: it is neither
-  /// adopted nor started, and [beforeChildStart] is not asked. It is still a
-  /// checkpoint: a job giving up throws its refusal from here.
+  /// A job cancelled before anyone ran it is over already: its
+  /// [JobBase.adoptedBy] is asked, and it may refuse, but the job is not
+  /// started and [beforeChildStart] is not asked. It is still a checkpoint:
+  /// a job giving up throws its refusal from here.
   @protected
   @mustCallSuper
   void startChild<T>(Job<T> child) {
@@ -1484,13 +1482,16 @@ abstract class JobContextBase implements JobContext {
       _attemptChild = null;
     }
     if (_cancelledBeforeStart(child) case final cancelled?) {
-      // Over already, and never started: nothing to adopt and nothing to
-      // start, and the domain is not asked. A checkpoint all the same, as
-      // any start is: a job giving up turns it away with its refusal. Else
-      // the child is linked to this job by its outcome, as a child that
-      // ended under it is, so the body that lets the cancellation out ends
-      // [Cancelled] by its child -- the same as when the cancellation comes
-      // a moment after the start.
+      // Over already, and never started: nothing to start, and the domain's
+      // last word before a start is not asked. The child's word on who may
+      // adopt it is: a handle this job may not have is refused whenever it
+      // was cancelled. A checkpoint all the same, as any start is: a job
+      // giving up turns it away with its refusal. Else the child is linked
+      // to this job by its outcome, as a child that ended under it is, so
+      // the body that lets the cancellation out ends [Cancelled] by its
+      // child -- the same as when the cancellation comes a moment after the
+      // start.
+      child.adoptedBy(this);
       final pending = identical(child, _turningAway)
           ? _turningAwayWith
           : childRefusal;
