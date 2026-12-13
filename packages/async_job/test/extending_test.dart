@@ -535,6 +535,29 @@ void expectTurnedAway(Job<Object?> child, Cancelled doom) {
   expect((outcome.reason as ParentCancelReason).cause, same(doom));
 }
 
+/// An engine whose `finished` hook runs code of the test: a hook that ends
+/// the wait of the body on the spot.
+final class FinishHookJob<T> extends JobBase<T> implements ChildJob<T> {
+  FinishHookJob(this._body);
+
+  final Future<T> Function(JobContext ctx, FinishHookJob<T> self) _body;
+
+  /// Run by [finished].
+  void Function()? onFinished;
+
+  /// Ends the job by hand.
+  void end(Outcome<T> outcome) => finish(outcome);
+
+  @override
+  void finished() => onFinished?.call();
+
+  @override
+  JobContextBase createContext() => ProbeContext(this);
+
+  @override
+  Future<T> execute(covariant JobContextBase ctx) => _body(ctx, this);
+}
+
 void main() {
   test(
     "the engine's observer answers for the failure a group did not throw",
@@ -3963,5 +3986,57 @@ void main() {
         expect(zone, [same(late)]);
       });
     });
+  });
+
+  // An engine ends a branch of `runAll` by hand, and its `finished` hook
+  // hands the body a late error on the spot, through a `Completer.sync` the
+  // body waits on: the body plays out inside `finish`, while the branch still
+  // holds its place in the group. The group already has the outcome of the
+  // branch; what the body lets out after it changes nothing.
+  group('a branch whose body ends inside its finish by hand', () {
+    for (final (name, late) in <(String, Object)>[
+      ('with a cancellation', const Cancelled('late')),
+      ('with a failure', StateError('late')),
+    ]) {
+      test('leaves the group its values, $name', () {
+        final zone = <Object>[];
+        late FinishHookJob<String> branch;
+        late ProbeJob<String> sibling;
+        late Job<List<String>> root;
+        runZonedGuarded(() {
+          fakeAsync((async) {
+            final gate = Completer<void>();
+            branch = FinishHookJob<String>((ctx, self) async {
+              final wait = Completer<void>.sync();
+              self.onFinished = () => wait.completeError(late);
+              await wait.future;
+              return 'body';
+            });
+            sibling = ProbeJob<String>((ctx) async {
+              await ctx.join(() => gate.future);
+              return 'sibling';
+            });
+            root = Job<List<String>>((ctx) => ctx.runAll([branch, sibling]));
+            async.flushMicrotasks();
+            branch.end(const Done('hand'));
+            gate.complete();
+            async.flushMicrotasks();
+          });
+        }, (error, stackTrace) => zone.add(error));
+        expect(branch.outcome, isA<Done<String>>());
+        expect(branch.isCancelled, isFalse);
+        expect(sibling.outcome, isA<Done<String>>());
+        expect(
+          root.outcome,
+          isA<Done<List<String>>>().having((done) => done.value, 'value', [
+            'hand',
+            'sibling',
+          ]),
+        );
+        // A failure of the body of a job finished by hand is answered for
+        // the usual way: it reaches the zone.
+        expect(zone, late is StateError ? [same(late)] : isEmpty);
+      });
+    }
   });
 }

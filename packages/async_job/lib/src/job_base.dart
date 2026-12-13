@@ -2185,7 +2185,13 @@ abstract class JobBase<T> implements Job<T> {
       // comes out of a group is settled by the final outcomes, later and
       // elsewhere. After the classification and not before it: a clean envelope
       // thrown by a child is a cancellation here, not a failure.
-      _hold?.bodyEnded(outcome);
+      //
+      // Not from a branch an engine has ended by hand: the group took its
+      // outcome in `finish`. A hook of the engine that hands the body a late
+      // error there plays the body out inside `finish`, before the branch lets
+      // go of its place, and a word from it now would stop the siblings for a
+      // branch that ended `Done` and leave the group nothing to throw.
+      if (!_finished) _hold?.bodyEnded(outcome);
       if (selfCancelled case final cancelled?) {
         // The rest of what `cancelWith` does, in its order: the children are
         // asked first, then the `onCancel` callbacks run and `whenCancelled`

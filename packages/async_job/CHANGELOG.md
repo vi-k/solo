@@ -8,7 +8,11 @@
   with `true` beside an outcome of `Done`, and the children it had not waited
   for were cancelled with a cause their parent never had. Now that cancellation
   turns around on the finished job, as a `cancel()` from outside and a failure
-  of the body there do: nothing is marked, and the children go on.
+  of the body there do: nothing is marked, and the children go on. Nor does a
+  branch of `runAll` such a body ends inside `finish` — an engine's `finished`
+  hook that hands it a late error on the spot — fail its group any more: the
+  group stopped the siblings and failed with nothing to throw, though the
+  branch had ended `Done`.
 
 ## 1.1.2
 
