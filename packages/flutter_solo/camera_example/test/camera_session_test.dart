@@ -1,4 +1,5 @@
 import 'package:camera_platform_interface/camera_platform_interface.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_solo/flutter_solo.dart';
 import 'package:flutter_solo_camera_example/camera_screen.dart';
@@ -107,6 +108,32 @@ void main() {
     await tester.pump(platform.openTime);
     return session;
   }
+
+  testWidgets(
+    'a release that fails after a close during the opening is heard',
+    (tester) async {
+      final unanswered = <Object>[];
+      Solo.unansweredHandler = (solo, job, error, stackTrace) =>
+          unanswered.add(error);
+      addTearDown(() => Solo.unansweredHandler = null);
+      // Galaxy: a camera opened over another one cannot release its
+      // preview, and its dispose throws.
+      final first = await opened(tester);
+      final second = CameraSession(onCaptured: captured.add);
+      second.open();
+      await tester.pump(platform.openTime ~/ 2);
+      // Closed without a release, as after a release that failed.
+      final closed = second.close();
+      await tester.pump(platform.openTime);
+      await tester.pump(platform.disposeTime);
+      await closed;
+
+      // The failure of the release that the close ran is not the failure
+      // of the camera list `open` expects: it goes on to the handler.
+      expect(unanswered, [isA<PlatformException>()]);
+      await finish(tester, first);
+    },
+  );
 
   group('what a job gives', () {
     testWidgets('a picture is the value of the job', (tester) async {

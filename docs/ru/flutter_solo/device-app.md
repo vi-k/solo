@@ -1167,21 +1167,25 @@ Galaxy A55 вернул бы сам, тоже освобождается: оши
 заново, потому что без записи камера получает новый `id`:
 
 ```dart
-Job<void> open() => enqueue<CameraState, void>(
-  (ctx) async {
-    if (ctx.state is Ready) return;
-    ctx.emit(const Opening());
-    final cameras = await ctx.join(availableCameras);
-    if (cameras.isEmpty) {
-      ctx.emit(const NoCamera());
-      return;
-    }
-    _lights = await ctx.join(() => CameraLights.ask(cameras));
-    await _initialize(ctx, cameras.first);
-  },
-  isExpectedError: _isPlatformError,
-  ifFailed: _brokenIfOpening,
-);
+Job<void> open() => enqueue<CameraState, void>((ctx) async {
+  if (ctx.state is Ready) return;
+  ctx.emit(const Opening());
+  final List<CameraDescription> cameras;
+  try {
+    cameras = await ctx.join(availableCameras);
+  } on Exception catch (error) {
+    if (!_isPlatformError(error)) rethrow;
+    ctx.check();
+    ctx.emit(Broken(error));
+    return;
+  }
+  if (cameras.isEmpty) {
+    ctx.emit(const NoCamera());
+    return;
+  }
+  _lights = await ctx.join(() => CameraLights.ask(cameras));
+  await _initialize(ctx, cameras.first);
+}, ifFailed: _brokenIfOpening);
 
 bool _isPlatformError(Object error) =>
     error is CameraException || error is PlatformException;
@@ -1243,21 +1247,24 @@ Job<void> switchCamera() => enqueue<Ready, void>((ctx) async {
 
 Камера, которая не открылась, тоже `Broken`, и `_letGo` освобождает то, что
 контроллер плагина успел создать на платформе. Так же `Broken` и список камер,
-который платформа не смогла отдать: `ifFailed` у `open()` переводит `Opening`
-в `Broken`, где повтор просит список заново, а `isExpectedError` не пускает эту
-ошибку, которую показывает экран, дальше в зону. Смена камеры без записи — тоже
-открытие: плагин освобождает камеру, прежде чем открыть следующую, поэтому
-неудачная смена так же `Broken`. Камера, которую он открывает, начинает
-со своего режима вспышки, а контроллер плагина хранит прежний, поэтому смена
-заново ставит режим кнопки на камере со вспышкой: без этого на iPhone 13 mini
-кнопка после смены показывала `always`, а снимок шёл в `auto`. Горящий фонарик
-гаснет перед сменой, пока его камера открыта, и снова зажигается вместо режима
-на камере, у которой он есть. Так же и во время записи: по исходникам
-`camera_android_camerax` 0.7.6+1 привязывает следующую камеру,
-`camera_avfoundation` 0.11.1 берёт её устройство захвата, и ни тот, ни другой
-её фонарик не зажигает. Во время записи плагин камеру не освобождает, камера
-продолжает писать, а сбой остаётся ошибкой задачи при состоянии `Ready`. Стоп,
-который не удался, — последний путь к `Broken`:
+который платформа не смогла отдать: `open()` ловит ошибку камеры или платформы
+у самого вызова, проверяет, что задача ещё идёт, и показывает `Broken`, где
+повтор просит список заново; эта ошибка, которую показывает экран, дальше
+не идёт. Любой другой сбой встречает `ifFailed`: он переводит `Opening`
+в `Broken` и пускает ошибку дальше. `isExpectedError` на всю задачу
+не пустил бы в зону и неудачное освобождение камеры после отмены. Смена камеры
+без записи — тоже открытие: плагин освобождает камеру, прежде чем открыть
+следующую, поэтому неудачная смена так же `Broken`. Камера, которую он
+открывает, начинает со своего режима вспышки, а контроллер плагина хранит
+прежний, поэтому смена заново ставит режим кнопки на камере со вспышкой: без
+этого на iPhone 13 mini кнопка после смены показывала `always`, а снимок шёл
+в `auto`. Горящий фонарик гаснет перед сменой, пока его камера открыта, и снова
+зажигается вместо режима на камере, у которой он есть. Так же и во время
+записи: по исходникам `camera_android_camerax` 0.7.6+1 привязывает следующую
+камеру, `camera_avfoundation` 0.11.1 берёт её устройство захвата, и ни тот,
+ни другой её фонарик не зажигает. Во время записи плагин камеру не освобождает,
+камера продолжает писать, а сбой остаётся ошибкой задачи при состоянии `Ready`.
+Стоп, который не удался, — последний путь к `Broken`:
 
 ```dart
 Job<XFile?> stopRecording() => _ask(
@@ -1524,8 +1531,8 @@ const _denials = {
 когда камера уже открыта, а освобождение отпускает эту камеру. Там, где камеру
 берёт состояние, `check`, функция, которую вернул `onDiscard`, и `emit` идут
 подряд, как в разделе
-[Check, disown, emit](https://github.com/vi-k/solo/blob/main/packages/solo/doc/resources.md#check-disown-emit)
-страницы о ресурсах `solo`: регистрацию, сделанную через `onDiscard`, `disown`
+[`check`, `disown`, `emit`](../solo/resources.md#check-disown-emit) страницы
+о ресурсах `solo`: регистрацию, сделанную через `onDiscard`, `disown`
 не находит.
 
 Экран показывает `Denied` — что разрешить и где, а при обычном отказе ещё

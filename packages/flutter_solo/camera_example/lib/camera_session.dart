@@ -37,21 +37,25 @@ final class CameraSession extends Solo<CameraState> {
   ///
   /// A list of the cameras the platform fails to give is [Broken], as a
   /// failed opening is, and the error goes no further: the screen shows it.
-  Job<void> open() => enqueue<CameraState, void>(
-    (ctx) async {
-      if (ctx.state is Ready) return;
-      ctx.emit(const Opening());
-      final cameras = await ctx.join(availableCameras);
-      if (cameras.isEmpty) {
-        ctx.emit(const NoCamera());
-        return;
-      }
-      _lights = await ctx.join(() => CameraLights.ask(cameras));
-      await _initialize(ctx, cameras.first);
-    },
-    isExpectedError: _isPlatformError,
-    ifFailed: _brokenIfOpening,
-  );
+  Job<void> open() => enqueue<CameraState, void>((ctx) async {
+    if (ctx.state is Ready) return;
+    ctx.emit(const Opening());
+    final List<CameraDescription> cameras;
+    try {
+      cameras = await ctx.join(availableCameras);
+    } on Exception catch (error) {
+      if (!_isPlatformError(error)) rethrow;
+      ctx.check();
+      ctx.emit(Broken(error));
+      return;
+    }
+    if (cameras.isEmpty) {
+      ctx.emit(const NoCamera());
+      return;
+    }
+    _lights = await ctx.join(() => CameraLights.ask(cameras));
+    await _initialize(ctx, cameras.first);
+  }, ifFailed: _brokenIfOpening);
 
   /// Takes a picture and hands it to [onCaptured]; a tap during a shot
   /// gets the shot that is under way.

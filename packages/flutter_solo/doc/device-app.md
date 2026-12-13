@@ -1175,21 +1175,25 @@ and the camera stays open all the while; a camera taken away comes as an error.
 since without a recording it gets a new id:
 
 ```dart
-Job<void> open() => enqueue<CameraState, void>(
-  (ctx) async {
-    if (ctx.state is Ready) return;
-    ctx.emit(const Opening());
-    final cameras = await ctx.join(availableCameras);
-    if (cameras.isEmpty) {
-      ctx.emit(const NoCamera());
-      return;
-    }
-    _lights = await ctx.join(() => CameraLights.ask(cameras));
-    await _initialize(ctx, cameras.first);
-  },
-  isExpectedError: _isPlatformError,
-  ifFailed: _brokenIfOpening,
-);
+Job<void> open() => enqueue<CameraState, void>((ctx) async {
+  if (ctx.state is Ready) return;
+  ctx.emit(const Opening());
+  final List<CameraDescription> cameras;
+  try {
+    cameras = await ctx.join(availableCameras);
+  } on Exception catch (error) {
+    if (!_isPlatformError(error)) rethrow;
+    ctx.check();
+    ctx.emit(Broken(error));
+    return;
+  }
+  if (cameras.isEmpty) {
+    ctx.emit(const NoCamera());
+    return;
+  }
+  _lights = await ctx.join(() => CameraLights.ask(cameras));
+  await _initialize(ctx, cameras.first);
+}, ifFailed: _brokenIfOpening);
 
 bool _isPlatformError(Object error) =>
     error is CameraException || error is PlatformException;
@@ -1251,22 +1255,25 @@ The app's `_initialize` is in [A denied permission](#a-denied-permission).
 
 A camera that fails to open is `Broken` as well, and `_letGo` releases what the
 plugin's controller has created on the platform. So is a list of the cameras
-the platform fails to give: `ifFailed` of `open()` takes `Opening` to `Broken`,
-whose Retry asks for the list again, and `isExpectedError` keeps that error,
-which the screen shows, from going on to the zone. A switch without a recording
-is an opening too: the plugin releases the camera before it opens the next one,
-so a switch that fails is `Broken` the same way. The camera it opens starts
-with a flash mode of its own, while the plugin's controller keeps the one it
-had, so the switch sets the mode of the button again on a camera with a flash:
-without that, on an iPhone 13 mini the button showed `always` after a switch,
-and the picture was taken in `auto`. A lit torch goes out before the switch,
-while its camera is open, and lights again in place of the mode on a camera
-that has one. It does so during a recording as well: by their source,
-`camera_android_camerax` 0.7.6+1 binds the next camera and
-`camera_avfoundation` 0.11.1 takes its capture device, and neither lights its
-torch. During a recording the plugin does not release the camera, the camera
-goes on recording, and a failure stays the error of the job with the state
-`Ready`. A stop that fails is the last way to `Broken`:
+the platform fails to give: `open()` catches the error of the camera or of the
+platform at the call, checks that the job still goes on and shows `Broken`,
+whose Retry asks for the list again; that error, which the screen shows, goes
+no further. Any other failure meets `ifFailed`, which takes `Opening` to
+`Broken` and lets the error on. An `isExpectedError` over the whole job would
+keep from the zone a failed release of the camera after a cancellation too. A
+switch without a recording is an opening too: the plugin releases the camera
+before it opens the next one, so a switch that fails is `Broken` the same way.
+The camera it opens starts with a flash mode of its own, while the plugin's
+controller keeps the one it had, so the switch sets the mode of the button
+again on a camera with a flash: without that, on an iPhone 13 mini the button
+showed `always` after a switch, and the picture was taken in `auto`. A lit
+torch goes out before the switch, while its camera is open, and lights again in
+place of the mode on a camera that has one. It does so during a recording as
+well: by their source, `camera_android_camerax` 0.7.6+1 binds the next camera
+and `camera_avfoundation` 0.11.1 takes its capture device, and neither lights
+its torch. During a recording the plugin does not release the camera, the
+camera goes on recording, and a failure stays the error of the job with the
+state `Ready`. A stop that fails is the last way to `Broken`:
 
 ```dart
 Job<XFile?> stopRecording() => _ask(
