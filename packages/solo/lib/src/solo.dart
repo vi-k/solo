@@ -120,7 +120,12 @@ abstract class SoloController<S extends Object> {
   /// The observer every job of this controller is given.
   late final JobObserver _jobObserver = _SoloJobObserver<S>(this);
 
-  final _running = <_SoloJob<S, S, Object?>>[];
+  /// The jobs running under this controller, children included, in the
+  /// order they started: the walks of a write go through it backwards,
+  /// children before their parents, each over a snapshot of its own. A set
+  /// and not a list: every job that ends is taken out of it, and searching a
+  /// list for each made a root with n children pay n² for them.
+  final _running = LinkedHashSet<_SoloJob<S, S, Object?>>.identity();
 
   /// The changes waiting to be published, oldest first.
   ///
@@ -982,7 +987,7 @@ abstract class SoloController<S extends Object> {
     // Record lost correction rights before observers can synchronously
     // replace this external state with a compatible one again.
     final ruleErrors = <_SoloJob<S, S, Object?>>{};
-    for (final job in _running.reversed.toList()) {
+    for (final job in _running.toList(growable: false).reversed) {
       if (identical(job, emitter)) continue;
       if (job._checkCorrectionState(next)) ruleErrors.add(job);
     }
@@ -1070,7 +1075,7 @@ abstract class SoloController<S extends Object> {
     required Set<_SoloJob<S, S, Object?>> ruleErrors,
     required int revision,
   }) {
-    for (final job in _running.reversed.toList()) {
+    for (final job in _running.toList(growable: false).reversed) {
       if (identical(job, except)) continue;
       // After the body, rules protect only state correction. Cancellation
       // itself still follows the original body lifetime.

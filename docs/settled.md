@@ -1507,17 +1507,25 @@ remains a scan is `lastJobWhere` and `removeWhere` with a user predicate. In
 too, — `O(L)` in their number. Lanes and pools are declared in the constructor,
 there are no more simultaneously running roots than the sum of the declared
 slots of lanes and pools, and each root has as many children as it would have
-in `Solo`, so the premise holds; a lane per key on the fly would change it.
-Cancellation callbacks and listeners of a core job do not fall under this
-decision: one job can have thousands of simultaneous `abandonable` calls, and
-removing them is done in O(1). The job's cleanup stack `_cleanups` stays a
-list: things are removed from it rarely — by the `onDispose` remover and at the
-end of a value's release — and `disown` searches it in order anyway.
-(2026-10-20, 2026-10-21, 2026-11-11; `2026-10-20-solo-project-review.md`, L10,
+in `Solo`, so the premise holds; a lane per key on the fly would change it. The
+jobs a controller runs left the decision too: one root may run thousands of
+children at once, whatever the lanes and pools, and the list `_running` was
+searched for each one that ended — 64 000 children took 10 s to end where the
+core took 0.4 s. `_running` is an identity `LinkedHashSet` since then, in the
+order the jobs started, and each walk of a write takes a snapshot of its own;
+the walks themselves stay linear in the running jobs (the owner's word on
+2026-12-13 “only the set, in 2.2.2”). Cancellation callbacks and listeners of a
+core job do not fall under this decision: one job can have thousands of
+simultaneous `abandonable` calls, and removing them is done in O(1). The job's
+cleanup stack `_cleanups` stays a list: things are removed from it rarely — by
+the `onDispose` remover and at the end of a value's release — and `disown`
+searches it in order anyway. (2026-10-20, 2026-10-21, 2026-11-11, 2026-12-13;
+`2026-10-20-solo-project-review.md`, L10,
 `2026-10-21-async-job-project-review.md`, L1; L1 was raised again 2026-10-21;
 lanes — `2026-11-10-solo-lanes-design.md`; queue —
 `2026-11-12-solo-project-review.md`, C1 Fable and S1 Astra; search —
-`2026-11-12-queue-key-index-report.md`.)
+`2026-11-12-queue-key-index-report.md`; running jobs —
+`2026-12-12-project-review.md`, N3 of the `solo` code.)
 
 **88. A handle made after the answer is insured twice.** It sets `_observed` on
 itself, and `_reportUnobserved` will return at the mark anyway. The

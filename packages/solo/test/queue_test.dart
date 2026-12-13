@@ -538,6 +538,35 @@ void main() {
     timeout: const Timeout(Duration(minutes: 2)),
   );
 
+  test('children of one root that end together cost each the same', () async {
+    // Measured where the children end, not where they start: each ending
+    // child is let go of by the controller. A list searched for it made a
+    // root with n children pay n² for them -- 64 000 took 10 s where the
+    // core took 0.4 s.
+    Future<int> run(int n) async {
+      final solo = TestSolo();
+      final gate = Completer<void>();
+      final started = Completer<void>();
+      final root = solo.enqueue<TestState, void>((ctx) async {
+        for (var i = 0; i < n; i++) {
+          ctx.start(solo.job<TestState, void>((_) => gate.future));
+        }
+        started.complete();
+      });
+      await started.future;
+      final watch = Stopwatch()..start();
+      gate.complete();
+      expect(await root.done, isA<Done<void>>());
+      final elapsed = watch.elapsedMicroseconds;
+      await solo.close();
+      return elapsed;
+    }
+
+    // The ratio is 0.5 to 1 now, and the list made it 18 to 20; at 32 000
+    // children the two ranges came within a factor of three.
+    expect(await _scaling(run, 64000), lessThan(4));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   test('droppable hands back the last job of its key in the queue', () {
     runSolo((solo, journal, async) {
       solo.enqueueJob(slow(solo, 'busy'));

@@ -16,6 +16,10 @@
   again, as in 2.1.1. Since 2.2.0 they cost the square of the number of jobs
   they end: 160 000 queued jobs took 9 seconds to clear, where 2.1.1 took a
   fifth of a second.
+- Children of one root that run together cost each the same to end, however
+  many there are. The controller searched the list of its running jobs for each
+  one that ended: a root with n children paid n² for them, and 64 000 children
+  took ten seconds to end where the core took less than half a second.
 
 ## 2.2.1
 
