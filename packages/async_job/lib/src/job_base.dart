@@ -2145,6 +2145,16 @@ abstract class JobBase<T> implements Job<T> {
       // of the body. Not in `finish`: an engine may end the job by hand
       // before the body ends, and the body would be read without the set.
       _refusalsGiven = null;
+      if (selfCancelled != null && _finished) {
+        // An engine ended the job by hand while the body was playing out, and
+        // the body then gave up. The job is over: a cancellation from outside
+        // turns around on it in `cancelWith`, and this one turns around too.
+        // Marked, it would have the job answer `isCancelled` for an outcome
+        // that is `Done`, and its children would be cancelled for a cause
+        // their parent never had -- a failure of the body here cancels
+        // nobody either.
+        selfCancelled = null;
+      }
       if (selfCancelled != null) {
         // Marked before the children are waited for, and only marked. The body
         // cancelled itself, so from here the job is cancelled to anyone who

@@ -647,6 +647,62 @@ void main() {
     });
   });
 
+  group('a body that throws a cancellation after a finish by hand', () {
+    // An engine ends the job with a value while its body still waits for a
+    // child; then the child is cancelled and the body lets its cancellation
+    // out. The job is over: a cancellation from outside turns around on it,
+    // and so does this one.
+    ({ProbeJob<String> parent, ProbeJob<String> sibling, List<String> heard})
+    start(FakeAsync async) {
+      final heard = <String>[];
+      final gate = Completer<void>();
+      final other = Completer<void>();
+      late ProbeJob<String> parent;
+      final child = ProbeJob<String>(key: 'child', (ctx) async {
+        await ctx.join(() => gate.future);
+        return 'child';
+      });
+      final sibling = ProbeJob<String>(key: 'sibling', (ctx) async {
+        await ctx.join(() => other.future);
+        return 'sibling';
+      });
+      child.whenCancelled((_) => parent.drop(const Done('hand')));
+      sibling.whenCancelled((cancelled) => heard.add('sibling $cancelled'));
+      parent =
+          ProbeJob<String>(key: 'parent', (ctx) async {
+              ctx.run(sibling).ignore();
+              await ctx.run(child);
+              return 'parent';
+            })
+            ..whenCancelled((cancelled) => heard.add('parent $cancelled'))
+            ..launch();
+      async.flushMicrotasks();
+      child.cancel().ignore();
+      gate.complete();
+      async.flushMicrotasks();
+      addTearDown(other.complete);
+      return (parent: parent, sibling: sibling, heard: heard);
+    }
+
+    test('leaves the job as it ended', () {
+      fakeAsync((async) {
+        final (:parent, sibling: _, :heard) = start(async);
+        expect(parent.outcome, isA<Done<String>>());
+        expect(parent.isCancelled, isFalse);
+        expect(heard, isNot(contains(startsWith('parent'))));
+      });
+    });
+
+    test('does not cancel the children still running', () {
+      fakeAsync((async) {
+        final (parent: _, :sibling, :heard) = start(async);
+        expect(heard, isEmpty);
+        expect(sibling.isRunning, isTrue);
+        expect(sibling.isCancelled, isFalse);
+      });
+    });
+  });
+
   test('a failure handed in over the mark is not lost', () {
     final caught = <Object>[];
     Outcome<int>? outcome;

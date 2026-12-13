@@ -221,7 +221,9 @@ callbacks that `finish` cuts short, and a value that comes later is released.
 On any job finished by hand, a failure of the body, thrown before `finish` or
 after, is in no outcome unless it is the very one handed in. `onError` hears
 it, and it goes on to `onUnanswered` or the zone, as the failure of the body of
-a cancelled job does. `ignoreFailure()` on the job stops it at `onError`.
+a cancelled job does. `ignoreFailure()` on the job stops it at `onError`. A
+cancellation the body throws after `finish`, a child's included, changes
+nothing: the job is not marked, and its children are not cancelled.
 
 Two narrow cases are in the dartdoc of `JobBase.finish`:
 

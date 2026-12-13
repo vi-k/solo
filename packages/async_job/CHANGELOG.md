@@ -1,3 +1,15 @@
+## Unreleased
+
+### Fixed
+
+- A job an engine ends by hand with `finish` while its body still runs stays as
+  it ended when the body then throws a cancellation, a child's included. The
+  core took that for the body cancelling itself: the job answered `isCancelled`
+  with `true` beside an outcome of `Done`, and the children it had not waited
+  for were cancelled with a cause their parent never had. Now that cancellation
+  turns around on the finished job, as a `cancel()` from outside and a failure
+  of the body there do: nothing is marked, and the children go on.
+
 ## 1.1.2
 
 ### Fixed
