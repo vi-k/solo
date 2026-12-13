@@ -311,7 +311,7 @@ abstract interface class JobContext {
   /// already started or finished, and for a call made after this job's body
   /// has ended or from [unattended] work; and the parent's own [Cancelled] if
   /// the parent is already cancelled. A job cancelled before anyone ran it is
-  /// not refused: nothing starts, and the future throws its cancellation.
+  /// not refused as over: nothing starts; the future throws its cancellation.
   ///
   /// See [Running a child](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/children.md#running-a-child)
   /// and [When `ctx.run` refuses a child](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/children.md#when-ctxrun-refuses-a-child)

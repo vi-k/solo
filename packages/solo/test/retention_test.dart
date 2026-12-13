@@ -90,6 +90,25 @@ final class Counter extends Solo<int> with OpenSolo<int> {
   return (child, WeakReference(payload));
 }
 
+/// A child cancelled before anyone ran it, taken by a parent that comes
+/// back with a value and has a predicate holding it: the child is all that
+/// is kept.
+(SoloJob<int>, WeakReference<Payload>) valueOfAParentOfCancelled(Counter solo) {
+  final payload = Payload();
+  final child = solo.job<int, int>((ctx) async => 1)..cancel().ignore();
+  // The predicate of the parent is one more way to the value: a child
+  // without one of its own takes the parent's.
+  solo.enqueue<int, Object?>(
+    isExpectedError: (error) => identical(error, payload),
+    (ctx) async {
+      ctx.start(child);
+      return payload;
+    },
+  ).ignoreFailure();
+
+  return (child, WeakReference(payload));
+}
+
 /// Only the job [make] runs inside the unattended work of another comes
 /// back, and it comes back once the job that started the work is over.
 /// The value of that job is then reachable from it alone, through the zone
@@ -191,6 +210,23 @@ void main() {
       reason:
           'the parent chain leads to jobs that are over, and one handle '
           'in a field would keep the whole tree it came out of',
+    );
+
+    await solo.close();
+  });
+
+  test('a child cancelled before its run lets go of the parent that took '
+      'it', () async {
+    final solo = Counter();
+    final (child, capture) = valueOfAParentOfCancelled(solo);
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(child.outcome, isA<Cancelled>());
+    expect(
+      await collected(capture),
+      isTrue,
+      reason: 'a handle over before its run takes nothing of its parent',
     );
 
     await solo.close();

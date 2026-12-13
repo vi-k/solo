@@ -262,6 +262,11 @@ final class _SoloJob<S extends Object, W extends S, T> extends JobBase<T>
     if (_taken) {
       throw StateError('$this has already been enqueued or run');
     }
+    // Cancelled before anyone ran it: the core asks who may take it and
+    // starts nothing. Taking it would refuse it to the next parent, move it
+    // into a lane it never ran in and hold the parent from a job that is
+    // over.
+    if (isFinished) return;
     // Adoption is the controller taking the handle, the same as `enqueueJob`:
     // from here nothing else may take it, and a rule of the child's own — asked
     // a moment later, while the child is still `created` and in no list — must

@@ -1842,8 +1842,8 @@ run, finding 2.)
 
 **192. The core keeps a child cancelled before its run as long as the parent's
 outcome.** `ctx.start` of such a child links its cancellation to the child in
-the parent's `_outcomeChild`, which keeps the handle as long as the parent or
-that `Cancelled` is reachable. Every child that ends `Cancelled` after its
+the parent's `_outcomeChild`, which keeps the handle as long as both the parent
+and that `Cancelled` are reachable. Every child that ends `Cancelled` after its
 start is kept the same way: one entry, gone with the parent, and the outcome of
 the parent's body needs it. (2026-12-13; review of the fix for a child
 cancelled before its run, finding 3.)

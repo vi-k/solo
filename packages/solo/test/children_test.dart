@@ -722,6 +722,44 @@ void main() {
     });
   });
 
+  test('a job cancelled before its run is taken as cancelled every time', () {
+    runSolo((solo, journal, async) {
+      final child = solo.job<TestState, void>(key: 'child', (ctx) async {});
+      child.cancel().ignore();
+      async.flushMicrotasks();
+      final heard = <String>[];
+      Future<void> take(
+        void Function(SoloContext<TestState, TestState>) call,
+      ) => solo.enqueue<TestState, void>((ctx) async {
+        try {
+          call(ctx);
+          await ctx.run(child);
+        } on Object catch (error) {
+          heard.add(error.runtimeType.toString());
+        }
+      }).done;
+      take((ctx) {}).ignore();
+      take((ctx) {}).ignore();
+      take((ctx) => ctx.start(child)).ignore();
+      async.flushTimers();
+      expect(heard, ['Cancelled', 'Cancelled', 'Cancelled']);
+    });
+  });
+
+  test('a job cancelled before its run stays out of the lane that took it', () {
+    fakeAsync((async) {
+      final lanes = _TwoLanes();
+      final child = lanes.b.job<int, void>((ctx) async {});
+      child.cancel().ignore();
+      async.flushMicrotasks();
+      lanes.a.enqueue<int, void>((ctx) => ctx.run(child)).ignoreFailure();
+      async.flushTimers();
+      expect(child.lane, isNull);
+      lanes.close().ignore();
+      async.flushTimers();
+    });
+  });
+
   test('solo refuses a job of the core as a child', () {
     runSolo((solo, journal, async) {
       var foreignRan = false;
@@ -1009,4 +1047,14 @@ void attempt(SoloJob<void> job) => job.start();
       });
     },
   );
+}
+
+final class _TwoLanes extends SoloLanes<int> {
+  late final SoloLane<int> a;
+  late final SoloLane<int> b;
+
+  _TwoLanes() : super(0) {
+    a = lane('a');
+    b = lane('b');
+  }
 }
