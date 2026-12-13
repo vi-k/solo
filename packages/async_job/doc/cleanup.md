@@ -105,6 +105,11 @@ branches share can hang the group:
 [Branches that wait for each other](groups.md#branches-that-wait-for-each-other)
 on the groups page shows the hang and how to take such a lock.
 
+A `finally` of the body does not release through the context: on a cancelled
+job `join`, `uncancellable` and `abandonable` throw before their action, and
+the resource stays held. The `finally` awaits the release bare, or the body
+registers it with `dispose`.
+
 Each callback is awaited, so the job ends only after the last of them is over.
 Whoever waits for the job waits for them too: a `solo` controller completes
 `close()` only once the cleanup of the job it cancelled has run.

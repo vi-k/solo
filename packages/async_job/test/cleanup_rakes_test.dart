@@ -266,6 +266,52 @@ void main() {
   });
 
   group('Choosing the callback', () {
+    group('a finally of a cancelled body', () {
+      for (final (how, release, released) in [
+        (
+          'through join',
+          (JobContext ctx, Future<void> Function() close) => ctx.join(close),
+          false,
+        ),
+        (
+          'through uncancellable',
+          (JobContext ctx, Future<void> Function() close) =>
+              ctx.uncancellable(close),
+          false,
+        ),
+        (
+          'through abandonable',
+          (JobContext ctx, Future<void> Function() close) =>
+              ctx.abandonable(close),
+          false,
+        ),
+        (
+          'awaited bare',
+          (JobContext ctx, Future<void> Function() close) => close(),
+          true,
+        ),
+      ]) {
+        test('releases $how: ${released ? 'released' : 'stays held'}', () {
+          fakeAsync((async) {
+            var closed = false;
+            Future<void> close() async => closed = true;
+            final job = Job<void>((ctx) async {
+              try {
+                await ctx.pause(const Duration(seconds: 1));
+              } finally {
+                await release(ctx, close);
+              }
+            })..ignoreFailure();
+            async.elapse(const Duration(milliseconds: 5));
+            job.cancel().ignore();
+            async.flushTimers();
+            expect(job.outcome, isA<Cancelled>());
+            expect(closed, released);
+          });
+        });
+      }
+    });
+
     test('the first attempt keeps the lock held when the job succeeds', () {
       fakeAsync((async) {
         final job = Job<Database>(first.sameCallback)..ignoreFailure();

@@ -336,6 +336,30 @@ void main() {
       });
     });
 
+    test('a branch that fails reaches the code that waits for both, and the '
+        'rows close after both branches', () {
+      final zone = <Object>[];
+      Object? caught;
+      runZonedGuarded(
+        () => fakeAsync((async) {
+          stubs.stage = stubs.Stage()..archiveError = StateError('disk full');
+          page
+              .archiveAndWarm(stubs.Cache())
+              .then<void>((_) {}, onError: (Object error) => caught = error);
+          async.flushTimers();
+        }),
+        (error, _) => zone.add(error),
+      );
+
+      expect(zone, isEmpty);
+      expect(caught, isA<ParallelWaitError<List<void>, List<AsyncError?>>>());
+      final errors =
+          (caught! as ParallelWaitError<List<void>, List<AsyncError?>>).errors;
+      expect(errors.first?.error, isA<StateError>());
+      expect(errors.last, isNull);
+      expect(stubs.stage.trace, ['cache warmed', 'rows closed']);
+    });
+
     test('cancelled while it waited, the continuation never runs, and the '
         'discard of the source closes what arrives', () {
       fakeAsync((async) {

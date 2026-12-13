@@ -139,6 +139,12 @@ What the parent does to its children depends on how it ends:
 | Its body throws another error | Run to their end | `Failed`, once they are over |
 | Its body returns | Run to their end | `Done`, once they are over |
 
+A child without an end — `ctx.each` on an open stream, a loop under
+`ctx.start` — therefore holds a body that failed as long as it holds one that
+returned: the job has no outcome, and nobody awaiting it hears the error.
+[A child that owns the subscription](streams.md#a-child-that-owns-the-subscription)
+shows the body that stops such a child before it rethrows.
+
 A child's error comes back through the future `ctx.run` returned, with the
 child's stack trace, and so does its `Cancelled`. A child's `Cancelled` that
 the body lets out of `await ctx.run(child)` or `child.value` cancels the

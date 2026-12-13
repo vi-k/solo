@@ -106,7 +106,10 @@ Future<void> main() async {
 /// Starts the job and cancels it once [after] has passed.
 Future<void> changeOfMind(Duration after) async {
   final job = openDatabase();
+  // Taken before anything waits: a failure that comes before the cancel
+  // lands here instead of ending the program.
+  final outcome = job.done;
   await Future<void>.delayed(after);
   await job.cancel();
-  print(job.outcome);
+  print(await outcome);
 }

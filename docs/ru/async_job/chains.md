@@ -302,13 +302,21 @@ final archived = opened.shared().then<void>(
 final warmed = opened.shared().then<void>(
   (ctx, rows) => ctx.join(() => cache.warm(rows)),
 );
-await [archived.done, warmed.done].wait;
-if (await opened.done case Done(:final value)) value.close();
+try {
+  await [archived.value, warmed.value].wait;
+} finally {
+  if (await opened.done case Done(:final value)) value.close();
+}
 ```
 
-Ручка не отменяет `opened`, поэтому закрытие ждёт саму `opened` так же, как
-ветки. Если `opened` кончилась не `Done`, строки закрыл её `discard` или они
-так и не открылись.
+`.wait` даёт обеим веткам кончиться прежде, чем `finally` закроет строки,
+поэтому ни одна не читает их закрытыми, а ветка, которая упала, доходит
+до вызывающего
+в [`ParallelWaitError`](groups.md#регистрация-по-приходу-и-ожидание-в-одном-конверте)
+с ошибкой каждой. Ожидание `done` вместо этого потеряло бы провал: его исход
+не читает никто. Ручка не отменяет `opened`, поэтому закрытие ждёт саму
+`opened` так же, как ветки. Если `opened` кончилась не `Done`, строки закрыл её
+`discard` или они так и не открылись.
 
 ## Продолжение ребёнка
 

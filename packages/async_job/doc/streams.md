@@ -125,6 +125,32 @@ open stream therefore keeps the parent alive until the stream ends or the child
 is cancelled. Accepted parent cancellation cascades to the child. The observer
 sees this child as a separate job.
 
+A body that fails waits for the child the same way: an error other than
+`Cancelled` leaves the children to run to their end, so with the stream open
+the job has no outcome, and nobody awaiting it hears the error. A body that can
+fail while the child listens stops the child on its way out:
+
+```dart
+Job<void>((ctx) async {
+  final saving = ctx.each(messages, (childCtx, message) {
+    return childCtx.join(() => store.saveBody(message));
+  });
+  try {
+    await ctx.join(warmCache);
+  } catch (_) {
+    unawaited(saving.cancel());
+    rethrow;
+  }
+  await saving.value;
+});
+```
+
+The `catch` does not await the cancel: the parent waits for its children
+anyway, and the job ends `Failed` with the error once the child is over. A
+child made with `cancellable: false` refuses the cancel, and a job that needs
+an end in any case gets a `timeout`, which ends it `Cancelled(timeout)`: the
+error of the body is not in its outcome.
+
 Like `run`, `each` can only start children while the parent body is active;
 calls from `unattended` or cleanup are rejected. Normal stream completion
 depends on the source sending `onDone`.

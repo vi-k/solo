@@ -372,8 +372,11 @@ Future<void> archiveAndWarm(Cache cache) async {
   final warmed = opened.shared().then<void>(
     (ctx, rows) => ctx.join(() => cache.warm(rows)),
   );
-  await [archived.done, warmed.done].wait;
-  if (await opened.done case Done(:final value)) value.close();
+  try {
+    await [archived.value, warmed.value].wait;
+  } finally {
+    if (await opened.done case Done(:final value)) value.close();
+  }
 }
 
 /// The first attempt of the chain, as the page shows it. It does not

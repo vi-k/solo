@@ -300,13 +300,21 @@ final archived = opened.shared().then<void>(
 final warmed = opened.shared().then<void>(
   (ctx, rows) => ctx.join(() => cache.warm(rows)),
 );
-await [archived.done, warmed.done].wait;
-if (await opened.done case Done(:final value)) value.close();
+try {
+  await [archived.value, warmed.value].wait;
+} finally {
+  if (await opened.done case Done(:final value)) value.close();
+}
 ```
 
-A handle does not cancel `opened`, so the closing waits for `opened` itself as
-well as for the branches. If `opened` ends otherwise than `Done`, the rows are
-closed by its `discard` or were never opened.
+`.wait` lets both branches end before the `finally` closes the rows, so neither
+reads them closed, and a branch that failed reaches the caller in a
+[`ParallelWaitError`](groups.md#registered-on-arrival-waited-for-in-one-envelope)
+with the error of each. Waiting for `done` instead would drop the failure: its
+outcome is read by nobody. A handle does not cancel `opened`, so the closing
+waits for `opened` itself as well as for the branches. If `opened` ends
+otherwise than `Done`, the rows are closed by its `discard` or were never
+opened.
 
 ## A continuation of a child
 

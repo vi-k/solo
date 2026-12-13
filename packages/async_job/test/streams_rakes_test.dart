@@ -57,6 +57,51 @@ void main() {
       });
     });
 
+    test('a body that fails while the child listens has no outcome while '
+        'the stream is open', () {
+      fakeAsync((async) {
+        stubs.stage.warmError = StateError('cold');
+        final job = Job<void>((ctx) async {
+          ctx.each(stubs.messages, (childCtx, message) {});
+          await ctx.join(stubs.warmCache);
+        })..ignoreFailure();
+        async.flushTimers();
+        expect(job.isFinished, isFalse, reason: 'the child still listens');
+        stubs.stage.messages.close().ignore();
+        async.flushTimers();
+        expect(job.outcome, isA<Failed>());
+      });
+    });
+
+    test('each stopped on a failure: the job ends Failed with the error of '
+        'the body while the stream is open', () {
+      fakeAsync((async) {
+        stubs.stage.warmError = StateError('cold');
+        final job = page.eachStoppedOnAFailure()..ignoreFailure();
+        async.flushTimers();
+        expect(
+          job.outcome,
+          isA<Failed>().having((f) => f.error, 'error', isA<StateError>()),
+        );
+        expect(stubs.stage.messages.hasListener, isFalse);
+        stubs.stage.messages.close().ignore();
+      });
+    });
+
+    test('each stopped on a failure: a timeout in its place ends the job '
+        'Cancelled, and the error is not in the outcome', () {
+      fakeAsync((async) {
+        stubs.stage.warmError = StateError('cold');
+        final job = Job<void>(timeout: const Duration(seconds: 1), (ctx) async {
+          ctx.each(stubs.messages, (childCtx, message) {});
+          await ctx.join(stubs.warmCache);
+        })..ignoreFailure();
+        async.flushTimers();
+        expect(job.outcome, isA<Cancelled>());
+        stubs.stage.messages.close().ignore();
+      });
+    });
+
     test('each in a body, a save that fails', () {
       fakeAsync((async) {
         stubs.stage.stepError = StateError('save');

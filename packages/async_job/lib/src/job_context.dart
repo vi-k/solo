@@ -337,7 +337,9 @@ abstract interface class JobContext {
   /// The child is a child like one of [run]: the parent finishes only after
   /// it, the parent's cancellation cascades onto it, and a child created with
   /// `cancellable: false` refuses that cascade. A child with no observer of its
-  /// own takes the parent's.
+  /// own takes the parent's. A loop holds a parent whose body failed as well:
+  /// a body that can fail keeps [child] and cancels it in `catch` before it
+  /// rethrows.
   ///
   /// Admission errors are those of [run], and as synchronous. A job cancelled
   /// before anyone ran it is left as it is. A rule of the engine's domain that
@@ -395,6 +397,11 @@ abstract interface class JobContext {
   /// without [describe] its description is `each`. The child's cleanup stack
   /// unwinds when the child ends, not after an event: what the callback
   /// registers piles up for as long as the stream lasts.
+  ///
+  /// A body that fails waits for this child too: with the stream open the
+  /// parent has no outcome, and nobody awaiting it hears the error. A body
+  /// that can fail cancels the child in its `catch` before it rethrows, see
+  /// [A child that owns the subscription](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/streams.md#a-child-that-owns-the-subscription).
   ///
   /// ```dart
   /// final listening = ctx.each<int>(events, (child, event) {

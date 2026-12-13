@@ -16,6 +16,20 @@ Job<void> eachInABody() => Job<void>((ctx) async {
   await saving.value;
 });
 
+Job<void> eachStoppedOnAFailure() => Job<void>((ctx) async {
+  // ignore: prefer_expression_function_bodies
+  final saving = ctx.each(messages, (childCtx, message) {
+    return childCtx.join(() => store.saveBody(message));
+  });
+  try {
+    await ctx.join(warmCache);
+  } catch (_) {
+    unawaited(saving.cancel());
+    rethrow;
+  }
+  await saving.value;
+});
+
 Future<void> watchTicks() async {
   final job = Job<void>((ctx) async {
     final ticks = ctx.each(

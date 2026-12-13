@@ -172,6 +172,45 @@ Job.isCancellationError = (error) =>
 
 A test that sets the field puts it back in `tearDown`, as it would `Job.debug`.
 
+### A library that hands out jobs
+
+A package that hands its callers jobs stops its own operations, and the app's
+`main` is not its to write: `Job.isCancellationError` and `Job.debug` belong to
+the app. Wired as in the first attempt, the stop of its client reaches the
+app's zone as a failure. The package turns that stop into the job's
+cancellation inside the action:
+
+```dart
+Job<void> migrateDatabase() => Job<void>((ctx) async {
+  final stop = CancelToken();
+  await ctx.join(() async {
+    try {
+      await database.migrate(stop);
+    } on DatabaseStopped {
+      if (stop.isCancelled) throw const Cancelled('migration stopped');
+      rethrow;
+    }
+  }, onCancel: stop.cancel);
+});
+```
+
+```text
+cancel
+outcome: Cancelled(manual)
+```
+
+The action throws `Cancelled` only when the package's own token stopped it; a
+`DatabaseStopped` the token did not cause stays a failure and goes on to the
+answer. The job is cancelled already, so the `Cancelled` changes nothing in its
+outcome, and nothing is left for the zone: the app needs no filter for this
+package.
+
+An observer with `JobAnswerer` on the package's root jobs could catch the stop
+in `onUnanswered` instead. It takes the one place for an observer those jobs
+have, so the app can no longer put its own there, and `JobObserver.all` does
+not join it to an answerer of the app: two answerers in one list are an
+`ArgumentError`.
+
 ### An observer
 
 The app also wants to see the errors of its jobs as they happen. A job opens

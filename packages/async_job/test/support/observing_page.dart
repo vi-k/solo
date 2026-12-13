@@ -104,6 +104,20 @@ final class Reporter extends JobObserver {
   }) => print('onError: $error');
 }
 
+/// The job of the section on a library that hands out jobs: the package
+/// turns the stop of its own token into the job's cancellation.
+Job<void> migrateDatabase() => Job<void>((ctx) async {
+  final stop = CancelToken();
+  await ctx.join(() async {
+    try {
+      await database.migrate(stop);
+    } on DatabaseStopped {
+      if (stop.isCancelled) throw const Cancelled('migration stopped');
+      rethrow;
+    }
+  }, onCancel: stop.cancel);
+});
+
 Job<Database> openingReported() {
   final job = Job<Database>(
     observer: Reporter(),

@@ -57,6 +57,7 @@ void main() {
       final prints = [
         quotable(play(first.migrating, cancelAt: 10)),
         withTheStopNamed(() => quotable(play(first.migrating, cancelAt: 10))),
+        quotable(play(migrateDatabase, cancelAt: 10)),
         quotable(play(openingReported, cancelAt: 10)),
         play(first.sendingUnawaited),
         play(() => sendingHandedOver(Reporter())),
@@ -85,6 +86,7 @@ void main() {
     const holders = [
       ('doc/errors.md', '### The first attempt', firstAttempts),
       ('doc/errors.md', '### Errors of a cancellation', page),
+      ('doc/errors.md', '### A library that hands out jobs', page),
       ('doc/errors.md', '### An observer', page),
       ('doc/error-rules.md', '## The debug channel', page),
       ('doc/error-rules.md', '### Limits of the filter', page),
@@ -133,6 +135,15 @@ void main() {
       expect(play(first.migrating), [
         'outcome: Done(null)',
       ], reason: 'uncancelled, the migration runs to its end');
+    });
+
+    test('a package that turns its stop into the cancellation leaves '
+        'nothing for the zone, with no filter', () {
+      expect(
+        play(migrateDatabase, cancelAt: 10, outcomeObserved: false),
+        isNot(contains(startsWith('zone:'))),
+      );
+      expect(play(migrateDatabase), ['outcome: Done(null)']);
     });
 
     test('the filter keeps the stop at onError and asks nobody to answer', () {

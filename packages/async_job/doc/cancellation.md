@@ -49,6 +49,11 @@ context do on a cancelled job:
 - `onDispose`, `onDiscard`, `disown` and `unattended` remain available, so the
   body can arrange cleanup after cancellation.
 
+A `finally` or a `catch` of a cancelled body that releases through `join`,
+`uncancellable` or `abandonable` therefore throws before the release runs, and
+the resource stays held. There the release is awaited bare, or registered with
+`dispose` beforehand.
+
 A body can cancel itself, by throwing `Cancelled` or by letting out the
 cancellation of a child. It accepts the cancellation as it throws, and the job
 is cancelled the same way: the cancellation passes to its children, its
@@ -195,7 +200,10 @@ in `main`, and every job on this page runs with that line:
 Job.isCancellationError = (error) => error is DatabaseStopped;
 ```
 
-An error it names reaches the observer and stops there.
+An error it names reaches the observer and stops there. A package that hands
+out jobs leaves the field to the app:
+[A library that hands out jobs](errors.md#a-library-that-hands-out-jobs) on the
+errors page shows how it stops its own operation.
 [Errors of a cancellation](errors.md#errors-of-a-cancellation) on the errors
 page takes the filter apart. What a `catch` around this `join` sees is the
 subject of
