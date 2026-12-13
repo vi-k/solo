@@ -74,7 +74,6 @@ const topics = [
           page('solo', 'Overview', 'Обзор'),
           page('solo/jobs', 'Jobs and the queue', 'Задачи и очередь'),
           page('solo/state', 'State', 'Состояние'),
-          page('solo/lanes', 'Lanes', 'Линии'),
           page('solo/cancellation', 'Cancellation', 'Отмена'),
           page(
             'solo/resources',
@@ -97,6 +96,7 @@ const topics = [
             'Accumulation rules',
             'Правила накопления',
           ),
+          page('solo/lanes', 'Lanes', 'Линии'),
           page('solo/diagnostics', 'Diagnostics', 'Диагностика'),
           page('solo/errors', 'Errors', 'Ошибки'),
           page('solo/testing', 'Testing', 'Тестирование'),

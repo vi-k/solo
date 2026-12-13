@@ -235,7 +235,8 @@ final class Player extends Solo<PlayerState> {
 На стороне вызова `Job` служит хэндлом: можно дождаться её исхода или отменить
 её, как в быстром старте. `Job` не `Future`, поэтому `await player.play('t-1')`
 компилируется и ничего не ждёт; базовый набор `package:lints` отмечает это
-правилом `await_only_futures`. Ждите `done` или `value`.
+правилом `await_only_futures`, а его исправление — убрать `await` — оставляет
+ошибку на месте. Ждите `done` или `value`.
 
 ```dart
 final player = Player(api, device);

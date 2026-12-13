@@ -227,7 +227,8 @@ final class Player extends Solo<PlayerState> {
 At the call site a job is a handle: await its outcome, or cancel it as the
 quick start does. A job is not a `Future`, so `await player.play('t-1')`
 compiles and waits for nothing; the core set of `package:lints` flags it with
-`await_only_futures`. Await `done` or `value`.
+`await_only_futures`, whose fix, removing the `await`, keeps the bug. Await
+`done` or `value`.
 
 ```dart
 final player = Player(api, device);

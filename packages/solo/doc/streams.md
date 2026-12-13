@@ -60,17 +60,20 @@ below.
 
 The child ends when the source sends `onDone`, so an open stream with no events
 is a child still running. The parent waits for its children with or without an
-explicit await, so it keeps running too, and holds the queue. Accepted parent
-cancellation, including during `close()`, cancels the child; a draining
-`close(mode: SoloCloseMode.drain)` cancels nothing and waits for the stream to
-end. The child is cancellable even if the parent is not. It retains the
-parent's working type and `keepWhile` after the parent body returns, but does
-not repeat `canStart`. Observers see it as a separate job, and `ctx.each` names
-it `Job(each)` unless the call gives it a `key` or a `describe`. Since the
-child would keep the parent's working type and `keepWhile`, `ctx.each` asks
-them first, as `ctx.state` does. After the parent's own `emit` of a state they
-refuse, it ends the parent `Cancelled` and throws, rather than return a child
-that never listened.
+explicit await, so it keeps running too, and holds the queue. A body that fails
+holds it the same way, the failure waiting with it: a body that can fail
+cancels the child in its `catch` before it rethrows, as
+[A child that owns the subscription](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/streams.md#a-child-that-owns-the-subscription)
+on the core's page shows. Accepted parent cancellation, including during
+`close()`, cancels the child; a draining `close(mode: SoloCloseMode.drain)`
+cancels nothing and waits for the stream to end. The child is cancellable even
+if the parent is not. It retains the parent's working type and `keepWhile`
+after the parent body returns, but does not repeat `canStart`. Observers see it
+as a separate job, and `ctx.each` names it `Job(each)` unless the call gives it
+a `key` or a `describe`. Since the child would keep the parent's working type
+and `keepWhile`, `ctx.each` asks them first, as `ctx.state` does. After the
+parent's own `emit` of a state they refuse, it ends the parent `Cancelled` and
+throws, rather than return a child that never listened.
 
 Cancelling only the child does not directly cancel the parent. An uncaught
 `Cancelled` from the child's `.value` does cancel the parent through its body.
