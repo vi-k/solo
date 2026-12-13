@@ -87,12 +87,12 @@ belongs to whoever holds it. No job waits for it or cancels it, its deadline
 does not run, its `done` does not complete, and it keeps its body with all the
 body captured. A child that will not start is cancelled by whoever holds it.
 
-In the body of the child the parent's `ctx` is in scope too, and it is the
-wrong one there: a wait or a `check` through it hears only the parent's
-cancellation, so a child cancelled alone, or whose deadline runs out, sits the
-wait out. Name the context of the child `ctx` as well, and the parent's is out
-of reach. The `bare_await` rule of `async_job_lints` reports such a wait and
-such a check.
+In the body of the child, or a callback of `ctx.each`, the parent's `ctx` is in
+scope too, and it is the wrong one there: a wait or a `check` through it hears
+only the parent's cancellation, so a child cancelled alone, or whose deadline
+runs out, sits the wait out. Name the context of the child or of the callback
+`ctx` as well, and the parent's is out of reach. The `bare_await` rule of
+`async_job_lints` reports such a wait and such a check.
 
 ## When the parent is cancelled
 

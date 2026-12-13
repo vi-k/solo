@@ -134,8 +134,9 @@ final class _Any extends Solo<Object> {
   /// context of this job: once [gate] opens, the child calls [read] on it.
   Job<String> leavesAReader(
     Completer<void> gate,
-    FutureOr<void> Function(SoloContext<Object, String> ctx) read,
-  ) => enqueue<String, String>(keepWhile: _notBlocked, (ctx) async {
+    FutureOr<void> Function(SoloContext<Object, String> ctx) read, {
+    bool Function(String state) keepWhile = _notBlocked,
+  }) => enqueue<String, String>(keepWhile: keepWhile, (ctx) async {
     final reader = child = job<Object, String>((c) async {
       await c.join(() => gate.future);
       try {
@@ -1398,6 +1399,47 @@ void main() {
           any.close().ignore();
           async.flushTimers();
         }
+      });
+    });
+
+    test('after the body has ended stateAs refuses a state of another type '
+        'and cancels nothing', () {
+      fakeAsync((async) {
+        final any = _Any();
+        final gate = Completer<void>();
+        final job = any.leavesAReader(gate, (ctx) => ctx.stateAs<int>());
+        async.flushMicrotasks();
+        any.reflect('fine');
+        gate.complete();
+        async.flushMicrotasks();
+        expect('${job.outcome}', 'Done(body ended)');
+        expect(any.trace, ['the reader heard Cancelled(rules: is not int)']);
+        any.close().ignore();
+        async.flushTimers();
+      });
+    });
+
+    test('after the body has ended a reader hears a cancellation keepWhile '
+        'made before the rules', () {
+      fakeAsync((async) {
+        final any = _Any();
+        final gate = Completer<void>();
+        late final Job<String> job;
+        job = any.leavesAReader(
+          gate,
+          (ctx) => ctx.check(),
+          keepWhile: (state) {
+            if (state == 'blocked' && !job.isCancelled) job.cancel().ignore();
+            return state != 'blocked';
+          },
+        );
+        async.flushMicrotasks();
+        any.reflect('blocked');
+        gate.complete();
+        async.flushMicrotasks();
+        expect(any.trace, ['the reader heard Cancelled(manual)']);
+        any.close().ignore();
+        async.flushTimers();
       });
     });
 

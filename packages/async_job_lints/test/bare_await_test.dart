@@ -644,12 +644,49 @@ final job = Job<void>((ctx) async {
     ['ctx.[[check]]();'],
   );
 
+  Future<void> test_context_of_the_parent_handed_back_in_a_conditional() =>
+      assertAt(
+        '''
+$_api
+final job = Job<void>((ctx) async {
+  await ctx.each(
+    ticks(),
+    (child, tick) =>
+        tick > 0 ? ctx.abandonable(commit) : child.abandonable(commit),
+  ).value;
+});
+''',
+        ['ctx.[[abandonable]](commit) :'],
+      );
+
+  Future<void>
+  test_context_of_the_parent_checked_in_an_unnamed_callback() async {
+    const code =
+        '''
+$_api
+final job = Job<void>((ctx) async {
+  await ctx.each(ticks(), (_, tick) {
+    ctx.check();
+  }).value;
+});
+''';
+    await assertDiagnostics(code, [
+      lint(
+        code.indexOf('check();'),
+        'check'.length,
+        messageContainsAll: ["'ctx'", 'this callback'],
+        correctionContains: 'Name',
+      ),
+    ]);
+  }
+
   Future<void> test_own_context_handed_back_is_quiet() => assertAt('''
 $_api
 final job = Job<void>((ctx) async {
   await ctx.each(ticks(), (child, tick) => child.abandonable(commit)).value;
   await ctx.each(ticks(), (child, tick) {
     ctx.start(ctx.child((step) => step.join(commit)));
+    unawaited(ctx.run(ctx.child((step) => step.join(commit))));
     child.check();
   }).value;
   await ctx.run(ctx.child((step) => step.pause(Duration.zero)));

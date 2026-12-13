@@ -29,6 +29,9 @@ abstract interface class SoloContext<S extends Object, W extends S>
 
   /// [state] narrowed to `T`; cancels the job with `Cancelled(rules,
   /// 'is not T')` on mismatch.
+  ///
+  /// Once the body has ended, it throws that cancellation and cancels
+  /// nothing.
   T stateAs<T extends S>();
 
   /// Sets the controller state.
@@ -279,8 +282,9 @@ final class _SoloContext<S extends Object, W extends S, R>
         // Once the body has ended the rules cancel nothing: the code reading
         // through this context now -- a child that kept it, a callback of
         // `each`, unattended work -- hears the refusal, and the job keeps the
-        // outcome its body chose.
-        throw cancelled;
+        // outcome its body chose. A cancellation `keepWhile` made while it
+        // answered comes first, as it does before the end.
+        throw pendingCancel ?? cancelled;
       }
       // The rules give the job up, so its handlers may not correct a state
       // the rules turned down. The reason cannot say it: anyone may build a
@@ -312,7 +316,7 @@ final class _SoloContext<S extends Object, W extends S, R>
         stackTrace: StackTrace.current,
       );
       if (_job._bodyEnded) {
-        throw cancelled;
+        throw pendingCancel ?? cancelled;
       }
       _job._stateCorrectionRevoked = true;
       cancelOwnJob(cancelled);
