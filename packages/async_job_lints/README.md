@@ -213,6 +213,14 @@ during the wait after it. A body of a job made with `cancellable: false`, as a
 literal or a constant, is left alone, and so is a top-level function every job
 of which is made so.
 
+In the body of a child, or a callback of `ctx.each`, the context of the parent
+is in scope too, and a wait through it hears only the parent's cancellation.
+The rule reports such a wait whether the body awaits it or hands its future
+back, `(step) => ctx.abandonable(commit)`, and reports `ctx.check()` through
+that context with a message of its own. `ctx.start` and `ctx.run` of the
+parent's children from there are what they look like, and only a wait for them
+counts.
+
 A loop of plain waits inside one `ctx.join(() async { ... })` is not reported,
 although a cancellation does not end it either. A child held in a `var`, a
 parameter or a field that is not final, and a `...` in the list of

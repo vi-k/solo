@@ -35,6 +35,15 @@ class BareAwait extends MultiAnalysisRule {
     uniqueName: 'LintCode.bare_await_for',
   );
 
+  /// The diagnostic for a check through the context of another job.
+  static const LintCode checkCode = LintCode(
+    'bare_await',
+    "This check asks '{1}', so a cancellation of the job of '{0}' doesn't "
+        'stop here.',
+    correctionMessage: "Check through '{0}.check'.",
+    uniqueName: 'LintCode.bare_await_check',
+  );
+
   /// Creates the rule.
   ///
   /// With [ownQueueReportedElsewhere], a wait for a job of the controller's
@@ -60,7 +69,7 @@ class BareAwait extends MultiAnalysisRule {
   final bool ownLaneReportedElsewhere;
 
   @override
-  List<DiagnosticCode> get diagnosticCodes => const [code, loopCode];
+  List<DiagnosticCode> get diagnosticCodes => const [code, loopCode, checkCode];
 
   @override
   void registerNodeProcessors(
@@ -70,6 +79,9 @@ class BareAwait extends MultiAnalysisRule {
     final visitor = _Visitor(this);
     registry
       ..addAwaitExpression(this, visitor)
+      ..addExpressionFunctionBody(this, visitor)
+      ..addReturnStatement(this, visitor)
+      ..addMethodInvocation(this, visitor)
       ..addForStatement(this, visitor)
       ..addForElement(this, visitor);
   }
@@ -114,6 +126,50 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 
   @override
+  void visitExpressionFunctionBody(ExpressionFunctionBody node) =>
+      _handsBack(node.expression);
+
+  @override
+  void visitReturnStatement(ReturnStatement node) {
+    if (node.expression case final expression?) _handsBack(expression);
+  }
+
+  /// A body that hands back the future of a waiting member of the context of
+  /// another job: the core waits for it as for the body, with no `await` for
+  /// [visitAwaitExpression] to see, and a cancellation of this job does not
+  /// end it. A future of anything else handed back is not judged here.
+  void _handsBack(Expression expression) {
+    final call = expression.unParenthesized;
+    if (call is! MethodInvocation) return;
+    final ctx = _bodyContextOf(call);
+    if (ctx == null || !_ofAnotherJob(call, ctx, _waiting)) return;
+    _report(call.methodName.token, BareAwait.code, ctx);
+  }
+
+  /// A check through the context of another job: it hears that job's
+  /// cancellation, not the one of the job whose body it runs in.
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final ctx = _bodyContextOf(node);
+    if (ctx == null || !_ofAnotherJob(node, ctx, const {'check'})) return;
+    final other = contextNamed(node.realTarget)!;
+    _report(node.methodName.token, BareAwait.checkCode, ctx, other);
+  }
+
+  /// Whether [node] calls one of [names] on a context other than [ctx].
+  static bool _ofAnotherJob(
+    MethodInvocation node,
+    Element ctx,
+    Set<String> names,
+  ) {
+    final target = contextNamed(node.realTarget);
+    return target != null &&
+        target != ctx &&
+        names.contains(node.methodName.name) &&
+        isFromJobPackages(node.methodName.element);
+  }
+
+  @override
   void visitForElement(ForElement node) => _awaitFor(node.awaitKeyword, node);
 
   @override
@@ -126,10 +182,14 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (ctx != null) _report(keyword, BareAwait.loopCode, ctx);
   }
 
-  void _report(Token at, LintCode code, Element ctx) {
+  void _report(Token at, LintCode code, Element ctx, [Element? other]) {
     // A body that names its context `_` is told the usual name.
     final name = ctx.displayName == '_' ? 'ctx' : ctx.displayName;
-    rule.reportAtToken(at, diagnosticCode: code, arguments: [name]);
+    rule.reportAtToken(
+      at,
+      diagnosticCode: code,
+      arguments: [name, if (other != null) other.displayName],
+    );
   }
 
   /// The context of the job body that [node] waits in, outside any function

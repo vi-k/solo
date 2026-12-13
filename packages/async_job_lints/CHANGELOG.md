@@ -1,3 +1,11 @@
+## Unreleased
+
+- `bare_await` reports a body of a child, or a callback of `ctx.each`, that
+  hands back the future of a wait through the context of the parent with no
+  `await`, `(step) => ctx.abandonable(commit)`, and `ctx.check()` through that
+  context. Both hear only the parent's cancellation; the rule reported only an
+  `await` of such a wait.
+
 ## 0.2.4
 
 - `plugin_api.dart` exports `isSoloQueueOwner`, `isSoloPool`,

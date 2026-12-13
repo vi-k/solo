@@ -613,6 +613,51 @@ final job = Job<void>((ctx) async {
     ['[[await]] ctx.join(commit);'],
   );
 
+  Future<void> test_context_of_the_parent_handed_back() => assertAt(
+    '''
+$_api
+final job = Job<void>((ctx) async {
+  await ctx.each(ticks(), (child, tick) => ctx.abandonable(commit)).value;
+  await ctx.each(ticks(), (child, tick) async {
+    return ctx.join(commit);
+  }).value;
+  await ctx.run(ctx.child((step) => ctx.pause(Duration.zero)));
+});
+''',
+    [
+      'ctx.[[abandonable]](commit)).value;',
+      'return ctx.[[join]](commit);',
+      'ctx.[[pause]](Duration.zero)',
+    ],
+  );
+
+  Future<void> test_context_of_the_parent_checked() => assertAt(
+    '''
+$_api
+final job = Job<void>((ctx) async {
+  await ctx.each(ticks(), (child, tick) async {
+    ctx.check();
+    await child.join(commit);
+  }).value;
+});
+''',
+    ['ctx.[[check]]();'],
+  );
+
+  Future<void> test_own_context_handed_back_is_quiet() => assertAt('''
+$_api
+final job = Job<void>((ctx) async {
+  await ctx.each(ticks(), (child, tick) => child.abandonable(commit)).value;
+  await ctx.each(ticks(), (child, tick) {
+    ctx.start(ctx.child((step) => step.join(commit)));
+    child.check();
+  }).value;
+  await ctx.run(ctx.child((step) => step.pause(Duration.zero)));
+  ctx.check();
+});
+final other = Job<void>((ctx) => ctx.join(commit));
+''', []);
+
   Future<void> test_hidden_futures() => assertAt(
     '''
 $_api
