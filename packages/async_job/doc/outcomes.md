@@ -120,14 +120,18 @@ status: backup failed: Bad state: disk full
 ```
 
 `ignoreFailure()` tells the core that the failure is handled elsewhere, here by
-the status line, and nothing reaches the zone. `ignoreFailure()` is not the
-only way to observe a failure:
+the status line, and nothing reaches the zone. It takes the failure of the body
+alone: a late error of an action `ctx.abandonable` stopped waiting for, an
+error of cleanup, of a callback of `ctx.onCancel` or of work of
+`ctx.unattended`, and the failure of a child of `ctx.start` still reach the
+zone, as [the routes of an error](error-rules.md) list. `ignoreFailure()` is
+not the only way to observe a failure:
 
 | What the code does | Observes the failure? |
 | --- | --- |
 | Reads `done` | yes, even without awaiting it, and `done` never throws |
 | Awaits `done` and drops the outcome | yes, and nobody answers for the failure: only an observer's `onError` hears it |
-| Reads `value` | yes, even without awaiting it, and the waiting code gets the error itself and has to handle it, as with any `Future` |
+| Reads `value` | yes, even without awaiting it, and the waiting code gets the error itself and has to handle it, as with any `Future`: a `value` taken early and awaited later hands a failure that comes before the `await` to the zone, past the `catch` around it, so await it at once, take `done`, or mark it `..ignore()` |
 | Reads `done` or `value` after the microtask that follows the end | too late: the failure has been answered for |
 | Forwards the failure through `then` or a handle of `shared()` | yes, and the continuation or the handles take responsibility for it |
 | Reads `outcome` | no |

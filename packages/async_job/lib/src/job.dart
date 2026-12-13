@@ -279,6 +279,10 @@ abstract interface class Job<T> {
   /// [Failed] outcome; any read counts, a `print` or a debugger's watch on
   /// the getter as well. Handle the error the future carries, or it becomes
   /// an unhandled `Future` error instead.
+  ///
+  /// Taken early, it is awaited at once or marked with `..ignore()`: a failure
+  /// that comes before the `await` reaches the zone, and a `catch` around the
+  /// later `await` does not stop it. [done] never throws.
   Future<T> get value;
 
   /// Creates a job that runs [onValue] after this job succeeds and cleans up.
@@ -440,6 +444,12 @@ abstract interface class Job<T> {
   /// only when made before the job ends, or at the latest from
   /// [JobObserver.onFinish] or a callback of [whenCancelled] or [whenFinished]
   /// registered before it ends.
+  ///
+  /// It takes the failure of the body alone. A late error of an action
+  /// [JobContext.abandonable] stopped waiting for, an error of cleanup, of a
+  /// callback of [JobContext.onCancel] or of work of [JobContext.unattended],
+  /// and the failure of a child of [JobContext.start] still go on to the
+  /// answer.
   ///
   /// ```dart
   /// Job<void>(

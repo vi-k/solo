@@ -20,6 +20,16 @@
   cancelled at its start. Before, each threw a `StateError` that said the job
   had run already, and the parent ended `Failed`: which outcome it got depended
   on which came first.
+- An action `ctx.abandonable` stopped waiting for no longer reports a failure
+  when it goes on through the context after the cancellation: a `ctx.join`, a
+  `ctx.pause` or a child it starts once the body has ended throws the same
+  `StateError`, and the action stops there, but the error reaches neither
+  `onError` nor the zone, as the job's own cancellation does not. Before, each
+  cancellation of a helper with a retry under `ctx.abandonable` sent that error
+  to the zone, and a plain Dart program ended with it. Work of `ctx.unattended`
+  is taken the same way. A cleanup that waits through the context, a
+  registration on a finished job and a job that ended otherwise still report
+  it.
 
 ## 1.1.2
 

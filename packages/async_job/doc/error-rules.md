@@ -238,6 +238,7 @@ These are the routes of a branch of `ctx.runAll`, of the name of a child, of a
 | An error of the `toString` of a child's `key`, its `describe` or its `Cancelled`, when the core names the child in the parent's cancellation | `onError`, then the answer | The zone |
 | A `Cancelled` thrown outside the body | `onError` | Nobody |
 | The job's own cancellation, out of an action `ctx.abandonable` stopped waiting for or out of work of `ctx.unattended` | Nobody | Nobody |
+| The `StateError` of a context call such an action or work makes once the job has accepted a cancellation and its body has ended: a wait, `ctx.abandonable`, `ctx.uncancellable`, `ctx.onCancel`, a child | Nobody | Nobody |
 | The failure of a job an engine ends `Failed` with a `Cancelled` to make it fail on purpose | `onError`, then the zone past the answer if nobody observed the outcome | The zone if nobody observed the outcome |
 | The failure of a job an engine ends `Failed` with a `ParallelWaitError` of nothing but cancellations | `onError`, then the zone past the answer if nobody observed the outcome | The zone if nobody observed the outcome |
 

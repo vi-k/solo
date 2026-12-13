@@ -692,7 +692,7 @@ abstract class JobContextBase implements JobContext {
   @protected
   void throwIfFinished(String action) {
     if (_owner.isFinished) {
-      throw StateError('$_owner has already finished, cannot $action');
+      throw _ClosedDoor(_owner, '$_owner has already finished, cannot $action');
     }
     throwIfDisposing(action);
   }
@@ -706,7 +706,10 @@ abstract class JobContextBase implements JobContext {
   @protected
   void throwIfDisposing(String action) {
     if (_owner.isDisposing) {
-      throw StateError('$_owner is cleaning up after its body, cannot $action');
+      throw _ClosedDoor(
+        _owner,
+        '$_owner is cleaning up after its body, cannot $action',
+      );
     }
   }
 
@@ -1301,11 +1304,13 @@ abstract class JobContextBase implements JobContext {
         } else if (completer.isCompleted) {
           // Less this job giving up. A call the body walked away from
           // keeps the context, and after the mark every door back into it
-          // — `check`, `join`, `run` — throws the very cancellation that
-          // became the outcome. Reported, it would arrive at `onError` as
-          // a failure of something, when it is the answer to a decision
-          // whoever listens has heard already. The same filter stands in
-          // `_unattendedError`, for work handed over the same way.
+          // throws: `check` and, while the body runs, the waits throw the
+          // very cancellation that became the outcome; once the body is
+          // gone, the waits and the children throw a [_ClosedDoor].
+          // Reported, either would arrive at `onError` as a failure of
+          // something, when it is the answer to a decision whoever listens
+          // has heard already. The same filter stands in `_unattendedError`,
+          // for work handed over the same way.
           if (!_isOwnCancellation(error)) {
             notifyError(error, stackTrace);
           }
@@ -1560,10 +1565,10 @@ abstract class JobContextBase implements JobContext {
   /// the getters are code of a domain too.
   void _checkStillOpen(String action) {
     if (_owner._finished) {
-      throw StateError('$_owner has already finished, cannot $action');
+      throw _ClosedDoor(_owner, '$_owner has already finished, cannot $action');
     }
     if (_owner._bodyEnded) {
-      throw StateError('$_owner has ended its body, cannot $action');
+      throw _ClosedDoor(_owner, '$_owner has ended its body, cannot $action');
     }
   }
 
@@ -1574,7 +1579,7 @@ abstract class JobContextBase implements JobContext {
     if (_owner.bodyEnded) {
       // The body is gone, and a child started now would be waited for by
       // nobody: the core has already left the children behind.
-      throw StateError('$_owner has ended its body, cannot $action');
+      throw _ClosedDoor(_owner, '$_owner has ended its body, cannot $action');
     }
   }
 
@@ -1793,6 +1798,13 @@ abstract class JobContextBase implements JobContext {
   /// on the outcome already. A `Cancelled` built inside the work is not
   /// this — there is nobody to cancel there, and the observer gets it.
   bool _isOwnCancellation(Object error) {
+    if (error is _ClosedDoor) {
+      // A door of this job it met after the job accepted a cancellation:
+      // the work stops at it, and nothing failed. On a job that ended
+      // otherwise, or at a door of another job, it is a mistake to hear.
+      return identical(error.job, _owner) &&
+          (_owner._pendingCancel != null || _owner._outcome is Cancelled);
+    }
     // The type first: everything below compares by identity against an
     // outcome, and an outcome is not always a cancellation. Work that
     // outlived its job and threw `job.outcome!` would otherwise have a
@@ -1825,4 +1837,16 @@ final _unattendedKey = Object();
 /// The context of a job of the core itself.
 final class _CoreContext extends JobContextBase {
   _CoreContext(super.owner);
+}
+
+/// The [StateError] a door of a job's context throws once the job no longer
+/// takes the call: it has finished, it cleans up after its body, or its body
+/// has ended. A plain [StateError] to whoever catches it; the core knows it
+/// apart to keep it out of `onError` when the job accepted a cancellation
+/// and work the body left behind meets it.
+final class _ClosedDoor extends StateError {
+  /// The job whose door this is.
+  final JobBase<Object?> job;
+
+  _ClosedDoor(this.job, super.message);
 }
