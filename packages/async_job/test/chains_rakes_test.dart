@@ -342,10 +342,18 @@ void main() {
       Object? caught;
       runZonedGuarded(
         () => fakeAsync((async) {
-          stubs.stage = stubs.Stage()..archiveError = StateError('disk full');
+          stubs.stage = stubs.Stage()
+            ..archiveError = StateError('disk full')
+            ..cacheTake = 100;
           page
               .archiveAndWarm(stubs.Cache())
               .then<void>((_) {}, onError: (Object error) => caught = error);
+          async.elapse(const Duration(milliseconds: 70));
+          expect(
+            stubs.stage.trace,
+            isEmpty,
+            reason: 'the archive has failed, the cache still reads the rows',
+          );
           async.flushTimers();
         }),
         (error, _) => zone.add(error),

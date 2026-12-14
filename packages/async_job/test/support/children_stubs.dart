@@ -23,6 +23,9 @@ final class Stage {
   int warmTake = 30;
   Object? warmError;
 
+  /// How long `Cache.warm` takes; none by default.
+  int cacheTake = 0;
+
   /// The name of the source whose `close` throws.
   String? closeFails;
 
@@ -98,7 +101,10 @@ final class Source {
 final class Cache {
   void close() => stage.trace.add('cache closed');
 
-  Future<void> warm(Source rows) async => stage.trace.add('cache warmed');
+  Future<void> warm(Source rows) async {
+    if (stage.cacheTake > 0) await delay(stage.cacheTake);
+    stage.trace.add('cache warmed');
+  }
 }
 
 Future<Source> _open(String name, int take, Object? error) async {

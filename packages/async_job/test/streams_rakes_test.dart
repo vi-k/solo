@@ -88,18 +88,61 @@ void main() {
       });
     });
 
+    test('each stopped on a failure: a save that fails during the warm-up '
+        'reaches the job, not the zone', () {
+      final zone = <Object>[];
+      Outcome<void>? outcome;
+      runZonedGuarded(
+        () => fakeAsync((async) {
+          stubs.stage
+            ..warmTake = 100
+            ..stepError = StateError('save');
+          final job = page.eachStoppedOnAFailure();
+          unawaited(job.done.then((o) => outcome = o));
+          async.elapse(const Duration(milliseconds: 10));
+          stubs.stage.messages.add('m1');
+          async.flushTimers();
+          stubs.stage.messages.close().ignore();
+          async.flushTimers();
+        }),
+        (error, _) => zone.add(error),
+      );
+      expect(zone, isEmpty);
+      expect(
+        outcome,
+        isA<Failed>().having((f) => f.error, 'error', isA<StateError>()),
+      );
+    });
+
     test('each stopped on a failure: a timeout in its place ends the job '
-        'Cancelled, and the error is not in the outcome', () {
-      fakeAsync((async) {
-        stubs.stage.warmError = StateError('cold');
-        final job = Job<void>(timeout: const Duration(seconds: 1), (ctx) async {
-          ctx.each(stubs.messages, (childCtx, message) {});
-          await ctx.join(stubs.warmCache);
-        })..ignoreFailure();
-        async.flushTimers();
-        expect(job.outcome, isA<Cancelled>());
-        stubs.stage.messages.close().ignore();
-      });
+        'Cancelled(timeout), and the error of the body goes to the zone', () {
+      final zone = <Object>[];
+      Outcome<void>? outcome;
+      runZonedGuarded(
+        () => fakeAsync((async) {
+          stubs.stage.warmError = StateError('cold');
+          final job = Job<void>(timeout: const Duration(seconds: 1), (
+            ctx,
+          ) async {
+            ctx.each(stubs.messages, (childCtx, message) {});
+            await ctx.join(stubs.warmCache);
+          });
+          unawaited(job.done.then((o) => outcome = o));
+          async.flushTimers();
+          stubs.stage.messages.close().ignore();
+          async.flushTimers();
+        }),
+        (error, _) => zone.add(error),
+      );
+      expect(
+        outcome,
+        isA<Cancelled>().having(
+          (c) => c.reason,
+          'reason',
+          isA<TimeoutCancelReason>(),
+        ),
+      );
+      expect(zone, [isA<StateError>()]);
     });
 
     test('each in a body, a save that fails', () {

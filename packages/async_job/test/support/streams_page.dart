@@ -21,13 +21,16 @@ Job<void> eachStoppedOnAFailure() => Job<void>((ctx) async {
   final saving = ctx.each(messages, (childCtx, message) {
     return childCtx.join(() => store.saveBody(message));
   });
+  final saved = saving.done;
   try {
     await ctx.join(warmCache);
   } catch (_) {
     unawaited(saving.cancel());
     rethrow;
   }
-  await saving.value;
+  if (await saved case Failed(:final error, :final stackTrace)) {
+    Error.throwWithStackTrace(error, stackTrace);
+  }
 });
 
 Future<void> watchTicks() async {

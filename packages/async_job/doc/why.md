@@ -64,11 +64,12 @@ A job adds three things:
 `async_job` does not provide state management, a task queue or scheduling
 rules:
 [solo](https://github.com/vi-k/solo/blob/main/packages/async_job/README.md#solo)
-adds them. Neither package provides retries, and a pool, where up to a set
-number of jobs run at once, is one of `solo`. A deadline is built in:
-`Job(body, timeout: limit)` cancels the job once the limit has run out, and it
-ends `Cancelled(timeout)`; see [A deadline](time.md#a-deadline) on the time
-page.
+adds them. Neither package provides retries, and
+[a pool](https://github.com/vi-k/solo/blob/main/packages/solo/doc/lanes.md#a-pool-of-places),
+where up to a set number of jobs run at once, is one of `solo`. A deadline is
+built in: `Job(body, timeout: limit)` cancels the job once the limit has run
+out, and it ends `Cancelled(timeout)`; see [A deadline](time.md#a-deadline) on
+the time page.
 
 ## A fuller example
 

@@ -58,8 +58,8 @@ business sending its reader to a page of `solo`.
 
 A guide page that leads up on purpose is named in `LEADS_UP`, and its
 translation is let through with it: the core links the package above it
-only where the answer needs one, decision 144 of `docs/settled.md`. No
-page does so now.
+only where the answer needs one, decision 144 of `docs/settled.md`. The
+core's `why.md` does, for the pool of `solo`.
 """
 
 import json
@@ -81,7 +81,7 @@ BLOB = BLOB.rstrip('/') + '/blob/main/'
 
 
 # (package, file name) of every guide page allowed to lead up.
-LEADS_UP: set[tuple[str, str]] = set()
+LEADS_UP: set[tuple[str, str]] = {('async_job', 'why.md')}
 
 
 DEPENDENCIES = re.compile(r'^dependencies:\n((?:[ \t].*\n|\n)*)', re.M)

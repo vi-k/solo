@@ -141,7 +141,8 @@ What the parent does to its children depends on how it ends:
 
 A child without an end — `ctx.each` on an open stream, a loop under
 `ctx.start` — therefore holds a body that failed as long as it holds one that
-returned: the job has no outcome, and nobody awaiting it hears the error.
+returned: the job has no outcome, and only `onError` hears the error; nobody
+awaiting the job does.
 [A child that owns the subscription](streams.md#a-child-that-owns-the-subscription)
 shows the body that stops such a child before it rethrows.
 

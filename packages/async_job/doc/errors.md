@@ -199,11 +199,15 @@ cancel
 outcome: Cancelled(manual)
 ```
 
-The action throws `Cancelled` only when the package's own token stopped it; a
-`DatabaseStopped` the token did not cause stays a failure and goes on to the
-answer. The job is cancelled already, so the `Cancelled` changes nothing in its
-outcome, and nothing is left for the zone: the app needs no filter for this
-package.
+The action throws `Cancelled` only when the package's own token is cancelled by
+the time the error arrives; a `DatabaseStopped` that came before the
+cancellation stays a failure and goes on to the answer. A client whose error
+names its cause is asked about the error instead, and the token is not looked
+at: `CancelToken.isCancel(error)` of `dio`, `on RequestAbortedException` of
+`http`. A client that does not name it leaves the recipe the window the filter
+has, in [Limits of the filter](error-rules.md#limits-of-the-filter). The job is
+cancelled already, so the `Cancelled` changes nothing in its outcome, and
+nothing is left for the zone: the app needs no filter for this package.
 
 An observer with `JobAnswerer` on the package's root jobs could catch the stop
 in `onUnanswered` instead. It takes the one place for an observer those jobs

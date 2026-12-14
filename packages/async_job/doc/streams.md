@@ -127,29 +127,41 @@ sees this child as a separate job.
 
 A body that fails waits for the child the same way: an error other than
 `Cancelled` leaves the children to run to their end, so with the stream open
-the job has no outcome, and nobody awaiting it hears the error. A body that can
-fail while the child listens stops the child on its way out:
+the job has no outcome, and only `onError` hears the error; nobody awaiting the
+job does. A body that can fail while the child listens stops the child on its
+way out:
 
 ```dart
 Job<void>((ctx) async {
   final saving = ctx.each(messages, (childCtx, message) {
     return childCtx.join(() => store.saveBody(message));
   });
+  final saved = saving.done;
   try {
     await ctx.join(warmCache);
   } catch (_) {
     unawaited(saving.cancel());
     rethrow;
   }
-  await saving.value;
+  if (await saved case Failed(:final error, :final stackTrace)) {
+    Error.throwWithStackTrace(error, stackTrace);
+  }
 });
 ```
 
-The `catch` does not await the cancel: the parent waits for its children
-anyway, and the job ends `Failed` with the error once the child is over. A
-child made with `cancellable: false` refuses the cancel, and a job that needs
-an end in any case gets a `timeout`, which ends it `Cancelled(timeout)`: the
-error of the body is not in its outcome.
+The body takes `saving.done` before it waits. A save that fails during the
+warm-up is then the body's to read; read after the wait, it would have gone to
+the zone first, which the `outcome_after_await` rule of `async_job_lints`
+reports. When both fail, the job ends with the error of the warm-up, and only
+`onError` hears that of the save. The `catch` does not await the cancel: the
+parent waits for its children anyway, and the job ends `Failed` with the error
+once the child is over. For a loop under `ctx.start`, the handle to cancel is
+the `Job.deferred` kept in a `final` before the call.
+
+A child made with `cancellable: false` refuses the cancel and holds the parent,
+under a `timeout` as well. A `timeout` ends a job whose children let go
+`Cancelled(timeout)`, and the error of the body goes on to the answer, by
+default the zone.
 
 Like `run`, `each` can only start children while the parent body is active;
 calls from `unattended` or cleanup are rejected. Normal stream completion
