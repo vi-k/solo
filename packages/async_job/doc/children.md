@@ -346,13 +346,20 @@ next level, as above, keeps the chain off one stack.
 
 With `await null`, each level is built on a microtask of its own, and the limit
 moves to the second walk, the cancellation. A cancellation descends the tree
-recursively and runs out of stack at about three thousand levels. Neither
-number is a promise; both follow from the size of a body's frame.
+recursively, and on a desktop VM it runs out of stack at about three thousand
+levels. Neither number is a promise; both follow from the size of a body's
+frame.
 
 A cancellation that runs out of stack stops where it ran out, and the jobs
-below that depth go on running. The overflow comes out of `cancel()` itself,
-before it returns a future, so `cancel().ignore()` does not catch it. Recursion
-measured in thousands of nested jobs wants flattening, not a deeper stack.
+below that depth go on running. On the VM and compiled to JavaScript, the
+overflow comes out of `cancel()` itself, before it returns a future, so
+`cancel().ignore()` does not catch it.
+
+Compiled to Wasm, a stack that runs out is not a Dart error at all, in either
+walk and with or without this package: no `catch` and no zone sees it, the host
+gets an uncaught `RangeError`, and `done` of the root never completes.
+Recursion measured in thousands of nested jobs wants flattening, not a deeper
+stack.
 
 ## Processing streams
 

@@ -31,6 +31,16 @@
   waits through the context, a registration on a finished job and a job that
   ended otherwise still report it.
 
+### Documentation
+
+- The README says where the package compiles: the Dart VM, JavaScript and Wasm;
+  that its tests run on the VM; and that on the web an order the guides do not
+  promise can differ by a microtask.
+- [Children](doc/children.md) says that a tree whose stack runs out while it is
+  built ends on the VM, that compiled to JavaScript it can hang instead, and
+  that compiled to Wasm a stack that runs out is caught by nothing and leaves
+  `done` of the root pending.
+
 ## 1.1.2
 
 ### Fixed
@@ -141,14 +151,6 @@
 - [Cleanup rules](doc/cleanup-rules.md) says that once the job has ended,
   whoever holds the future of a call the body walked away from gets the value
   already released.
-
-### Documentation
-
-- The README says where the package compiles: the Dart VM, JavaScript and Wasm;
-  that its tests run on the VM; and that on the web an order the guides do not
-  promise can differ by a microtask.
-- [Children](doc/children.md) says that a tree whose stack runs out while it is
-  built ends on the VM, and that compiled to JavaScript it can hang instead.
 
 ## 1.0.5
 

@@ -722,18 +722,22 @@ both kinds of callbacks go through `notifyError`: `onError`, then
   comes during construction. One `await` before `ctx.run` breaks it into
   microtasks and raises the limit to the second ceiling: the cancellation
   cascade descends the tree by recursion and reaches about three thousand. The
-  numbers are machine-dependent, they follow from the size of the body's frame,
-  and the second one also varies between runs. A cascade that ran out of stack
-  says “stop” to every marked job except a handful at the very bottom, and the
-  error goes to whoever called `cancel`; only the depth below the break was not
-  reached. Measurements and analysis of the options:
-  `2026-09-15[19]-cancel-cascade-depth-report.md`. On the VM, a tree whose
-  stack ran out during construction still ends after the crash: where the stack
-  ran out, the core only leaves marks and throws the error on, and the cut-off
-  children and groups are ended by their owner when its body ends, on its own
-  stack. Design and limits: `2026-10-12-start-overflow-fix-design.md`. Compiled
-  to JavaScript, such a chain can hang in the runtime of dart2js instead, with
-  or without the core (decision 195 of `docs/settled.md`).
+  numbers are those of a desktop VM and machine-dependent, they follow from the
+  size of the body's frame, and the second one also varies between runs. A
+  cascade that ran out of stack says “stop” to every marked job except a
+  handful at the very bottom, and the error goes to whoever called `cancel`;
+  only the depth below the break was not reached. Measurements and analysis of
+  the options: `2026-09-15[19]-cancel-cascade-depth-report.md`. On the VM, a
+  tree whose stack ran out during construction still ends after the crash:
+  where the stack ran out, the core only leaves marks and throws the error on,
+  and the cut-off children and groups are ended by their owner when its body
+  ends, on its own stack. Design and limits:
+  `2026-10-12-start-overflow-fix-design.md`. Compiled to JavaScript, such a
+  chain can hang in the runtime of dart2js instead, with or without the core
+  (decision 195 of `docs/settled.md`). Compiled to Wasm, a stack that runs out
+  in either walk is not a Dart error: no `catch` sees it, the cascade's error
+  does not reach whoever called `cancel`, and `done` of the root never
+  completes, with or without the core (the same decision).
 - There is no generator API (`async*`, `yield`) in the core. If one is needed,
   it is a wrapper on top — over the same primitive as `ctx.each`: `listen`,
   `onCancel` and waiting on one `Completer`, not `await for`.

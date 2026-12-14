@@ -1207,13 +1207,16 @@ dart2wasm. Their suites run on the VM only: on node and in Chrome the tests
 that read files through `dart:io`, measure the collector, time or stack frames
 fail by design, compiled to JavaScript or Wasm the return of an `async`
 function can be heard a microtask earlier or later than on the VM and moves
-windows the tests pin beyond the promise, and on JavaScript a chain of `async`
-calls that runs out of stack while it starts can hang, the core or not.
-`flutter_solo` is built for the web by Flutter and has no such step. The
-READMEs say the tests run on the VM and that the order can differ on the web;
-`children.md` names the JavaScript stack and puts its depths on the VM;
-`cancellation.md` of `solo` names the minified type. The owner's decision.
-(2026-12-14; `2026-12-12-project-review.md`, architecture N1; task 8.)
+windows the tests pin beyond the promise, on JavaScript a chain of `async`
+calls that runs out of stack while it starts can hang, the core or not, and
+compiled to Wasm a stack that runs out is not a Dart error: no `catch` sees it,
+and `done` of the root never completes (Dart 3.14, node 26). `flutter_solo` is
+built for the web by Flutter and has no such step. The READMEs say the tests
+run on the VM and that the order can differ on the web; `children.md` puts its
+depths on the VM and says what a stack that runs out does on JavaScript and on
+Wasm; `cancellation.md` of `solo` names the minified type. The owner's
+decision. (2026-12-14; `2026-12-12-project-review.md`, architecture N1; task
+8.)
 
 ## Documentation
 
