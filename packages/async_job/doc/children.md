@@ -358,9 +358,9 @@ overflow comes out of `cancel()` itself, before it returns a future, so
 Compiled to Wasm, a stack that runs out is not a Dart error, in either walk and
 with or without this package: no `catch` and no zone sees it, and it reaches
 the JavaScript host as an uncaught error. Nothing resumes the walk it cut
-short: the jobs a cancellation reached are not told to stop, and `done` of the
-root may never complete. Recursion measured in thousands of nested jobs wants
-flattening, not a deeper stack.
+short: the jobs on the path down to where a cancellation ran out are not told
+to stop, and `done` of the root may never complete. Recursion measured in
+thousands of nested jobs wants flattening, not a deeper stack.
 
 ## Processing streams
 

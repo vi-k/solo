@@ -736,9 +736,9 @@ both kinds of callbacks go through `notifyError`: `onError`, then
   chain can hang in the runtime of dart2js instead, with or without the core
   (decision 195 of `docs/settled.md`). Compiled to Wasm, a stack that runs out
   in either walk is not a Dart error, with or without the core: no `catch` and
-  no zone sees it, nothing resumes the walk it cut short, the jobs the cascade
-  reached are not told to stop, and `done` of the root may never complete (the
-  same decision).
+  no zone sees it, nothing resumes the walk it cut short, the jobs on the path
+  down to where the cascade ran out are not told to stop, and `done` of the
+  root may never complete (the same decision).
 - There is no generator API (`async*`, `yield`) in the core. If one is needed,
   it is a wrapper on top — over the same primitive as `ctx.each`: `listen`,
   `onCancel` and waiting on one `Completer`, not `await for`.
