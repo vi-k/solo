@@ -234,7 +234,7 @@ test('load shows Loading, then the name', () async {
   final states = <ProfileState>[];
   profile.addListener(() => states.add(profile.currentState));
 
-  await profile.load().done;
+  await profile.load().value;
 
   expect(states, [isA<Loading>(), isA<Loaded>()]);
 
@@ -244,9 +244,10 @@ test('load shows Loading, then the name', () async {
 
 The listener is called on every change of the state, and it keeps what
 `currentState` holds at each one. On a `load` without that line the test fails,
-with `Loaded` alone in the list. By the time `done` completes the list is
-whole: the state handlers `ifFailed` and `ifCancelled` publish before it as
-well, so a load that fails lists `Loading, Failure`.
+with `Loaded` alone in the list. The test waits through `value`: the load
+succeeds here, and one that failed would throw and fail the test. By the time
+the job ends the list is whole: the state handlers `ifFailed` and `ifCancelled`
+publish before it as well, so a load that fails lists `Loading, Failure`.
 
 The listener goes on before the call: the body emits `Loading` a microtask
 after `load()` returns, and a listener added after the first `await` has missed

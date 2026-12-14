@@ -67,7 +67,7 @@ final listened = test('load shows Loading, then the name', () async {
   final states = <ProfileState>[];
   profile.addListener(() => states.add(profile.currentState));
 
-  await profile.load().done;
+  await profile.load().value;
 
   expect(states, [isA<Loading>(), isA<Loaded>()]);
 

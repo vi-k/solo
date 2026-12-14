@@ -300,8 +300,9 @@ shows.
 
 The rule does not report `final _ = await job.done;`, `unawaited(job.done)`,
 outcomes dropped in a list given to `Future.wait` or `[...].wait`, a callback
-of `done.then` that does not look at the outcome, `ctx.run(child).ignore()`, or
-a function returning `done` that is itself returned from a function or put in a
+of `done.then` that does not look at the outcome or keeps or passes on the
+outcome it gets, `(o) => kept = o`, `ctx.run(child).ignore()`, or a function
+returning `done` that is itself returned from a function or put in a
 collection.
 
 ### outcome_after_await

@@ -500,6 +500,28 @@ Future<void> run() async {
 }
 ''', []);
 
+  // A callback of `then` that keeps or passes on the outcome reads it; one
+  // that hands it back unread drops it with the future.
+  Future<void> test_outcome_kept_by_then() => assertAt(
+    '''
+$_api
+void record(Outcome<int> outcome) {}
+
+Future<void> run() async {
+  Outcome<int>? kept;
+  load().done.then((outcome) => kept = outcome);
+  load().done.then((outcome) {
+    kept = outcome;
+    return outcome;
+  });
+  await load().done.then((outcome) => record(outcome));
+  load().done.then((outcome) => outcome);
+  print(kept);
+}
+''',
+    ['load().done.then((outcome) => outcome)'],
+  );
+
   Future<void> test_returned_as_an_outcome() => assertAt('''
 $_api
 Future<Outcome<int>> reload() => load().done;

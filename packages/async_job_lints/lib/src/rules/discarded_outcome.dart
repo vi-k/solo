@@ -122,6 +122,7 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// Reports [dropped] unless its job is read later or told to drop its
   /// failure earlier.
   void _check(Expression dropped) {
+    if (_keptByThen(dropped)) return;
     final job = _jobOf(dropped);
     if (job != null && _answeredNearby(job, dropped)) return;
     final member = _doneName(dropped);
@@ -130,6 +131,29 @@ class _Visitor extends SimpleAstVisitor<void> {
     } else {
       rule.reportAtNode(dropped);
     }
+  }
+
+  /// Whether [dropped] is `then` on a future of an outcome whose callback
+  /// reads the outcome: names its parameter anywhere but as the whole value
+  /// it returns, `(o) => kept = o` or `(o) => record(o)`. A callback that
+  /// hands the outcome back unread, `(o) => o`, drops it with the future.
+  static bool _keptByThen(Expression dropped) {
+    if (dropped is! MethodInvocation || dropped.methodName.name != 'then') {
+      return false;
+    }
+    if (!_isOutcomeFuture(dropped.realTarget?.staticType)) return false;
+    final callback = firstPositional(dropped.argumentList)?.unParenthesized;
+    if (callback is! FunctionExpression) return false;
+    final parameters = callback.parameters?.parameters;
+    if (parameters == null || parameters.isEmpty) return false;
+    final outcome = parameters.first.declaredFragment?.element;
+    if (outcome == null) return false;
+    final handedBack = {
+      for (final value in returnedValues(callback.body)) value.unParenthesized,
+    };
+    final reads = _Reads(outcome, handedBack);
+    callback.body.accept(reads);
+    return reads.found;
   }
 
   /// Whether the scope of [job] reads its outcome after [dropped] or calls
@@ -382,4 +406,20 @@ class _Uses extends RecursiveAstVisitor<void> {
       methodName.name,
     _ => null,
   };
+}
+
+/// Finds a read of [element] other than one of [skipped].
+class _Reads extends RecursiveAstVisitor<void> {
+  final Element element;
+
+  final Set<Expression> skipped;
+
+  bool found = false;
+
+  _Reads(this.element, this.skipped);
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.element == element && !skipped.contains(node)) found = true;
+  }
 }

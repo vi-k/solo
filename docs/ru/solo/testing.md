@@ -239,7 +239,7 @@ test('load shows Loading, then the name', () async {
   final states = <ProfileState>[];
   profile.addListener(() => states.add(profile.currentState));
 
-  await profile.load().done;
+  await profile.load().value;
 
   expect(states, [isA<Loading>(), isA<Loaded>()]);
 
@@ -249,9 +249,10 @@ test('load shows Loading, then the name', () async {
 
 Слушателя зовут при каждой смене состояния, и он сохраняет то, что в этот
 момент лежит в `currentState`. На `load` без той строки тест падает, и в списке
-один `Loaded`. К завершению `done` список полон: обработчики состояния
-`ifFailed` и `ifCancelled` тоже публикуют до него, поэтому упавшая загрузка
-даёт список `Loading, Failure`.
+один `Loaded`. Тест ждёт через `value`: загрузка здесь успешна, а упавшая
+бросила бы ошибку и уронила тест. К концу задачи список полон: обработчики
+состояния `ifFailed` и `ifCancelled` тоже публикуют до него, поэтому упавшая
+загрузка даёт список `Loading, Failure`.
 
 Слушатель добавляется до вызова: тело публикует `Loading` через микротаску
 после того, как `load()` вернул управление, и слушатель, добавленный после
