@@ -38,8 +38,8 @@
   promise can differ by a microtask.
 - [Children](doc/children.md) says that a tree whose stack runs out while it is
   built ends on the VM, that compiled to JavaScript it can hang instead, and
-  that compiled to Wasm a stack that runs out is caught by nothing and leaves
-  `done` of the root pending.
+  that compiled to Wasm a stack that runs out is not a Dart error, so no
+  `catch` sees it and `done` of the root may never complete.
 
 ## 1.1.2
 

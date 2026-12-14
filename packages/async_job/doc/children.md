@@ -355,11 +355,12 @@ below that depth go on running. On the VM and compiled to JavaScript, the
 overflow comes out of `cancel()` itself, before it returns a future, so
 `cancel().ignore()` does not catch it.
 
-Compiled to Wasm, a stack that runs out is not a Dart error at all, in either
-walk and with or without this package: no `catch` and no zone sees it, the host
-gets an uncaught `RangeError`, and `done` of the root never completes.
-Recursion measured in thousands of nested jobs wants flattening, not a deeper
-stack.
+Compiled to Wasm, a stack that runs out is not a Dart error, in either walk and
+with or without this package: no `catch` and no zone sees it, and it reaches
+the JavaScript host as an uncaught error. Nothing resumes the walk it cut
+short: the jobs a cancellation reached are not told to stop, and `done` of the
+root may never complete. Recursion measured in thousands of nested jobs wants
+flattening, not a deeper stack.
 
 ## Processing streams
 

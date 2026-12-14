@@ -723,8 +723,8 @@ both kinds of callbacks go through `notifyError`: `onError`, then
   microtasks and raises the limit to the second ceiling: the cancellation
   cascade descends the tree by recursion and reaches about three thousand. The
   numbers are those of a desktop VM and machine-dependent, they follow from the
-  size of the body's frame, and the second one also varies between runs. A
-  cascade that ran out of stack says “stop” to every marked job except a
+  size of the body's frame, and the second one also varies between runs. On the
+  VM, a cascade that ran out of stack says “stop” to every marked job except a
   handful at the very bottom, and the error goes to whoever called `cancel`;
   only the depth below the break was not reached. Measurements and analysis of
   the options: `2026-09-15[19]-cancel-cascade-depth-report.md`. On the VM, a
@@ -735,9 +735,10 @@ both kinds of callbacks go through `notifyError`: `onError`, then
   `2026-10-12-start-overflow-fix-design.md`. Compiled to JavaScript, such a
   chain can hang in the runtime of dart2js instead, with or without the core
   (decision 195 of `docs/settled.md`). Compiled to Wasm, a stack that runs out
-  in either walk is not a Dart error: no `catch` sees it, the cascade's error
-  does not reach whoever called `cancel`, and `done` of the root never
-  completes, with or without the core (the same decision).
+  in either walk is not a Dart error, with or without the core: no `catch` and
+  no zone sees it, nothing resumes the walk it cut short, the jobs the cascade
+  reached are not told to stop, and `done` of the root may never complete (the
+  same decision).
 - There is no generator API (`async*`, `yield`) in the core. If one is needed,
   it is a wrapper on top — over the same primitive as `ctx.each`: `listen`,
   `onCancel` and waiting on one `Completer`, not `await for`.
