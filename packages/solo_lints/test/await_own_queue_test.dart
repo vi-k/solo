@@ -56,6 +56,52 @@ $_syncer
 }
 ''', []);
 
+  // A job of the own queue held in a final variable, an early future of it,
+  // and jobs waited for together: the rule reports a wait it sees, at the
+  // wait, and leaves a job the body may start itself and a wait that an
+  // error of another job may end. The SDK of the analyzer tests has no
+  // `wait` of `dart:async` on lists and records, so the fixture declares
+  // both.
+  Future<void> test_held_and_together() => assertAt(
+    '''
+$_syncer
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    final job = sync(1);
+    await ctx.abandonable(() => job.value);
+    final outcome = sync(2).done;
+    await outcome;
+    await ctx.abandonable(() => Future.wait([sync(3).value]));
+    await [sync(4).value, sync(5).value].wait;
+    await (sync(6).value, sync(7).done).wait;
+    await Future.wait([sync(8).value], eagerError: true);
+    final made = _sync(9);
+    ctx.start(made);
+    await made.value;
+    var later = sync(10);
+    later = sync(11);
+    await later.value;
+  });
+}
+
+extension<T> on Iterable<Future<T>> {
+  Future<List<T>> get wait => Future.wait(this);
+}
+
+extension<A, B> on (Future<A>, Future<B>) {
+  Future<(A, B)> get wait async => (await \$1, await \$2);
+}
+''',
+    [
+      '=> [[job.value]]',
+      'await [[outcome]]',
+      'sync(3)',
+      'sync(4)',
+      'sync(5)',
+      'sync(6)',
+      'sync(7)',
+    ],
+  );
+
   Future<void> test_unstarted_job() => assertAt(
     '''
 $_syncer

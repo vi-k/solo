@@ -26,6 +26,7 @@ export 'src/context.dart'
         controllerAround,
         declaresLane,
         declaresQueueOwner,
+        finalLocalValue,
         firstPositional,
         functionOf,
         isDartCoreClass,
@@ -45,9 +46,11 @@ export 'src/context.dart'
         ownQueueCall,
         queueCallOf,
         queueLaneOf,
+        queueWaitOf,
         queuedBodyOf,
         readsState,
         returnedValues,
+        waitedTogether,
         waitingContext;
 
 /// Registers the rules of async_job_lints and their quick fixes in

@@ -132,6 +132,9 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 
   bool _reportedElsewhere(Expression waited) {
+    // Futures waited for together: the plugin reports the own one among
+    // them at the same await.
+    if (waitedTogether(waited).any(_reportedElsewhere)) return true;
     // The own queue of a Solo is left to the plugin from any body, as 0.2.0
     // left it; the own lane only from a body queued in it, where the plugin
     // reports it.
@@ -345,7 +348,7 @@ class _Waits {
       case PrefixedIdentifier():
         return _property(node.prefix, node.identifier.name);
       case SimpleIdentifier():
-        final initializer = _finalLocalValue(node);
+        final initializer = finalLocalValue(node);
         return initializer != null && through(initializer);
       default:
         return false;
@@ -398,7 +401,7 @@ class _Waits {
         _earlier((statement) => _calls(statement, 'start', value))) {
       return true;
     }
-    final initializer = _finalLocalValue(node);
+    final initializer = finalLocalValue(node);
     return initializer != null && _isChild(initializer);
   }
 
@@ -501,20 +504,6 @@ class _Waits {
     return argument is SimpleIdentifier && argument.element == value;
   }
 
-  /// The value a final local variable named by [node] is initialized with,
-  /// when the declaration ends before [node].
-  static Expression? _finalLocalValue(SimpleIdentifier node) {
-    final element = node.element;
-    if (element is! LocalVariableElement || !element.isFinal) return null;
-    final finder = _DeclarationFinder(element);
-    node.root.accept(finder);
-    final declaration = finder.found;
-    // A variable read in its own initializer, which only code with errors
-    // does, would lead back here.
-    if (declaration == null || declaration.end > node.offset) return null;
-    return declaration.initializer;
-  }
-
   /// Whether [type] is a future to wait for: `Future`, `FutureOr` or a
   /// subtype, or a type a future may hide behind: `dynamic`, `Object` and a
   /// type parameter bounded by one of these.
@@ -588,22 +577,5 @@ class _Exits extends RecursiveAstVisitor<void> {
         target.end > block.end) {
       found = true;
     }
-  }
-}
-
-class _DeclarationFinder extends RecursiveAstVisitor<void> {
-  final Element element;
-
-  VariableDeclaration? found;
-
-  _DeclarationFinder(this.element);
-
-  @override
-  void visitVariableDeclaration(VariableDeclaration node) {
-    if (node.declaredFragment?.element == element) {
-      found = node;
-      return;
-    }
-    super.visitVariableDeclaration(node);
   }
 }

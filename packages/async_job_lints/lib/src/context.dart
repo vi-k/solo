@@ -184,14 +184,16 @@ Expression? _initializerOf(LocalVariableElement variable, AstNode root) {
 class _InitializerFinder extends RecursiveAstVisitor<void> {
   final Element variable;
 
-  Expression? found;
+  VariableDeclaration? declaration;
+
+  Expression? get found => declaration?.initializer;
 
   _InitializerFinder(this.variable);
 
   @override
   void visitVariableDeclaration(VariableDeclaration node) {
     if (node.declaredFragment?.element == variable) {
-      found = node.initializer;
+      declaration = node;
       return;
     }
     super.visitVariableDeclaration(node);
@@ -392,14 +394,16 @@ class _FunctionFinder extends RecursiveAstVisitor<void> {
 /// A wait in a `SoloLanes` is not among these: [queueLaneOf] tells whether
 /// it is for the lane the job runs in.
 MethodInvocation? ownQueueCall(Expression waited) {
-  final call = queueCallOf(waited);
-  if (call == null) return null;
-  final jobOf = waited is PropertyAccess;
+  final wait = queueWaitOf(waited);
+  if (wait == null) return null;
+  final call = wait.call;
   final own = _ownMethodOf(call);
   if (own == null) return null;
   final (method, owner) = own;
-  if (jobOf) {
-    return isSolo(owner) && _returnsSoloJob(call, method) ? call : null;
+  if (wait.job) {
+    return isSolo(owner) && _returnsSoloJob(call, method, held: wait.held)
+        ? call
+        : null;
   }
   // Both close and cancelAll are members of SoloController, so a method of
   // the controller by either name is its own or overrides it; the one of a
@@ -440,9 +444,10 @@ enum QueueLane {
 /// A pool is a lane here: its field, declared by `pool(...)`, is a lane
 /// field as one declared by `lane(...)` is.
 QueueLane queueLaneOf(Expression waited) {
-  final call = queueCallOf(waited);
-  if (call == null) return QueueLane.unknown;
-  final jobOf = waited is PropertyAccess;
+  final wait = queueWaitOf(waited);
+  if (wait == null) return QueueLane.unknown;
+  final call = wait.call;
+  final jobOf = wait.job;
   final target = call.realTarget;
   if (target != null &&
       target is! ThisExpression &&
@@ -460,7 +465,9 @@ QueueLane queueLaneOf(Expression waited) {
         : QueueLane.unknown;
   }
   if (isSolo(owner)) {
-    return _returnsSoloJob(call, method) ? QueueLane.own : QueueLane.unknown;
+    return _returnsSoloJob(call, method, held: wait.held)
+        ? QueueLane.own
+        : QueueLane.unknown;
   }
   if (!isSoloController(owner)) return QueueLane.unknown;
   // A declared SoloJob does not name the lane, so the body is read always.
@@ -476,19 +483,118 @@ QueueLane _laneAgainst(Element lane, AstNode waited) {
   return body == lane ? QueueLane.own : QueueLane.other;
 }
 
+/// The call [waited] waits for, as [queueWaitOf] finds it.
+MethodInvocation? queueCallOf(Expression waited) => queueWaitOf(waited)?.call;
+
 /// The call [waited] waits for: the target of `.value` or `.done` when it
-/// is a call, or [waited] itself when it calls `close` or `cancelAll`.
-MethodInvocation? queueCallOf(Expression waited) {
-  if (waited is PropertyAccess &&
-      const {'value', 'done'}.contains(waited.propertyName.name)) {
-    final target = waited.realTarget.unParenthesized;
-    return target is MethodInvocation ? target : null;
+/// is a call, or [waited] itself when it calls `close` or `cancelAll`; with
+/// `job` when the wait is for a job, and `held` when a final local variable
+/// declared earlier holds the job or the future, `final job = sync(1);` and
+/// then `job.value`, or `final outcome = sync(1).done;` and then `outcome`.
+({MethodInvocation call, bool job, bool held})? queueWaitOf(Expression waited) {
+  var node = waited.unParenthesized;
+  var held = false;
+  if (node is SimpleIdentifier) {
+    final value = finalLocalValue(node)?.unParenthesized;
+    if (value == null) return null;
+    node = value;
+    held = true;
   }
-  if (waited is MethodInvocation &&
-      const {'close', 'cancelAll'}.contains(waited.methodName.name)) {
-    return waited;
+  final (target, name) = switch (node) {
+    PropertyAccess(:final propertyName) => (
+      node.realTarget.unParenthesized,
+      propertyName.name,
+    ),
+    PrefixedIdentifier(:final prefix, :final identifier) => (
+      prefix,
+      identifier.name,
+    ),
+    _ => (null, null),
+  };
+  if (target != null && (name == 'value' || name == 'done')) {
+    var job = target;
+    if (job is SimpleIdentifier) {
+      final value = finalLocalValue(job)?.unParenthesized;
+      if (value == null) return null;
+      job = value;
+      held = true;
+    }
+    return job is MethodInvocation ? (call: job, job: true, held: held) : null;
+  }
+  if (node is MethodInvocation &&
+      const {'close', 'cancelAll'}.contains(node.methodName.name)) {
+    return (call: node, job: false, held: held);
   }
   return null;
+}
+
+/// The value of the final local variable [node] names, when the
+/// declaration ends before [node]: a variable read in its own initializer,
+/// which only code with errors does, would lead back to it.
+Expression? finalLocalValue(SimpleIdentifier node) {
+  final element = node.element;
+  if (element is! LocalVariableElement || !element.isFinal) return null;
+  final finder = _InitializerFinder(element);
+  node.root.accept(finder);
+  final declaration = finder.declaration;
+  if (declaration == null || declaration.end > node.offset) return null;
+  return declaration.initializer;
+}
+
+/// The futures [waited] waits for together: the elements of the list given
+/// to `Future.wait`, or of a literal list or record before `.wait`; empty
+/// for anything else. A `Future.wait` told
+/// `eagerError: true` may end by the failure of another future, and its
+/// futures are not given.
+List<Expression> waitedTogether(Expression waited) {
+  final node = waited.unParenthesized;
+  if (node is MethodInvocation &&
+      node.methodName.name == 'wait' &&
+      _isDartAsyncFuture(node.realTarget)) {
+    final eager = namedValue(node.argumentList, 'eagerError')?.unParenthesized;
+    if (eager != null && !(eager is BooleanLiteral && !eager.value)) {
+      return const [];
+    }
+    final list = firstPositional(node.argumentList)?.unParenthesized;
+    return list is ListLiteral ? _expressionsOf(list.elements) : const [];
+  }
+  final (target, name) = switch (node) {
+    PropertyAccess(:final propertyName) => (
+      node.realTarget.unParenthesized,
+      propertyName.name,
+    ),
+    _ => (null, null),
+  };
+  // `.wait` of a literal list or record is the extension of dart:async: a
+  // literal has no member of that name of its own.
+  if (name != 'wait') return const [];
+  if (target is ListLiteral) return _expressionsOf(target.elements);
+  if (target is RecordLiteral) {
+    final List<AstNode> fields = target.fields;
+    return [for (final field in fields) argumentValue(field)];
+  }
+  return const [];
+}
+
+List<Expression> _expressionsOf(Iterable<CollectionElement?> elements) => [
+  for (final element in elements)
+    ...switch (element) {
+      final Expression value => [value],
+      ForElement(:final body) => _expressionsOf([body]),
+      IfElement(:final thenElement, :final elseElement) => _expressionsOf([
+        thenElement,
+        elseElement,
+      ]),
+      _ => const <Expression>[],
+    },
+];
+
+bool _isDartAsyncFuture(Expression? target) {
+  if (target is! Identifier) return false;
+  final element = target.element;
+  return element is InterfaceElement &&
+      element.name == 'Future' &&
+      element.library.uri.toString() == 'dart:async';
 }
 
 /// The method of a class or a mixin that [call] calls on `this` or
@@ -803,10 +909,21 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
 /// starts never ends when awaited. A method whose body is not seen, or that
 /// returns a job of another object, does not bring one: the type `SoloJob`
 /// alone does not tell whose queue the job is in.
-bool _returnsSoloJob(MethodInvocation call, MethodElement method) =>
-    _queuesHere(call.root, method, {});
+///
+/// A job [held] in a variable may be started by the body itself, so there
+/// `job(...)` does not count.
+bool _returnsSoloJob(
+  MethodInvocation call,
+  MethodElement method, {
+  bool held = false,
+}) => _queuesHere(call.root, method, {}, held: held);
 
-bool _queuesHere(AstNode root, MethodElement method, Set<Element> seen) {
+bool _queuesHere(
+  AstNode root,
+  MethodElement method,
+  Set<Element> seen, {
+  required bool held,
+}) {
   if (!seen.add(method.baseElement)) return false;
   final finder = _MethodFinder(method.baseElement);
   root.accept(finder);
@@ -814,14 +931,19 @@ bool _queuesHere(AstNode root, MethodElement method, Set<Element> seen) {
   if (body == null) return false;
   final values = returnedValues(body);
   return values.isNotEmpty &&
-      values.every((value) => _queuedHereBy(root, value, seen));
+      values.every((value) => _queuedHereBy(root, value, seen, held: held));
 }
 
-bool _queuedHereBy(AstNode root, Expression value, Set<Element> seen) {
+bool _queuedHereBy(
+  AstNode root,
+  Expression value,
+  Set<Element> seen, {
+  required bool held,
+}) {
   final node = value.unParenthesized;
   if (node is ConditionalExpression) {
-    return _queuedHereBy(root, node.thenExpression, seen) &&
-        _queuedHereBy(root, node.elseExpression, seen);
+    return _queuedHereBy(root, node.thenExpression, seen, held: held) &&
+        _queuedHereBy(root, node.elseExpression, seen, held: held);
   }
   if (node is! MethodInvocation) return false;
   final element = node.methodName.element;
@@ -839,11 +961,11 @@ bool _queuedHereBy(AstNode root, Expression value, Set<Element> seen) {
   // wait for it is left to the rule as before.
   if (isSoloMember(element, 'Solo', 'enqueue') ||
       isSoloMember(element, 'Solo', 'enqueueJob') ||
-      isSoloMember(element, 'Solo', 'job')) {
+      (!held && isSoloMember(element, 'Solo', 'job'))) {
     return true;
   }
   final own = _ownMethodOf(node);
-  return own != null && _queuesHere(root, own.$1, seen);
+  return own != null && _queuesHere(root, own.$1, seen, held: held);
 }
 
 /// Whether [target] reads a field of this controller that holds an

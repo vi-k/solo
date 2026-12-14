@@ -93,18 +93,24 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   void _check(Expression waited) {
     final node = waited.unParenthesized;
+    // Futures waited for together: each of them is waited for.
+    waitedTogether(node).forEach(_check);
     if (queueLaneOf(node) != QueueLane.own) return;
     // The same body that bare_await and discarded_outcome ask about before
     // they leave the wait to this rule.
-    final call = queueCallOf(node);
+    final wait = queueWaitOf(node);
     final body = queuedBodyOf(node);
-    if (call == null || body == null) return;
+    if (wait == null || body == null) return;
+    final call = wait.call;
     final name = call.methodName.name;
     final lane = body.lane;
+    // A job held in a variable is reported at the wait, not at the call
+    // that made it lines before.
+    final at = wait.held ? node : call;
     // close and cancelAll wait for every lane, not only for this one.
-    if (lane == null || node is! PropertyAccess) {
+    if (lane == null || !wait.job) {
       rule.reportAtNode(
-        call,
+        at,
         diagnosticCode: AwaitOwnQueue.code,
         arguments: [name],
       );
@@ -114,7 +120,7 @@ class _Visitor extends SimpleAstVisitor<void> {
       // field typed SoloQueueOwner holds a lane or a pool alike.
       final pool = isPoolField(lane, node);
       rule.reportAtNode(
-        call,
+        at,
         diagnosticCode: pool ? AwaitOwnQueue.poolCode : AwaitOwnQueue.laneCode,
         arguments: [name, lane.displayName],
       );
