@@ -55,6 +55,10 @@ abstract class RuleTest extends AnalysisRuleTest {
       }
     }
     super.setUp();
+    // The SDK of the analyzer tests has no `wait` on lists and records: it
+    // gets the extensions of dart:async here.
+    final async = getFile(convertPath('/sdk/lib/async/async.dart'));
+    async.writeAsStringSync('${async.readAsStringSync()}$_waitExtensions');
   }
 
   /// Asserts that the rule reports [code] exactly at [spans], each the text
@@ -80,3 +84,15 @@ abstract class RuleTest extends AnalysisRuleTest {
     return assertDiagnostics(code, expected);
   }
 }
+
+/// The `wait` extensions of dart:async, as the SDK declares them.
+const _waitExtensions = r'''
+
+extension FutureIterable<T> on Iterable<Future<T>> {
+  Future<List<T>> get wait => Future.wait(this);
+}
+
+extension FutureRecord2<T1, T2> on (Future<T1>, Future<T2>) {
+  Future<(T1, T2)> get wait async => (await $1, await $2);
+}
+''';

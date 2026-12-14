@@ -332,18 +332,8 @@ final job = Job<void>((ctx) async {
     ['[[await]] rows'],
   );
 
-  // The SDK of the analyzer tests has no `wait` of `dart:async` on lists and
-  // records, so the fixture declares both.
   Future<void> test_together() => assertAt('''
 $_api
-extension<T> on Iterable<Future<T>> {
-  Future<List<T>> get wait => Future.wait(this);
-}
-
-extension<A, B> on (Future<A>, Future<B>) {
-  Future<(A, B)> get wait async => (await \$1, await \$2);
-}
-
 final job = Job<void>((ctx) async {
   await Future.wait([ctx.join(commit), ctx.abandonable(commit)]);
   await [ctx.join(commit), ctx.join(commit)].wait;
@@ -772,9 +762,14 @@ final job = Job<void>((ctx) async {
     Future<int> write(JobContext same) => child.join(commit);
 
     final note = (JobContext same) => child.check();
+    Future<void> wait(JobContext same) async {
+      await child.join(commit);
+    }
+
     read(child);
     note(child);
     await write(child);
+    await wait(child);
     await child.join(commit);
   }).value;
 });

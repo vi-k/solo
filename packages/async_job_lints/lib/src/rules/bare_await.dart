@@ -123,6 +123,14 @@ class _Visitor extends SimpleAstVisitor<void> {
   void visitAwaitExpression(AwaitExpression node) {
     final ctx = _bodyContextOf(node);
     if (ctx == null || _Waits(ctx, node).through(node.expression)) return;
+    // A wait through another context, from a function that may be called
+    // with the context it captures, is left alone as a check there is.
+    final waited = node.expression.unParenthesized;
+    if (waited is MethodInvocation &&
+        _onAContext(waited, _waiting) &&
+        !_parentKnown(waited, ctx)) {
+      return;
+    }
     // A wait for the controller's own queue or own lane is a deadlock. A
     // plugin on top that reports it at the same await asks this rule to stay
     // quiet; a lane is asked for apart, since a plugin that knows no lanes

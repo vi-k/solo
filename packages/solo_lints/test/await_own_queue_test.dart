@@ -59,11 +59,10 @@ $_syncer
   // A job of the own queue held in a final variable, an early future of it,
   // and jobs waited for together: the rule reports a wait it sees, at the
   // wait, and leaves a job the body may start itself and a wait that an
-  // error of another job may end. The SDK of the analyzer tests has no
-  // `wait` of `dart:async` on lists and records, so the fixture declares
-  // both.
+  // error of another job may end.
   Future<void> test_held_and_together() => assertAt(
     '''
+import 'dart:async';
 $_syncer
   Job<void> run() => enqueue<int, void>((ctx) async {
     final job = sync(1);
@@ -83,13 +82,6 @@ $_syncer
   });
 }
 
-extension<T> on Iterable<Future<T>> {
-  Future<List<T>> get wait => Future.wait(this);
-}
-
-extension<A, B> on (Future<A>, Future<B>) {
-  Future<(A, B)> get wait async => (await \$1, await \$2);
-}
 ''',
     [
       '=> [[job.value]]',
@@ -129,6 +121,63 @@ $_syncer
 ''',
     ['await [[sync(1)]]', '=> [[sync(3)]]'],
   );
+
+  // A job queued right in the body, and one a method brings in both
+  // branches of a conditional through another such method.
+  Future<void> test_direct_and_both_branches() => assertAt(
+    '''
+$_syncer
+  Job<String> choose(bool fast) => fast ? sync(1) : sync(2);
+
+  Job<void> direct(bool fast) => enqueue<int, void>((ctx) async {
+    await enqueue<int, int>((child) async => 1).value;
+    await choose(fast).value;
+  });
+}
+''',
+    [
+      'await [[enqueue<int, int>((child) async => 1)]]',
+      'await [[choose(fast)]]',
+    ],
+  );
+
+  // A method torn off another instance runs with that instance for `this`,
+  // and a body that gives itself to a child of its own is not followed
+  // round: neither is taken for a body of this queue.
+  Future<void> test_tear_off_of_another_instance_and_recursion() => assertAt('''
+$_syncer
+  int remaining = 2;
+
+  Future<String> _read(SoloContext<int, int> ctx) async => sync(1).value;
+
+  Job<String> readFrom(Syncer other) => enqueue<int, String>(other._read);
+
+  Future<String> _walk(SoloContext<int, int> ctx) async {
+    if (remaining-- == 0) return '';
+    await ctx.run(ctx.child<String>(_walk));
+    return sync(2).value;
+  }
+
+  Job<String> walk() => enqueue<int, String>(_walk);
+}
+''', []);
+
+  // A `wait` of another extension waits as it says, not for every element,
+  // and an element of a loop over an empty literal is never there.
+  Future<void> test_wait_of_another_extension() => assertAt('''
+import 'dart:async';
+$_syncer
+  Job<void> race() => enqueue<int, void>((ctx) async {
+    await [Future.value(''), sync(1).value].first;
+    await [Future.value(''), sync(2).value].wait;
+    await Future.wait([for (final item in <int>[]) sync(item).value]);
+  });
+}
+
+extension<T> on List<Future<T>> {
+  Future<T> get wait => first;
+}
+''', []);
 
   Future<void> test_unstarted_job() => assertAt(
     '''

@@ -952,7 +952,7 @@ written as `Future<void> _suggest(JobContext ctx, String text)` and run as
 top-level function. The rules of solo_lints that ask which queue runs a body,
 `await_own_queue` and `stale_emit`, take a method only when every reference to
 it gives it by name to a call that queues it there; a method called with a
-context it is handed is not followed. (2026-10-28;
+context it is handed, or torn off another object, is not followed. (2026-10-28;
 `2026-10-28-solo-lints-report.md`, review, finding 8; revised 2026-12-15,
 `2026-12-12-project-review.md`, lints N3; task 7.)
 

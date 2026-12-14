@@ -23,7 +23,8 @@
   captured by a function declared in a body or by a literal kept in a variable:
   such a function may be called with the very context it captures.
 - `discarded_outcome` takes `done.then(...)` whose callback reads its outcome,
-  `(outcome) => outcome`, as a read of it.
+  `(outcome) => kept = outcome`, as a read of it. A callback that only hands
+  the outcome on, `(outcome) => outcome`, is still reported.
 - A method of a `Solo` counts as one of the own queue for `ownQueueCall` and
   `queueLaneOf` only when every value it returns is a job of this controller:
   `enqueue`, `enqueueJob` or `job` on it, `add` of an accumulator it makes, or

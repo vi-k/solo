@@ -420,7 +420,7 @@ MethodInvocation? ownQueueCall(Expression waited) {
   if (own == null) return null;
   final (method, owner) = own;
   if (wait.job) {
-    return isSolo(owner) && _returnsSoloJob(call, method, held: wait.held)
+    return isSolo(owner) && _returnsSoloJob(call, held: wait.held)
         ? call
         : null;
   }
@@ -484,7 +484,7 @@ QueueLane queueLaneOf(Expression waited) {
         : QueueLane.unknown;
   }
   if (isSolo(owner)) {
-    return _returnsSoloJob(call, method, held: wait.held)
+    return _returnsSoloJob(call, held: wait.held)
         ? QueueLane.own
         : QueueLane.unknown;
   }
@@ -584,9 +584,10 @@ List<Expression> waitedTogether(Expression waited) {
     ),
     _ => (null, null),
   };
-  // `.wait` of a literal list or record is the extension of dart:async: a
-  // literal has no member of that name of its own.
-  if (name != 'wait') return const [];
+  // `.wait` of a literal list or record: the extension of dart:async waits
+  // for every element, and an extension of another library for what it
+  // says.
+  if (name != 'wait' || !_ofDartAsync(node)) return const [];
   if (target is ListLiteral) return _expressionsOf(target.elements);
   if (target is RecordLiteral) {
     final List<AstNode> fields = target.fields;
@@ -595,10 +596,21 @@ List<Expression> waitedTogether(Expression waited) {
   return const [];
 }
 
+/// Whether [node] reads a member declared in dart:async.
+bool _ofDartAsync(Expression node) {
+  final element = node is PropertyAccess ? node.propertyName.element : null;
+  return element?.library?.uri.toString() == 'dart:async';
+}
+
+/// The futures [elements] put in a list: a loop over an empty literal puts
+/// none.
 List<Expression> _expressionsOf(Iterable<CollectionElement?> elements) => [
   for (final element in elements)
     ...switch (element) {
       final Expression value => [value],
+      ForElement(forLoopParts: ForEachParts(:final iterable))
+          when _isEmptyLiteral(iterable) =>
+        const <Expression>[],
       ForElement(:final body) => _expressionsOf([body]),
       IfElement(:final thenElement, :final elseElement) => _expressionsOf([
         thenElement,
@@ -607,6 +619,12 @@ List<Expression> _expressionsOf(Iterable<CollectionElement?> elements) => [
       _ => const <Expression>[],
     },
 ];
+
+bool _isEmptyLiteral(Expression iterable) => switch (iterable.unParenthesized) {
+  ListLiteral(:final elements) => elements.isEmpty,
+  SetOrMapLiteral(:final elements) => elements.isEmpty,
+  _ => false,
+};
 
 bool _isDartAsyncFuture(Expression? target) {
   if (target is! Identifier) return false;
@@ -891,31 +909,53 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
 
 /// [method], a job body written as a method, with its context [ctx] when
 /// every place it is given by its name queues it here, as [_queuedHere]
-/// tells for a literal, all in the same lane. A method called by its name,
+/// tells for a literal; with the lane when all of them queue it in the same
+/// one. A method torn off another object, called by its name,
 /// kept in a variable, given to anything but a call, or not given at all is
 /// not seen as queued.
 ({Element ctx, Element? lane})? _queuedByName(
   MethodDeclaration method,
   Element ctx,
 ) {
-  final element = method.declaredFragment?.element;
-  if (element == null) return null;
-  final uses = _References(element.baseElement);
-  method.root.accept(uses);
-  if (uses.found.isEmpty) return null;
-  ({Element ctx, Element? lane})? queued;
-  for (final use in uses.found) {
-    final parent = use.parent;
-    final list = parent is ArgumentList ? parent : parent?.parent;
-    if (list is! ArgumentList || list.parent is! MethodInvocation) return null;
-    final here = _queuedHere(use, ctx);
-    if (here == null || (queued != null && queued.lane != here.lane)) {
-      return null;
+  final element = method.declaredFragment?.element.baseElement;
+  // A body that gives itself to a call of its own, `ctx.child(_walk)` in
+  // `_walk`, asks this again: such a place is not seen as queued.
+  if (element == null || !_namedBodies.add(element)) return null;
+  try {
+    final uses = _References(element);
+    method.root.accept(uses);
+    if (uses.found.isEmpty) return null;
+    ({Element ctx, Element? lane})? queued;
+    for (final use in uses.found) {
+      final parent = use.parent;
+      // `other._read` runs with `other` for `this`.
+      if (parent is PrefixedIdentifier && identical(parent.identifier, use)) {
+        return null;
+      }
+      if (parent is PropertyAccess &&
+          parent.realTarget is! ThisExpression &&
+          identical(parent.propertyName, use)) {
+        return null;
+      }
+      final list = parent is ArgumentList ? parent : parent?.parent;
+      if (list is! ArgumentList || list.parent is! MethodInvocation) {
+        return null;
+      }
+      final here = _queuedHere(use, ctx);
+      if (here == null) return null;
+      // Queued in two lanes, it runs in either: which is not known.
+      queued = queued == null || queued.lane == here.lane
+          ? here
+          : (ctx: ctx, lane: null);
     }
-    queued = here;
+    return queued;
+  } finally {
+    _namedBodies.remove(element);
   }
-  return queued;
 }
+
+/// The methods [_queuedByName] is reading.
+final _namedBodies = <Element>{};
 
 /// The simple identifiers that name [element], other than its declaration.
 class _References extends RecursiveAstVisitor<void> {
@@ -962,8 +1002,9 @@ class _References extends RecursiveAstVisitor<void> {
   return (ctx: ctx, lane: _laneQueuedBy(call));
 }
 
-/// Whether [call] of [method] brings a job of this controller: every value
-/// the method returns, read from its body in the file of [call], is
+/// Whether [call] brings a job of this controller: it is itself `enqueue`,
+/// `enqueueJob` or `job` of solo, or it calls a method every value of which,
+/// read from its body in the file of [call], is
 /// `enqueue(...)`, `enqueueJob(...)` or `job(...)` of solo on `this`,
 /// `super` or no target, `add(...)` of an accumulator this controller
 /// makes, or a call of another method of this controller that brings such a
@@ -976,11 +1017,8 @@ class _References extends RecursiveAstVisitor<void> {
 ///
 /// A job [held] in a variable may be started by the body itself, so there
 /// `job(...)` does not count.
-bool _returnsSoloJob(
-  MethodInvocation call,
-  MethodElement method, {
-  bool held = false,
-}) => _queuesHere(call.root, method, {}, held: held);
+bool _returnsSoloJob(MethodInvocation call, {bool held = false}) =>
+    _queuedHereBy(call.root, call, {}, held: held);
 
 bool _queuesHere(
   AstNode root,
@@ -988,14 +1026,21 @@ bool _queuesHere(
   Set<Element> seen, {
   required bool held,
 }) {
+  // [seen] holds the methods being read: one that returns a call of itself
+  // brings no job by that path. A method read before, from another branch,
+  // is read again.
   if (!seen.add(method.baseElement)) return false;
-  final finder = _MethodFinder(method.baseElement);
-  root.accept(finder);
-  final body = finder.found?.body;
-  if (body == null) return false;
-  final values = returnedValues(body);
-  return values.isNotEmpty &&
-      values.every((value) => _queuedHereBy(root, value, seen, held: held));
+  try {
+    final finder = _MethodFinder(method.baseElement);
+    root.accept(finder);
+    final body = finder.found?.body;
+    if (body == null) return false;
+    final values = returnedValues(body);
+    return values.isNotEmpty &&
+        values.every((value) => _queuedHereBy(root, value, seen, held: held));
+  } finally {
+    seen.remove(method.baseElement);
+  }
 }
 
 bool _queuedHereBy(
