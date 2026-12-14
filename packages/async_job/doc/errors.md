@@ -201,13 +201,17 @@ outcome: Cancelled(manual)
 
 The action throws `Cancelled` only when the package's own token is cancelled by
 the time the error arrives; a `DatabaseStopped` that came before the
-cancellation stays a failure and goes on to the answer. A client whose error
-names its cause is asked about the error instead, and the token is not looked
-at: `CancelToken.isCancel(error)` of `dio`, `on RequestAbortedException` of
-`http`. A client that does not name it leaves the recipe the window the filter
-has, in [Limits of the filter](error-rules.md#limits-of-the-filter). The job is
-cancelled already, so the `Cancelled` changes nothing in its outcome, and
-nothing is left for the zone: the app needs no filter for this package.
+cancellation stays a failure: the job ends `Failed` with it, and if nobody
+observes that outcome, it goes on to the answer. A client whose error names its
+cause is asked about the error instead, and the token is not looked at:
+`CancelToken.isCancel(error)` of `dio`, `on RequestAbortedException` of `http`.
+A client that does not name it leaves the recipe the window of `ctx.check()` in
+[Limits of the filter](error-rules.md#limits-of-the-filter): a stop of the
+database's own that reaches the `catch` after the token was cancelled becomes
+the `Cancelled`, and neither `onError` nor the zone hears it. The filter would
+leave it to `onError`. The job is cancelled already, so the `Cancelled` changes
+nothing in its outcome, and nothing is left for the zone: the app needs no
+filter for this package.
 
 An observer with `JobAnswerer` on the package's root jobs could catch the stop
 in `onUnanswered` instead. It takes the one place for an observer those jobs

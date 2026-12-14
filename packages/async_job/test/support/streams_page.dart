@@ -28,8 +28,12 @@ Job<void> eachStoppedOnAFailure() => Job<void>((ctx) async {
     unawaited(saving.cancel());
     rethrow;
   }
-  if (await saved case Failed(:final error, :final stackTrace)) {
-    Error.throwWithStackTrace(error, stackTrace);
+  switch (await saved) {
+    case Failed(:final error, :final stackTrace):
+      Error.throwWithStackTrace(error, stackTrace);
+    case final Cancelled cancelled:
+      throw cancelled;
+    case Done():
   }
 });
 

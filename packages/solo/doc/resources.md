@@ -363,10 +363,13 @@ for one step and released before the body goes on, a temporary of one turn of a
 loop. A checkpoint throwing inside the `try` runs the `finally` like any other
 throw. The `finally` awaits the release bare: on a cancelled job `ctx.join`,
 `ctx.uncancellable` and `ctx.abandonable` throw before their action, and the
-lock would stay held. Registering those releases instead would hold them to the
-end of the job and pile up one registration per turn. Registered cleanup is for
-what must live that long, and it alone covers the time after the body returns
-and while its children finish.
+lock would stay held. A bare release in a `catch` before `rethrow` is reported
+by the `catch_without_check` rule of `solo_lints` at the `catch` clause, and
+the clause keeps `// ignore: solo_lints/catch_without_check` on the line above
+it. Registering those releases instead would hold them to the end of the job
+and pile up one registration per turn. Registered cleanup is for what must live
+that long, and it alone covers the time after the body returns and while its
+children finish.
 
 An error thrown by cleanup is told to the controller's `onError` hook and to
 `Solo.observer`. Then `onUnanswered` is asked to answer for it, which by

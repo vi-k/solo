@@ -143,8 +143,12 @@ Job<void>((ctx) async {
     unawaited(saving.cancel());
     rethrow;
   }
-  if (await saved case Failed(:final error, :final stackTrace)) {
-    Error.throwWithStackTrace(error, stackTrace);
+  switch (await saved) {
+    case Failed(:final error, :final stackTrace):
+      Error.throwWithStackTrace(error, stackTrace);
+    case final Cancelled cancelled:
+      throw cancelled;
+    case Done():
   }
 });
 ```
@@ -152,11 +156,16 @@ Job<void>((ctx) async {
 The body takes `saving.done` before it waits. A save that fails during the
 warm-up is then the body's to read; read after the wait, it would have gone to
 the zone first, which the `outcome_after_await` rule of `async_job_lints`
-reports. When both fail, the job ends with the error of the warm-up, and only
-`onError` hears that of the save. The `catch` does not await the cancel: the
-parent waits for its children anyway, and the job ends `Failed` with the error
-once the child is over. For a loop under `ctx.start`, the handle to cancel is
-the `Job.deferred` kept in a `final` before the call.
+reports. The `switch` hands the job each way the saves end: their failure, and
+a `Cancelled` a save ended with by itself, which cancels the job as an awaited
+`saving.value` would. When both fail, the job ends with the error of the
+warm-up. A save that failed first is heard by `onError` alone. One that fails
+after the `catch` has cancelled the child is not in the child's outcome, which
+is `Cancelled`, and goes on to the answer, by default the zone. The `catch`
+does not await the cancel: the parent waits for its children anyway, and the
+job ends `Failed` with the error once the child is over. For a loop under
+`ctx.start`, the handle to cancel is the `Job.deferred` kept in a `final`
+before the call.
 
 A child made with `cancellable: false` refuses the cancel and holds the parent,
 under a `timeout` as well. A `timeout` ends a job whose children let go

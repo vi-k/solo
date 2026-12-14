@@ -114,6 +114,86 @@ void main() {
       );
     });
 
+    test('each stopped on a failure: a save that ends Cancelled by itself '
+        'cancels the job', () {
+      final zone = <Object>[];
+      Outcome<void>? outcome;
+      runZonedGuarded(
+        () => fakeAsync((async) {
+          stubs.stage.stepError = const Cancelled('save gave up');
+          final job = page.eachStoppedOnAFailure();
+          unawaited(job.done.then((o) => outcome = o));
+          stubs.stage.messages.add('m1');
+          async.flushTimers();
+          stubs.stage.messages.close().ignore();
+          async.flushTimers();
+        }),
+        (error, _) => zone.add(error),
+      );
+      expect(zone, isEmpty);
+      expect(
+        outcome,
+        isA<Cancelled>().having(
+          (c) => c.reason,
+          'reason',
+          isA<BodyCancelReason>(),
+        ),
+      );
+    });
+
+    /// [page.eachStoppedOnAFailure] where both the save of one message and
+    /// the warm-up fail, each at its time; the outcome, and what reached the
+    /// zone.
+    (Outcome<void>?, List<Object>) bothFail({
+      required int save,
+      required int warm,
+    }) {
+      final zone = <Object>[];
+      Outcome<void>? outcome;
+      runZonedGuarded(
+        () => fakeAsync((async) {
+          stubs.stage
+            ..stepTake = save
+            ..stepError = StateError('save')
+            ..warmTake = warm
+            ..warmError = StateError('warm');
+          final job = page.eachStoppedOnAFailure();
+          unawaited(job.done.then((o) => outcome = o));
+          stubs.stage.messages.add('m1');
+          async.flushTimers();
+          stubs.stage.messages.close().ignore();
+          async.flushTimers();
+        }),
+        (error, _) => zone.add(error),
+      );
+      return (outcome, zone);
+    }
+
+    Matcher failedWith(String message) => isA<Failed>().having(
+      (f) => f.error,
+      'error',
+      isA<StateError>().having((e) => e.message, 'message', message),
+    );
+
+    test(
+      'each stopped on a failure: when the save fails first and then the '
+      'warm-up, the job ends with the warm-up and the zone hears nothing',
+      () {
+        final (outcome, zone) = bothFail(save: 10, warm: 100);
+        expect(outcome, failedWith('warm'));
+        expect(zone, isEmpty);
+      },
+    );
+
+    test('each stopped on a failure: when the warm-up fails first, a save '
+        'that fails after the cancel goes to the zone', () {
+      final (outcome, zone) = bothFail(save: 50, warm: 10);
+      expect(outcome, failedWith('warm'));
+      expect(zone, [
+        isA<StateError>().having((e) => e.message, 'message', 'save'),
+      ]);
+    });
+
     test('each stopped on a failure: a timeout in its place ends the job '
         'Cancelled(timeout), and the error of the body goes to the zone', () {
       final zone = <Object>[];

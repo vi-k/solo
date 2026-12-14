@@ -142,8 +142,12 @@ Job<void>((ctx) async {
     unawaited(saving.cancel());
     rethrow;
   }
-  if (await saved case Failed(:final error, :final stackTrace)) {
-    Error.throwWithStackTrace(error, stackTrace);
+  switch (await saved) {
+    case Failed(:final error, :final stackTrace):
+      Error.throwWithStackTrace(error, stackTrace);
+    case final Cancelled cancelled:
+      throw cancelled;
+    case Done():
   }
 });
 ```
@@ -151,10 +155,15 @@ Job<void>((ctx) async {
 Тело берёт `saving.done` до ожидания. Тогда сохранение, упавшее во время
 прогрева, читает само тело; прочитанное после ожидания, оно сперва ушло бы
 в зону, о чём сообщает правило `outcome_after_await` пакета `async_job_lints`.
-Если упали оба, задача кончается ошибкой прогрева, а ошибку сохранения слышит
-только `onError`. `catch` не ждёт отмены: родитель и так ждёт своих детей,
-и задача кончается `Failed` с этой ошибкой, когда ребёнок закончится. Для цикла
-под `ctx.start` отменяют ручку `Job.deferred`, сохранённую в `final` до вызова.
+`switch` отдаёт задаче каждый исход сохранений: их сбой и `Cancelled`, которым
+сохранение кончилось само, — он отменяет задачу, как отменило бы ожидание
+`saving.value`. Если упали оба, задача кончается ошибкой прогрева. Сохранение,
+упавшее первым, слышит один `onError`. Сохранение, упавшее после того, как
+`catch` отменил ребёнка, в исход ребёнка не входит, ведь тот кончается
+`Cancelled`, и идёт дальше к ответу, по умолчанию в зону. `catch` не ждёт
+отмены: родитель и так ждёт своих детей, и задача кончается `Failed` с этой
+ошибкой, когда ребёнок закончится. Для цикла под `ctx.start` отменяют ручку
+`Job.deferred`, сохранённую в `final` до вызова.
 
 Ребёнок, созданный с `cancellable: false`, отказывает в отмене и держит
 родителя, под `timeout` тоже. `timeout` кончает задачу, чьи дети её отпускают,

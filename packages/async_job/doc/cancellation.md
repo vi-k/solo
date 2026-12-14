@@ -53,8 +53,9 @@ A `finally` or a `catch` of a cancelled body that releases through `join`,
 `uncancellable` or `abandonable` therefore throws before the release runs, and
 the resource stays held. There the release is awaited bare in a `finally`, or
 registered with `dispose` beforehand. A bare `await` in a `catch` before
-`rethrow` is reported by the `catch_without_check` rule of `async_job_lints`,
-and that line stays under `// ignore:`.
+`rethrow` is reported by the `catch_without_check` rule of `async_job_lints` at
+the `catch` clause, and the clause keeps
+`// ignore: async_job_lints/catch_without_check` on the line above it.
 
 A body can cancel itself, by throwing `Cancelled` or by letting out the
 cancellation of a child. It accepts the cancellation as it throws, and the job
