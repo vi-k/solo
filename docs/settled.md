@@ -912,15 +912,18 @@ user takes. That is why the page test lives in the app and not in
 job, separately from the archive staging.** The staging does not contain the
 app, so the step “The camera app on the floor” runs the app's
 `flutter pub downgrade` and `flutter test` in the tree and checks that
-`pubspec.lock` has `camera` 0.12.2 and `camera_android_camerax` 0.7.6+1. The
-app has its own floor, Flutter 3.44.0: on `camera_android_camerax` 0.7.2 a stop
-right after the start gave a 0-byte video, and 0.7.6+1 requires Flutter 3.44;
-the job installs this SDK after the package staging. If `downgrade` does not
-resolve on the floor, there is no step, and the refusal is recorded here.
-(2026-11-13; `2026-11-13-device-app-plan.md`, “Plan decisions”. Revised on
-2026-11-17 by the owner's word “raise the floor to camera 0.12.2”: before that
-the floor was `camera` 0.12.0+2 on Flutter 3.38.1;
-`2026-11-13-device-app-phones-report.md`, run 56.)
+`pubspec.lock` has `camera` 0.12.2, `camera_android_camerax` 0.7.6+1 and `bloc`
+9.2.1. The app has its own floor, Flutter 3.44.0: on `camera_android_camerax`
+0.7.2 a stop right after the start gave a 0-byte video, and 0.7.6+1 requires
+Flutter 3.44; the job installs this SDK after the package staging. If
+`downgrade` does not resolve on the floor, there is no step, and the refusal is
+recorded here. (2026-11-13; `2026-11-13-device-app-plan.md`, “Plan decisions”.
+Revised on 2026-11-17 by the owner's word “raise the floor to camera 0.12.2”:
+before that the floor was `camera` 0.12.0+2 on Flutter 3.38.1;
+`2026-11-13-device-app-phones-report.md`, run 56. `bloc` 9.2.1 joined on
+2026-12-14: on 9.0.0, which `flutter_bloc` admits, `isClosed` stays false while
+`close()` waits for the handlers, and the guards of `CameraBloc` let an `add`
+through to the closed bloc.)
 
 **161. Phones are outside CI.** The app's `integration_test` runs only on a
 device, and CI has no phone; the conclusions about the plugin on the page are

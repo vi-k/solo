@@ -340,15 +340,15 @@ jobs:
       - name: Toolchain of the app
         run: flutter --version
 
-      # Not the archive layout above, which has no app in it: this one runs
-      # in the checked-out tree, with the `pubspec_overrides.yaml` of the
-      # app that point at the sibling packages. What it proves is the
-      # plugin: `camera` and `camera_android_camerax` taken down to the
-      # lowest versions their constraints allow, and the app's tests green
-      # against that. The lock is read afterwards, because a `downgrade`
-      # that stopped short would leave the check green on the wrong
-      # version. `pubspec.lock` is ignored by git, so the step below does
-      # not see it.
+      # Not the archive layout above, which has no app in it: this one
+      # runs in the checked-out tree, with the `pubspec_overrides.yaml`
+      # of the app that point at the sibling packages. What it proves is
+      # the plugin and the bloc: `camera`, `camera_android_camerax` and
+      # `bloc` taken down to the lowest versions their constraints allow,
+      # and the app's tests green against that. The lock is read
+      # afterwards, because a `downgrade` that stopped short would leave
+      # the check green on the wrong version. `pubspec.lock` is ignored
+      # by git, so the step below does not see it.
       - name: The camera app on the floor
         working-directory: packages/flutter_solo/camera_example
         run: |
@@ -359,6 +359,8 @@ jobs:
           grep -A7 '^  camera:' pubspec.lock | grep -q 'version: "0.12.2"'
           grep -A7 '^  camera_android_camerax:' pubspec.lock
           grep -A7 '^  camera_android_camerax:' pubspec.lock | grep -q 'version: "0.7.6+1"'
+          grep -A7 '^  bloc:' pubspec.lock
+          grep -A7 '^  bloc:' pubspec.lock | grep -q 'version: "9.2.1"'
 
       - name: Nothing drifted
         run: |

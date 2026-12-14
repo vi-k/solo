@@ -8,6 +8,10 @@ environment:
   flutter: '>=3.44.0'
 
 dependencies:
+  # `flutter_bloc` admits 9.0.0, whose `isClosed` stays false while `close()`
+  # waits for the handlers; from 9.2.1 it is true once `close()` begins, and
+  # the guards of `CameraBloc` read it there.
+  bloc: ^9.2.1
   bloc_concurrency: ^0.3.0
   camera: ^0.12.2
   # `camera` admits 0.7.6; 0.7.6+1 waits for the first frame to end a start.
