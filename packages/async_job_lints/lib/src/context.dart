@@ -792,15 +792,116 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
   return (ctx: ctx, lane: _laneQueuedBy(call));
 }
 
-/// Whether [call] of [method] brings a `SoloJob`: by its declared type, or
-/// by what the method returns when it is declared in the same file.
-bool _returnsSoloJob(MethodInvocation call, MethodElement method) {
-  if (isSoloJob(call.staticType)) return true;
+/// Whether [call] of [method] brings a job of this controller: every value
+/// the method returns, read from its body in the file of [call], is
+/// `enqueue(...)`, `enqueueJob(...)` or `job(...)` of solo on `this`,
+/// `super` or no target, `add(...)` of an accumulator this controller
+/// makes, or a call of another method of this controller that brings such a
+/// job.
+///
+/// `job(...)` of this controller counts too: a job it makes and nobody
+/// starts never ends when awaited. A method whose body is not seen, or that
+/// returns a job of another object, does not bring one: the type `SoloJob`
+/// alone does not tell whose queue the job is in.
+bool _returnsSoloJob(MethodInvocation call, MethodElement method) =>
+    _queuesHere(call.root, method, {});
+
+bool _queuesHere(AstNode root, MethodElement method, Set<Element> seen) {
+  if (!seen.add(method.baseElement)) return false;
   final finder = _MethodFinder(method.baseElement);
-  call.root.accept(finder);
+  root.accept(finder);
   final body = finder.found?.body;
-  return body != null &&
-      returnedValues(body).any((value) => isSoloJob(value.staticType));
+  if (body == null) return false;
+  final values = returnedValues(body);
+  return values.isNotEmpty &&
+      values.every((value) => _queuedHereBy(root, value, seen));
+}
+
+bool _queuedHereBy(AstNode root, Expression value, Set<Element> seen) {
+  final node = value.unParenthesized;
+  if (node is ConditionalExpression) {
+    return _queuedHereBy(root, node.thenExpression, seen) &&
+        _queuedHereBy(root, node.elseExpression, seen);
+  }
+  if (node is! MethodInvocation) return false;
+  final element = node.methodName.element;
+  if (node.methodName.name == 'add') {
+    return _isOwnAccumulator(root, node.realTarget) &&
+        isFromJobPackages(element);
+  }
+  final target = node.realTarget;
+  if (target != null &&
+      target is! ThisExpression &&
+      target is! SuperExpression) {
+    return false;
+  }
+  // A job made by `job(...)` and awaited unstarted never ends either: the
+  // wait for it is left to the rule as before.
+  if (isSoloMember(element, 'Solo', 'enqueue') ||
+      isSoloMember(element, 'Solo', 'enqueueJob') ||
+      isSoloMember(element, 'Solo', 'job')) {
+    return true;
+  }
+  final own = _ownMethodOf(node);
+  return own != null && _queuesHere(root, own.$1, seen);
+}
+
+/// Whether [target] reads a field of this controller that holds an
+/// accumulator it makes: written in the file of [target] only by
+/// `collect(...)` or `accumulate(...)` of solo on `this`, `super` or no
+/// target.
+bool _isOwnAccumulator(AstNode root, Expression? target) {
+  final node = target?.unParenthesized;
+  final element = switch (node) {
+    SimpleIdentifier(:final element) => element,
+    PropertyAccess(:final target?, :final propertyName)
+        when target is ThisExpression =>
+      propertyName.element,
+    _ => null,
+  };
+  final field = element is GetterElement ? element.variable : element;
+  if (field is! FieldElement) return false;
+  final writes = _FieldWrites(field.baseElement);
+  root.accept(writes);
+  return writes.values.isNotEmpty &&
+      writes.values.every((value) {
+        final made = value.unParenthesized;
+        if (made is! MethodInvocation) return false;
+        final on = made.realTarget;
+        if (on != null && on is! ThisExpression && on is! SuperExpression) {
+          return false;
+        }
+        final maker = made.methodName.element;
+        return isSoloMember(maker, 'Solo', 'collect') ||
+            isSoloMember(maker, 'Solo', 'accumulate');
+      });
+}
+
+/// The values written to [field]: its initializer and every assignment.
+class _FieldWrites extends RecursiveAstVisitor<void> {
+  final Element field;
+
+  final values = <Expression>[];
+
+  _FieldWrites(this.field);
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    super.visitVariableDeclaration(node);
+    final initializer = node.initializer;
+    if (initializer != null &&
+        node.declaredFragment?.element.baseElement == field) {
+      values.add(initializer);
+    }
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    super.visitAssignmentExpression(node);
+    final written = node.writeElement;
+    final target = written is SetterElement ? written.variable : written;
+    if (target?.baseElement == field) values.add(node.rightHandSide);
+  }
 }
 
 /// The values [body] returns: its expression, or the values of the return

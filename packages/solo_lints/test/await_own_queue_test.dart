@@ -195,6 +195,60 @@ $_syncer
     ['(ctx) => [[sync(item)]]'],
   );
 
+  // A method of this controller that hands on a job of another controller
+  // is not a wait for this queue: every value the method returns has to be
+  // a job of this controller.
+  Future<void> test_job_not_queued_here() => assertAt('''
+import 'package:solo/solo.dart';
+
+final class Storage extends Solo<int> {
+  Storage() : super(0);
+
+  SoloJob<void> save() => enqueue<int, void>((ctx) async {});
+}
+
+final class Syncer extends Solo<int> {
+  Syncer(this._storage) : super(0);
+
+  final Storage _storage;
+
+  Job<void> saveThere() => _storage.save();
+
+  SoloJob<void> saveTyped() => _storage.save();
+
+
+  SoloJob<void> either(bool here) =>
+      here ? enqueue<int, void>((ctx) async {}) : _storage.save();
+
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    await ctx.abandonable(() => saveThere().value);
+    await ctx.abandonable(() => saveTyped().value);
+    await ctx.abandonable(() => either(true).value);
+  });
+}
+''', []);
+
+  // An accumulator this controller makes queues its jobs here.
+  Future<void> test_accumulator_of_this_controller() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+final class Syncer extends Solo<int> {
+  Syncer() : super(0);
+
+  late final SoloAccumulator<int, void> _batch =
+      collect<int, int, void>((ctx, events) async {});
+
+  Job<void> push(int event) => _batch.add(event);
+
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    await push(1).value;
+  });
+}
+''',
+    ['await [[push(1)]]'],
+  );
+
   Future<void> test_body_queued_on_another_controller() => assertAt('''
 $_syncer
   late final Syncer other;

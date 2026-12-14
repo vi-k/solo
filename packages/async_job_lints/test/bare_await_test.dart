@@ -867,6 +867,34 @@ class BareAwaitOwnQueueReportedElsewhereTest extends RuleTest {
   // a body queued here. Reporting it here would add diagnostics in a patch.
   Future<void> test_own_queue_from_bodies_not_queued_here() =>
       assertAt(_ownQueueElsewhere, []);
+
+  // A method of this controller that hands on a job of another controller
+  // brings no wait for this queue: the plugin on top does not report it, and
+  // a plain await of it stays this rule's.
+  Future<void> test_job_of_another_controller() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+final class Storage extends Solo<int> {
+  Storage() : super(0);
+
+  SoloJob<void> save() => enqueue<int, void>((ctx) async {});
+}
+
+final class Syncer extends Solo<int> {
+  Syncer(this._storage) : super(0);
+
+  final Storage _storage;
+
+  SoloJob<void> saveThere() => _storage.save();
+
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    await saveThere().value;
+  });
+}
+''',
+    ['[[await]] saveThere()'],
+  );
 }
 
 /// Waits for the own queue of a `Solo` from bodies it does not queue: one
