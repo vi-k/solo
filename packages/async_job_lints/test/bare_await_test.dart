@@ -705,6 +705,27 @@ final job = Job<void>((ctx) async {
     ['parent.[[check]]();'],
   );
 
+  // A function with a context declared in a body may be called with the
+  // context it captures: which job it runs for is not seen at its place.
+  Future<void> test_context_captured_by_a_local_function() => assertAt('''
+$_api
+final job = Job<void>((ctx) async {
+  await ctx.each(ticks(), (child, tick) async {
+    void read(JobContext same) {
+      child.check();
+    }
+
+    Future<int> write(JobContext same) => child.join(commit);
+
+    final note = (JobContext same) => child.check();
+    read(child);
+    note(child);
+    await write(child);
+    await child.join(commit);
+  }).value;
+});
+''', []);
+
   Future<void> test_own_context_handed_back_is_quiet() => assertAt('''
 $_api
 final job = Job<void>((ctx) async {

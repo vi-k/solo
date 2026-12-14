@@ -165,6 +165,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (node is! MethodInvocation || !_onAContext(node, _waiting)) return;
     final ctx = _bodyContextOf(node);
     if (ctx == null || contextNamed(node.realTarget) == ctx) return;
+    if (!_parentKnown(node, ctx)) return;
     _report(node.methodName.token, BareAwait.code, ctx);
   }
 
@@ -176,7 +177,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (!_onAContext(node, const {'check'})) return;
     final ctx = _bodyContextOf(node);
     final other = contextNamed(node.realTarget)!;
-    if (ctx == null || other == ctx) return;
+    if (ctx == null || other == ctx || !_parentKnown(node, ctx)) return;
     if (ctx.displayName == '_') {
       // The usual name of the body's context may be the other one's.
       rule.reportAtToken(
@@ -187,6 +188,20 @@ class _Visitor extends SimpleAstVisitor<void> {
       return;
     }
     _report(node.methodName.token, BareAwait.checkCode, ctx, other);
+  }
+
+  /// Whether the body of [ctx] around [node] is a literal handed to a call,
+  /// as a child, a callback of `ctx.each` or a job are: another context in
+  /// scope there is the one of the job that made it. A function declared in a
+  /// body, or a literal kept in a variable, may be called with the context it
+  /// captures, and which job it runs for is not seen at its place.
+  static bool _parentKnown(AstNode node, Element ctx) {
+    final body = node.thisOrAncestorMatching(
+      (at) => at is FunctionExpression && _contextOf(at) == ctx,
+    );
+    final parent = body?.parent;
+    return parent is ArgumentList ||
+        (parent is NamedExpression && parent.parent is ArgumentList);
   }
 
   /// Whether [node] calls one of [names] of async_job or solo on a context.

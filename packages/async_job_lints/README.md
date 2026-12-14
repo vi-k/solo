@@ -219,7 +219,9 @@ The rule reports such a wait whether the body awaits it or hands its future
 back, `(step) => ctx.abandonable(commit)`, and reports `ctx.check()` through
 that context with a message of its own. `ctx.start` and `ctx.run` of the
 parent's children from there are what they look like, and only a wait for them
-counts.
+counts. A function with a context declared in a body, or a literal kept in a
+variable, may be called with the context it captures, and the rule does not
+call that context another job's there.
 
 A loop of plain waits inside one `ctx.join(() async { ... })` is not reported,
 although a cancellation does not end it either. A child held in a `var`, a
