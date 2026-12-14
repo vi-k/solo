@@ -1023,7 +1023,15 @@ into the release and everything else, just like `finally` in item 121. A broad
 and so is a broad one if `return`, `break` or `continue` leave it before
 `rethrow;`: a wait on that path is a delay before a retry. (2026-10-29;
 `2026-10-29-bare-await-report.md`, follow-up review, finding 4; third review,
-finding Opus 1.)
+finding Opus 1.) Raised again 2026-12-14 with a new argument: in a narrow
+`catch` that releases and rethrows,
+`on FormatException { await db.close(); rethrow; }`, the advice to wait through
+`ctx.join(db.close)` is wrong for a release, since on a job already cancelled
+`join` throws before the close starts. The decision stands: the form
+`await …; rethrow;` fits a release and ordinary work alike, and a release that
+has to run on every path belongs in `dispose:` of the call that brings the
+resource or in a plain `await` in `finally`. (`2026-12-12-project-review.md`,
+the feed of the lints review, item 3; task 7.)
 
 **145. The lints are two packages: `async_job_lints` with the core rules and
 `solo_lints` on top of it.** The owner on 2026-11-03: “we have already taken

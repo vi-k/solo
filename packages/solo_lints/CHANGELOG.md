@@ -1,3 +1,28 @@
+## Unreleased
+
+- `lane_outside_constructor` and `await_own_queue` take the body of a primary
+  constructor as a constructor body.
+- `await_own_queue` takes a method for one that queues on this controller only
+  when every value it returns is a job of this controller, and leaves alone a
+  method that hands on a job of another controller, where it reported a
+  deadlock.
+- `await_own_queue` sees a wait for a job of the own queue held in a final
+  local variable, `final job = sync(item);` and later `job.value`, or its
+  future, `final outcome = sync(item).done;` and later `await outcome`, and the
+  futures of `Future.wait([...])` and of a literal list or record before
+  `.wait`. A held job is reported at the wait. A job made by `job(...)` and
+  held is left alone, since the body may start it itself, and so is
+  `Future.wait` with `eagerError: true`.
+- `await_own_queue` and `stale_emit` take a method whose first parameter is the
+  context for a job body when every reference gives it by name to a call that
+  queues it there, `_likes.enqueue(_like)`; `await_own_queue` also checks what
+  such a method returns.
+- The rules of the core are those of the next `async_job_lints`, with the new
+  lint `async_on_cancel`, turned on by name, and methods as job bodies.
+- The README gives a `test/analysis_options.yaml` that turns
+  `discarded_outcome` and `outcome_after_await` off under `test/`, and says
+  that a plugin the analysis server cannot load looks like clean code.
+
 ## 0.4.0
 
 - Five rules learn the pools of `SoloLanes` in `solo` 2.1.

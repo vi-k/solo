@@ -5,6 +5,40 @@
   `await`, `(step) => ctx.abandonable(commit)`, and `ctx.check()` through that
   context. Both hear only the parent's cancellation; the rule reported only an
   `await` of such a wait.
+- `bare_await` and `catch_without_check` take a method whose first parameter is
+  a `JobContext` for a job body, as they take a top-level function: an
+  instance, a static and an extension method alike. A body written as
+  `Future<void> _suggest(JobContext ctx, String text)` and run as
+  `Job<void>((ctx) => _suggest(ctx, text))` waited bare with no diagnostic.
+  `bare_await` leaves a method every reference of which goes to a job made with
+  `cancellable: false`, and a method whose context may be `null` is no body.
+  Code that writes bodies as methods gets new diagnostics.
+- A new lint, `async_on_cancel`, turned on by name: a callback of
+  `ctx.onCancel` or of `onCancel:` of `ctx.join` that returns a future, an
+  `async` literal, a literal that returns a future or a function torn off that
+  returns one. Nobody awaits that future, and its failure goes past every
+  observer.
+- `bare_await` takes a final local variable that holds another name of a
+  context, `final parent = ctx;`, for that context, and leaves alone a context
+  captured by a function declared in a body or by a literal kept in a variable:
+  such a function may be called with the very context it captures.
+- `discarded_outcome` takes `done.then(...)` whose callback reads its outcome,
+  `(outcome) => outcome`, as a read of it.
+- A method of a `Solo` counts as one of the own queue for `ownQueueCall` and
+  `queueLaneOf` only when every value it returns is a job of this controller:
+  `enqueue`, `enqueueJob` or `job` on it, `add` of an accumulator it makes, or
+  a call of another such method. A method that hands on a job of another
+  controller is left alone, and `bare_await` and `discarded_outcome` no longer
+  leave a wait for it to the plugin on top, which reported a deadlock there.
+- `plugin_api.dart` exports `queueWaitOf`, which sees a job of the own queue
+  held in a final local variable and its early future, `finalLocalValue`,
+  `waitedTogether`, the futures of `Future.wait([...])` and of a literal list
+  or record before `.wait`, and `jobContextOfMethod`. `declaresLane` and
+  `declaresQueueOwner` take the body of a primary constructor as a constructor
+  body.
+- The README gives a `test/analysis_options.yaml` that turns
+  `discarded_outcome` and `outcome_after_await` off under `test/`, and says
+  that a plugin the analysis server cannot load looks like clean code.
 
 ## 0.2.4
 
