@@ -159,16 +159,16 @@ the zone first, which the `outcome_after_await` rule of `async_job_lints`
 reports. The `switch` hands the job each way the saves end: their failure, and
 a `Cancelled` a save ended with by itself, which cancels the job as an awaited
 `saving.value` would. When both fail, the job ends with the error of the
-warm-up. A save whose failure has ended the child before the `catch` cancels it
-is heard by `onError` alone. If the cancel comes first, as it does when the
-warm-up failed earlier, the child ends `Cancelled`; the error of the save is
-not in that outcome and goes on to the answer, by default the zone. When one
-event fails both, as a dropped connection under both does, either can come
-first, depending on what each does on its way out, such as awaiting a release
-in a `finally`. The `catch` does not await the cancel: the parent waits for its
-children anyway, and the job ends `Failed` with the error once the child is
-over. For a loop under `ctx.start`, the handle to cancel is the `Job.deferred`
-kept in a `final` before the call.
+warm-up. The child ends `Failed` with the error of the save if that failure
+ends it before the `catch` cancels it, and `Cancelled` if the cancel comes
+first; which comes first depends on timing the recipe does not control. The
+`onError` of the child's observer hears the error of the save either way.
+Whether it goes on to the answer, by default the zone, depends on how the child
+ended, as [Where each error goes](error-rules.md#where-each-error-goes) says.
+The `catch` does not await the cancel: the parent waits for its children
+anyway, and the job ends `Failed` with the error of the warm-up once the child
+is over. For a loop under `ctx.start`, the handle to cancel is the
+`Job.deferred` kept in a `final` before the call.
 
 A child made with `cancellable: false` refuses the cancel and holds the parent,
 under a `timeout` as well. A `timeout` ends a job whose children let go
