@@ -160,13 +160,15 @@ reports. The `switch` hands the job each way the saves end: their failure, and
 a `Cancelled` a save ended with by itself, which cancels the job as an awaited
 `saving.value` would. When both fail, the job ends with the error of the
 warm-up. A save whose failure has ended the child before the `catch` cancels it
-is heard by `onError` alone. If the cancel comes first, because the warm-up
-failed earlier or one event failed both, as a dropped connection under both
-does, the child ends `Cancelled`; the error of the save is not in that outcome
-and goes on to the answer, by default the zone. The `catch` does not await the
-cancel: the parent waits for its children anyway, and the job ends `Failed`
-with the error once the child is over. For a loop under `ctx.start`, the handle
-to cancel is the `Job.deferred` kept in a `final` before the call.
+is heard by `onError` alone. If the cancel comes first, as it does when the
+warm-up failed earlier, the child ends `Cancelled`; the error of the save is
+not in that outcome and goes on to the answer, by default the zone. When one
+event fails both, as a dropped connection under both does, either can come
+first, depending on what each does on its way out, such as awaiting a release
+in a `finally`. The `catch` does not await the cancel: the parent waits for its
+children anyway, and the job ends `Failed` with the error once the child is
+over. For a loop under `ctx.start`, the handle to cancel is the `Job.deferred`
+kept in a `final` before the call.
 
 A child made with `cancellable: false` refuses the cancel and holds the parent,
 under a `timeout` as well. A `timeout` ends a job whose children let go

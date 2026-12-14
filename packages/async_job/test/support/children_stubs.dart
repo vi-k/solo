@@ -27,6 +27,10 @@ final class Stage {
   /// in place of their time, and its completion ends them all in one event.
   Completer<void>? connection;
 
+  /// How long the warm-up takes to unwind after the connection; none by
+  /// default.
+  int warmUnwind = 0;
+
   /// How long `Cache.warm` takes; none by default.
   int cacheTake = 0;
 
@@ -141,7 +145,11 @@ Future<int> loadRows() async => 21;
 Future<int> loadExtra() async => 1;
 
 Future<void> warmCache() async {
-  await (stage.connection?.future ?? delay(stage.warmTake));
+  try {
+    await (stage.connection?.future ?? delay(stage.warmTake));
+  } finally {
+    if (stage.warmUnwind > 0) await delay(stage.warmUnwind);
+  }
   if (stage.warmError case final error?) {
     // ignore: only_throw_errors
     throw error;

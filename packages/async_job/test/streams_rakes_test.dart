@@ -194,8 +194,11 @@ void main() {
       ]);
     });
 
-    test('each stopped on a failure: when one event fails both, as a '
-        'dropped connection does, the save goes to the zone', () {
+    /// [page.eachStoppedOnAFailure] where one completion of a connection
+    /// fails both the save of a message and the warm-up, and the warm-up
+    /// takes [warmUnwind] to unwind after it; the outcome, and what reached
+    /// the zone.
+    (Outcome<void>?, List<Object>) oneEventFailsBoth({int warmUnwind = 0}) {
       final zone = <Object>[];
       Outcome<void>? outcome;
       runZonedGuarded(
@@ -203,23 +206,41 @@ void main() {
           final connection = Completer<void>();
           stubs.stage
             ..connection = connection
+            ..warmUnwind = warmUnwind
             ..stepError = StateError('save')
             ..warmError = StateError('warm');
           final job = page.eachStoppedOnAFailure();
           unawaited(job.done.then((o) => outcome = o));
           stubs.stage.messages.add('m1');
-          async.elapse(const Duration(milliseconds: 10));
+          async.flushMicrotasks();
           connection.complete();
-          async.flushTimers();
-          stubs.stage.messages.close().ignore();
-          async.flushTimers();
+          // With no unwinding no timer runs: whatever ends the job and reaches
+          // the zone comes from the completion of the connection alone.
+          if (warmUnwind == 0) {
+            async.flushMicrotasks();
+          } else {
+            async.flushTimers();
+          }
         }),
         (error, _) => zone.add(error),
       );
+      return (outcome, zone);
+    }
+
+    test('each stopped on a failure: when one event fails both and neither '
+        'unwinds, the cancel comes first and the save goes to the zone', () {
+      final (outcome, zone) = oneEventFailsBoth();
       expect(outcome, failedWith('warm'));
       expect(zone, [
         isA<StateError>().having((e) => e.message, 'message', 'save'),
       ]);
+    });
+
+    test('each stopped on a failure: when one event fails both and the '
+        'warm-up unwinds slower, the save is heard by onError alone', () {
+      final (outcome, zone) = oneEventFailsBoth(warmUnwind: 5);
+      expect(outcome, failedWith('warm'));
+      expect(zone, isEmpty);
     });
 
     test('each stopped on a failure: a timeout in its place ends the job '
