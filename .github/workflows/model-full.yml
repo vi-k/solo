@@ -20,6 +20,12 @@ name: model-full
 # runs the table of breaks of each package, every row caught by its oracle
 # or missed as the row says.
 #
+# `plugins-beta` runs `tool/plugin_probe.py`, the `Plugins` step of the
+# `dart` job of `gate.yml`, on the beta SDK. A plugin the analysis server of
+# a new SDK cannot build or load reports nothing, and its users see clean
+# code; a red run here leaves the time before that SDK is stable to find the
+# cause and release the plugins.
+#
 # `livep`, the full liveness of the pool, is in neither workflow: it needs
 # more than the six hours a job may take on this runner. It is run by hand
 # before a release that changed the pump, and after a change to the model.
@@ -126,3 +132,16 @@ jobs:
 
       - name: The ${{ matrix.item }} tier
         run: python3 tool/invariants.py ${{ matrix.item }}
+
+  plugins-beta:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: beta
+
+      - name: Plugins
+        run: timeout 900 python3 tool/plugin_probe.py

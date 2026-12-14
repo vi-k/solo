@@ -61,6 +61,33 @@ A diagnostic is silenced with the name of the plugin in front of the rule:
 `// ignore: async_job_lints/ctx_in_cleanup` on the line above it, or
 `// ignore_for_file: async_job_lints/ctx_in_cleanup` for the whole file.
 
+In tests, `discarded_outcome` and `outcome_after_await` mostly report code that
+is right there: a test awaits `done` to wait for the end and then looks at
+something else, and a read after a wait costs it nothing. A file
+`test/analysis_options.yaml` turns them off under `test/`:
+
+```yaml
+include: ../analysis_options.yaml
+
+plugins:
+  async_job_lints:
+    version: ^0.2.4
+    diagnostics:
+      bare_await: true
+      discarded_outcome: false
+      outcome_after_await: false
+```
+
+It takes the rest of the analysis from the root through `include`, but its
+`diagnostics` replace those of the root, so it names again the lints the root
+turns on. Dart 3.10 to 3.13 warn `plugins_in_inner_options` on this file and
+apply it all the same; `plugins_in_inner_options: ignore` under
+`analyzer: errors:` in the root file silences the warning. Dart 3.14 does not
+warn. A single line is kept quiet in place instead: a test that waits only to
+look at the job afterwards reads `job.outcome` after `await job.done;`,
+`await job.value` takes the failure, and `// ignore:` covers a read after a
+wait whose failure is taken care of.
+
 The quick fixes are offered in the editor. `dart fix` does not apply them: it
 applies the fixes of the analyzer itself, not those of plugins.
 
@@ -394,6 +421,11 @@ call.
 The plugin works on Dart 3.10 and later, with `analyzer` from 12.1 to 14. A
 Dart SDK that needs `analyzer` 15 does not load this version, and its rules
 stay silent until a release lifts the bound.
+
+A plugin the analysis server cannot build or load reports nothing, and
+`dart analyze` prints “No issues found!” as on clean code. After an update of
+Dart or Flutter, run `dart analyze` on a file with a line one of the warnings
+reports and see its diagnostic.
 
 The rules know the types of async_job by their names and the library they come
 from, without depending on the package, and the same way the checkpoints solo

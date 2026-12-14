@@ -53,7 +53,10 @@ folders. For `camera_example`: `dart format` on `lib test integration_test`,
 
 After a change to `packages/async_job/lib/` or `packages/solo/lib/src/`, run
 `python3 tool/invariants.py push`; after a change to the `solo` pump or
-`model/solo/`, also `python3 tool/model_check.py trace push`.
+`model/solo/`, also `python3 tool/model_check.py trace push`. After a change to
+`packages/async_job_lints/lib/` or `packages/solo_lints/lib/`, run
+`python3 tool/plugin_probe.py`: the tests run on the analyzer of the lock file,
+and the analysis server builds the plugins on the latest one it allows.
 
 Documents: `python3 tool/reflow.py --check`, `python3 tool/check_line_width.py`
 and `python3 tool/check_links.py` from the root. Markdown is at most 79
@@ -63,7 +66,7 @@ nothing but line breaks.
 CI (`.github/workflows/gate.yml`) runs the same checks and more: the published
 archive on the SDK floor, the document benches, the TLA+ model of the `solo`
 queue, the trace check and the invariant checks. `model-full.yml` runs the long
-tiers weekly.
+tiers weekly, and the plugins on the beta SDK.
 
 ## Overrides
 

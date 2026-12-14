@@ -17,8 +17,9 @@ void main() {
         match.group(1),
     ];
 
-    // The short block in Install and the long one with diagnostics.
-    expect(named, hasLength(2));
+    // The short block in Install, the long one with diagnostics and the one
+    // for tests.
+    expect(named, hasLength(3));
     expect(named, everyElement('^$version'));
   });
 }
