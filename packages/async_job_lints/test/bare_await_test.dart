@@ -791,6 +791,21 @@ final job = Job<void>((ctx) async {
 });
 ''', []);
 
+  // A future of the parent held in a variable and awaited in its child is
+  // still a wait past the child.
+  Future<void> test_parent_future_held_and_awaited_in_a_child() => assertAt(
+    '''
+$_api
+final job = Job<void>((parent) async {
+  final pending = parent.pause(const Duration(seconds: 30));
+  await parent.run(parent.child<void>((child) async {
+    await pending;
+  }));
+});
+''',
+    ['[[await]] pending;'],
+  );
+
   Future<void> test_own_context_handed_back_is_quiet() => assertAt('''
 $_api
 final job = Job<void>((ctx) async {

@@ -126,9 +126,11 @@ class _Visitor extends SimpleAstVisitor<void> {
     // A wait through another context, from a function that may be called
     // with the context it captures, is left alone as a check there is.
     var waited = node.expression.unParenthesized;
+    // Through final variables of this body only: one of an outer body holds
+    // a future started there.
     while (waited is SimpleIdentifier) {
       final value = finalLocalValue(waited)?.unParenthesized;
-      if (value == null) break;
+      if (value == null || _bodyContextOf(value) != ctx) break;
       waited = value;
     }
     if (waited is MethodInvocation &&

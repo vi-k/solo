@@ -980,6 +980,12 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
       if (list is! ArgumentList || list.parent is! MethodInvocation) {
         return null;
       }
+      // A static method given from another class is queued there.
+      if (method.isStatic &&
+          use.thisOrAncestorOfType<CompilationUnitMember>() !=
+              method.thisOrAncestorOfType<CompilationUnitMember>()) {
+        return null;
+      }
       final here = _queuedHere(use, ctx);
       if (here == null) return null;
       // Queued in two lanes, it runs in either: which is not known.

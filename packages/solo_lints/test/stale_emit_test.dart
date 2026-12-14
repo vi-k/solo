@@ -127,6 +127,27 @@ $_feed
     ['ctx.emit(feed.settled)'],
   );
 
+  // A static method of a `SoloLanes` queued on a plain `Solo` runs there.
+  Future<void> test_static_method_of_another_class() => assertAt('''
+import 'package:solo/solo.dart';
+
+class Parallel extends SoloLanes<int> {
+  Parallel() : super(0);
+
+  static Future<void> update(SoloContext<int, int> ctx) async {
+    final saved = ctx.state;
+    await ctx.pause(Duration.zero);
+    ctx.emit(saved);
+  }
+}
+
+class Serial extends Solo<int> {
+  Serial() : super(0);
+
+  Job<void> run() => enqueue<int, void>(Parallel.update);
+}
+''', []);
+
   // A method queued in two lanes writes over what the other lane wrote in
   // either of them.
   Future<void> test_method_body_in_two_lanes() => assertAt(
