@@ -354,6 +354,10 @@ switch (job.outcome) {
 | `ReplacedCancelReason` | `Policy.keepLatest` или `Policy.restart` поставили на её место более новую `Job` с тем же ключом; `SoloListener` из `flutter_solo` в режиме `SoloListenerMode.restart` так отменяет идущую реакцию, когда приходит более новое изменение | `Cancelled(replaced)` |
 | `TimeoutCancelReason` | истёк срок, заданный через `timeout` | `Cancelled(timeout)` |
 
+Тип в `is not Ready` печатается своим именем во время выполнения,
+и минифицированная сборка для веба сокращает его до метки, которая меняется
+от сборки к сборке, например `is not minified:du`.
+
 Проверяйте тип, как первая ветка `switch` выше; `name` служит подписью,
 а не ключом для сравнения. При передаче отмены между `Job` исходная отмена
 сохраняется в поле `cause` причины.

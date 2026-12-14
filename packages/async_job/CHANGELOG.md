@@ -142,6 +142,14 @@
   whoever holds the future of a call the body walked away from gets the value
   already released.
 
+### Documentation
+
+- The README says where the package compiles: the Dart VM, JavaScript and Wasm;
+  that its tests run on the VM; and that on the web an order the guides do not
+  promise can differ by a microtask.
+- [Children](doc/children.md) says that a tree whose stack runs out while it is
+  built ends on the VM, and that compiled to JavaScript it can hang instead.
+
 ## 1.0.5
 
 ### Fixed

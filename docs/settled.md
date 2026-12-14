@@ -1055,6 +1055,17 @@ candidate “`Solo` with an injected lane and `await close()`” for the next mi
 of `async_job_lints`. (2026-11-12;
 `2026-11-12-solo-lanes-branch-review-report.md`, finding Fable 5.)
 
+**194. The recognizers of `solo` stay in `async_job_lints` until its next
+breaking release.** `context.dart` of the core plugin knows the controller of
+`solo` — its lanes, pools, fields and constructors — so that the core rules
+yield a wait of the own queue to `await_own_queue`, and `plugin_api.dart`
+exports those recognizers. Moving them to `solo_lints` behind extension points
+of `registerAsyncJobLints` changes no diagnostic and drops exports from the API
+of `async_job_lints`, a minor 0.3.0 for a 0.x package; it fixes no error a user
+sees. The move rides on the next release of `async_job_lints` that breaks its
+API anyway. The owner's decision. (2026-12-14; `2026-12-12-project-review.md`,
+architecture N2; task 8.)
+
 ## Dependencies and SDK
 
 **65. SDK floor `^3.10.0` in all packages, Flutter 3.38.1 for `flutter_solo`;
@@ -1188,6 +1199,21 @@ would be one more text to keep in agreement with the API, and nobody asked for
 it. Revisited on a user's request. (2026-11-19; the owner's word after going
 through the deferred decisions; `2026-11-12-solo-project-review.md`, P3 Fable
 and A1.)
+
+**195. The gate builds the examples for the web and runs no test there.** The
+core and `solo` are plain Dart and promise to build for the web; the
+`Web build` step of the `dart` job compiles their examples with dart2js and
+dart2wasm. Their suites run on the VM only: on node and in Chrome the tests
+that read files through `dart:io`, measure the collector, time or stack frames
+fail by design, compiled to JavaScript or Wasm the return of an `async`
+function can be heard a microtask earlier or later than on the VM and moves
+windows the tests pin beyond the promise, and on JavaScript a chain of `async`
+calls that runs out of stack while it starts can hang, the core or not.
+`flutter_solo` is built for the web by Flutter and has no such step. The
+READMEs say the tests run on the VM and that the order can differ on the web;
+`children.md` names the JavaScript stack and puts its depths on the VM;
+`cancellation.md` of `solo` names the minified type. The owner's decision.
+(2026-12-14; `2026-12-12-project-review.md`, architecture N1; task 8.)
 
 ## Documentation
 

@@ -430,6 +430,12 @@ of `async_job` comes with a minor release of `solo`. A new minor version of
 `async_job` reaches you with that release of `solo`: until it is out, an app
 that asks for the new `async_job` itself does not resolve.
 
+`solo` is plain Dart and compiles for the Dart VM, for JavaScript with dart2js
+and for Wasm with dart2wasm; its tests run on the VM. Compiled to JavaScript or
+Wasm, the return of an `async` function can reach whoever awaits it a microtask
+earlier or later than on the VM, so an order the guides do not promise, such as
+which of two log lines comes first, can differ there.
+
 ## Coming from bloc
 
 Callers invoke controller methods and receive a job for each operation. Queue

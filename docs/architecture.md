@@ -727,11 +727,13 @@ both kinds of callbacks go through `notifyError`: `onError`, then
   says “stop” to every marked job except a handful at the very bottom, and the
   error goes to whoever called `cancel`; only the depth below the break was not
   reached. Measurements and analysis of the options:
-  `2026-09-15[19]-cancel-cascade-depth-report.md`. A tree whose stack ran out
-  during construction still ends after the crash: where the stack ran out, the
-  core only leaves marks and throws the error on, and the cut-off children and
-  groups are ended by their owner when its body ends, on its own stack. Design
-  and limits: `2026-10-12-start-overflow-fix-design.md`.
+  `2026-09-15[19]-cancel-cascade-depth-report.md`. On the VM, a tree whose
+  stack ran out during construction still ends after the crash: where the stack
+  ran out, the core only leaves marks and throws the error on, and the cut-off
+  children and groups are ended by their owner when its body ends, on its own
+  stack. Design and limits: `2026-10-12-start-overflow-fix-design.md`. Compiled
+  to JavaScript, such a chain can hang in the runtime of dart2js instead, with
+  or without the core (decision 195 of `docs/settled.md`).
 - There is no generator API (`async*`, `yield`) in the core. If one is needed,
   it is a wrapper on top — over the same primitive as `ctx.each`: `listen`,
   `onCancel` and waiting on one `Completer`, not `await for`.

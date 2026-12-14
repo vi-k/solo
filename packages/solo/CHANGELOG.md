@@ -29,6 +29,14 @@
   children too, the reader among them. The read now throws the refusal of the
   rules into the code that read, and the job keeps the outcome its body chose.
 
+### Documentation
+
+- The README says where the package compiles: the Dart VM, JavaScript and Wasm;
+  that its tests run on the VM; and that on the web an order the guides do not
+  promise can differ by a microtask.
+- [Cancellation](doc/cancellation.md) says that a minified build for the web
+  prints the type in `is not Ready` as a label such as `minified:du`.
+
 ## 2.2.1
 
 ### Fixed

@@ -335,9 +335,14 @@ The first walk builds the tree. Starting a child runs its body up to its first
 `await`. Without the `await null` above, each level makes its own child before
 it suspends, so the whole chain is built on one stack. On a desktop VM that
 stack runs out at about a thousand levels, while the tree is still being built.
-Such a tree still ends: `ctx.run` throws the `StackOverflowError` into the body
-that called it. The jobs whose start the overflow cut short end once that body
-is over.
+On the VM, such a tree still ends: `ctx.run` throws the `StackOverflowError`
+into the body that called it. The jobs whose start the overflow cut short end
+once that body is over.
+
+Compiled to JavaScript, such a tree can hang instead: there a chain of `async`
+calls that runs out of stack while it starts can retry its failure on the same
+stack and never return, with or without this package. An `await` before the
+next level, as above, keeps the chain off one stack.
 
 With `await null`, each level is built on a microtask of its own, and the limit
 moves to the second walk, the cancellation. A cancellation descends the tree

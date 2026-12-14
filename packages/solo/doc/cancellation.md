@@ -356,6 +356,10 @@ a `Cancelled` with each one prints:
 | `ReplacedCancelReason` | `Policy.keepLatest` or `Policy.restart` put a newer job with the same key in its place; `SoloListener` of `flutter_solo`, in `SoloListenerMode.restart`, cancels a running reaction this way when a newer change comes | `Cancelled(replaced)` |
 | `TimeoutCancelReason` | the deadline given with `timeout` ran out | `Cancelled(timeout)` |
 
+The type in `is not Ready` is printed by its runtime name, and a minified build
+for the web shortens it to a label that changes from build to build, such as
+`is not minified:du`.
+
 Inspect the type, as the first case above does; `name` is a display label, not
 an equality key. Propagation between jobs retains the original cancellation in
 the reason's `cause`.

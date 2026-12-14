@@ -193,6 +193,12 @@ section of the changelog of that release says how. An engine holds `async_job`
 to one minor version, such as `>=1.0.0 <1.1.0`, and comes out with each minor
 release of it; [Building on the core](doc/extending.md) says the same.
 
+`async_job` is plain Dart and compiles for the Dart VM, for JavaScript with
+dart2js and for Wasm with dart2wasm; its tests run on the VM. Compiled to
+JavaScript or Wasm, the return of an `async` function can reach whoever awaits
+it a microtask earlier or later than on the VM, so an order the guides do not
+promise, such as which of two log lines comes first, can differ there.
+
 ## solo
 
 [solo](https://pub.dev/packages/solo) adds state, a queue and declarative
