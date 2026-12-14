@@ -9,6 +9,14 @@ are the owner's word; a class the bar is silent about is asked of the owner as
 against one of them is raised only with a new argument and marked “repeat of
 decision N”.
 
+## A defect
+
+- A guard of the tests that turns red now and then while the code it guards is
+  sound — a scale guard under the load of a busy machine, say — is a defect of
+  the guard, Minor, and is fixed (2026-12-14). The user of the package sees
+  nothing, but the maintainer gets a red check or gate without a fault and
+  spends a run and a look on it.
+
 ## Not a defect
 
 - A command that fails while the screen keeps what it had — the camera and its
