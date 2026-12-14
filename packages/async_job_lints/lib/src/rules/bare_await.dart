@@ -203,8 +203,12 @@ class _Visitor extends SimpleAstVisitor<void> {
       (at) => at is FunctionExpression && _contextOf(at) == ctx,
     );
     final parent = body?.parent;
+    // A named argument is its own node, of a class whose name differs
+    // between the versions of the analyzer.
     return parent is ArgumentList ||
-        (parent is NamedExpression && parent.parent is ArgumentList);
+        (parent != null &&
+            parent.parent is ArgumentList &&
+            argumentName(parent) != null);
   }
 
   /// Whether [node] calls one of [names] of async_job or solo on a context.
