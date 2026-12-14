@@ -262,6 +262,8 @@ class _Visitor extends SimpleAstVisitor<void> {
         final ctx = _contextOf(at.parameters);
         final method = at.declaredFragment?.element;
         if (ctx == null || method == null) return null;
+        // A body is always handed a context; see jobContextOfMethod.
+        if (ctx is VariableElement && isNullable(ctx.type)) return null;
         if (_refusedByEveryUse(at, method)) return null;
         if (catches.any(_handles)) return null;
         return ctx;

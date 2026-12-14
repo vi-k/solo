@@ -107,6 +107,12 @@ final class Screen {
     await commit();
   }
 
+  // A job body is always handed a context; a method that may get none is
+  // the machinery around bodies.
+  Future<void> execute(JobContext? ctx) async {
+    await commit();
+  }
+
   Future<void> write(JobContext ctx) async {
     await ctx.join(commit);
   }

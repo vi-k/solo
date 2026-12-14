@@ -9,6 +9,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/nullability_suffix.dart';
 import 'package:analyzer/dart/element/type.dart';
 
 const _asyncJob = 'package:async_job/';
@@ -150,9 +151,16 @@ FormalParameterElement? jobContextOf(FunctionExpression node) =>
 /// The context of [node] when it is a method that is a job body: its first
 /// parameter, if that is typed `JobContext` or a subtype. An instance
 /// method, a static one and one of an extension count alike, as a function
-/// declared at the top level does for [jobContextOf].
-FormalParameterElement? jobContextOfMethod(MethodDeclaration node) =>
-    _contextIn(node.parameters);
+/// declared at the top level does for [jobContextOf]. A method whose
+/// context may be `null` is not a body: a body is always handed one.
+FormalParameterElement? jobContextOfMethod(MethodDeclaration node) {
+  final ctx = _contextIn(node.parameters);
+  return ctx != null && !isNullable(ctx.type) ? ctx : null;
+}
+
+/// Whether [type] admits `null` by its `?`.
+bool isNullable(DartType type) =>
+    type.nullabilitySuffix == NullabilitySuffix.question;
 
 FormalParameterElement? _contextIn(FormalParameterList? list) {
   final parameters = list?.parameters;
