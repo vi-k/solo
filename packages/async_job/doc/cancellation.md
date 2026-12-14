@@ -52,7 +52,8 @@ context do on a cancelled job:
 A `finally` or a `catch` of a cancelled body that releases through `join`,
 `uncancellable` or `abandonable` therefore throws before the release runs, and
 the resource stays held. There the release is awaited bare in a `finally`, or
-registered with `dispose` beforehand. A bare `await` in a `catch` before
+registered with `dispose` beforehand. A bare `await` in a `catch` that takes
+the cancellation too, such as one with no type or `on Exception`, before
 `rethrow` is reported by the `catch_without_check` rule of `async_job_lints` at
 the `catch` clause, and the clause keeps
 `// ignore: async_job_lints/catch_without_check` on the line above it.

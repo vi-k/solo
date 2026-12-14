@@ -23,6 +23,10 @@ final class Stage {
   int warmTake = 30;
   Object? warmError;
 
+  /// A connection the saves and the warm-up go through: set, they wait for it
+  /// in place of their time, and its completion ends them all in one event.
+  Completer<void>? connection;
+
   /// How long `Cache.warm` takes; none by default.
   int cacheTake = 0;
 
@@ -137,7 +141,7 @@ Future<int> loadRows() async => 21;
 Future<int> loadExtra() async => 1;
 
 Future<void> warmCache() async {
-  await delay(stage.warmTake);
+  await (stage.connection?.future ?? delay(stage.warmTake));
   if (stage.warmError case final error?) {
     // ignore: only_throw_errors
     throw error;
@@ -212,7 +216,7 @@ final class Store {
 
   Future<void> _step(String what) async {
     stage.trace.add('$what begins');
-    await delay(stage.stepTake);
+    await (stage.connection?.future ?? delay(stage.stepTake));
     if (stage.stepError case final error?) {
       // ignore: only_throw_errors
       throw error;

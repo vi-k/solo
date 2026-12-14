@@ -53,7 +53,8 @@ Job<void>((ctx) async {
 Поэтому `finally` или `catch` отменённого тела, который освобождает через
 `join`, `uncancellable` или `abandonable`, бросает до освобождения, и ресурс
 остаётся занятым. Там освобождение ждут голым `await` в `finally` или заранее
-регистрируют через `dispose`. Голый `await` в `catch` перед `rethrow` правило
+регистрируют через `dispose`. Голый `await` в `catch`, который ловит и отмену,
+например без типа или `on Exception`, перед `rethrow` правило
 `catch_without_check` пакета `async_job_lints` отмечает на самом `catch`, и над
 строкой `catch` остаётся `// ignore: async_job_lints/catch_without_check`.
 

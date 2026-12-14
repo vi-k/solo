@@ -108,10 +108,11 @@ on the groups page shows the hang and how to take such a lock.
 A `finally` of the body does not release through the context: on a cancelled
 job `join`, `uncancellable` and `abandonable` throw before their action, and
 the resource stays held. The `finally` awaits the release bare, or the body
-registers it with `dispose`. A bare release in a `catch` before `rethrow` is
-reported by the `catch_without_check` rule of `async_job_lints` at the `catch`
-clause, and the clause keeps `// ignore: async_job_lints/catch_without_check`
-on the line above it.
+registers it with `dispose`. A bare release in a `catch` that takes the
+cancellation too, such as one with no type or `on Exception`, before `rethrow`
+is reported by the `catch_without_check` rule of `async_job_lints` at the
+`catch` clause, and the clause keeps
+`// ignore: async_job_lints/catch_without_check` on the line above it.
 
 Each callback is awaited, so the job ends only after the last of them is over.
 Whoever waits for the job waits for them too: a `solo` controller completes

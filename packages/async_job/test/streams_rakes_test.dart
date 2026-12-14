@@ -194,6 +194,34 @@ void main() {
       ]);
     });
 
+    test('each stopped on a failure: when one event fails both, as a '
+        'dropped connection does, the save goes to the zone', () {
+      final zone = <Object>[];
+      Outcome<void>? outcome;
+      runZonedGuarded(
+        () => fakeAsync((async) {
+          final connection = Completer<void>();
+          stubs.stage
+            ..connection = connection
+            ..stepError = StateError('save')
+            ..warmError = StateError('warm');
+          final job = page.eachStoppedOnAFailure();
+          unawaited(job.done.then((o) => outcome = o));
+          stubs.stage.messages.add('m1');
+          async.elapse(const Duration(milliseconds: 10));
+          connection.complete();
+          async.flushTimers();
+          stubs.stage.messages.close().ignore();
+          async.flushTimers();
+        }),
+        (error, _) => zone.add(error),
+      );
+      expect(outcome, failedWith('warm'));
+      expect(zone, [
+        isA<StateError>().having((e) => e.message, 'message', 'save'),
+      ]);
+    });
+
     test('each stopped on a failure: a timeout in its place ends the job '
         'Cancelled(timeout), and the error of the body goes to the zone', () {
       final zone = <Object>[];

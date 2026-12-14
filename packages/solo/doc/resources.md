@@ -363,7 +363,8 @@ for one step and released before the body goes on, a temporary of one turn of a
 loop. A checkpoint throwing inside the `try` runs the `finally` like any other
 throw. The `finally` awaits the release bare: on a cancelled job `ctx.join`,
 `ctx.uncancellable` and `ctx.abandonable` throw before their action, and the
-lock would stay held. A bare release in a `catch` before `rethrow` is reported
+lock would stay held. A bare release in a `catch` that takes the cancellation
+too, such as one with no type or `on Exception`, before `rethrow` is reported
 by the `catch_without_check` rule of `solo_lints` at the `catch` clause, and
 the clause keeps `// ignore: solo_lints/catch_without_check` on the line above
 it. Registering those releases instead would hold them to the end of the job

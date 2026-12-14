@@ -109,9 +109,10 @@ outcome: Done(database)
 `finally` тела не освобождает через контекст: на отменённой задаче `join`,
 `uncancellable` и `abandonable` бросают до своего действия, и ресурс остаётся
 занятым. `finally` ждёт освобождения голым `await`, или тело регистрирует его
-через `dispose`. Голое освобождение в `catch` перед `rethrow` правило
-`catch_without_check` пакета `async_job_lints` отмечает на самом `catch`, и над
-строкой `catch` остаётся `// ignore: async_job_lints/catch_without_check`.
+через `dispose`. Голое освобождение в `catch`, который ловит и отмену, например
+без типа или `on Exception`, перед `rethrow` правило `catch_without_check`
+пакета `async_job_lints` отмечает на самом `catch`, и над строкой `catch`
+остаётся `// ignore: async_job_lints/catch_without_check`.
 
 Каждый колбэк ожидается, поэтому задача кончается не раньше последнего из них.
 Кто ждёт задачу, ждёт и их: контроллер `solo` завершает `close()` только после
