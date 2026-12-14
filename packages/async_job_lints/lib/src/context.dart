@@ -155,11 +155,47 @@ FormalParameterElement? jobContextOf(FunctionExpression node) {
 
 /// The context [target] names: the element of a simple identifier typed
 /// `JobContext` or a subtype, otherwise `null`.
+///
+/// A final local variable that holds another name of a context,
+/// `final own = child;`, names that context.
 Element? contextNamed(Expression? target) {
-  if (target is SimpleIdentifier && isJobContext(target.staticType)) {
-    return target.element;
+  if (target is! SimpleIdentifier || !isJobContext(target.staticType)) {
+    return null;
   }
-  return null;
+  var element = target.element;
+  // A chain of synonyms ends in a parameter; the bound keeps a cycle in
+  // broken code from looping.
+  for (var hops = 0; hops < 8; hops++) {
+    if (element is! LocalVariableElement || !element.isFinal) break;
+    final value = _initializerOf(element, target.root)?.unParenthesized;
+    if (value is! SimpleIdentifier || !isJobContext(value.staticType)) break;
+    element = value.element;
+  }
+  return element;
+}
+
+/// The initializer of the local variable [variable], declared in [root].
+Expression? _initializerOf(LocalVariableElement variable, AstNode root) {
+  final finder = _InitializerFinder(variable);
+  root.accept(finder);
+  return finder.found;
+}
+
+class _InitializerFinder extends RecursiveAstVisitor<void> {
+  final Element variable;
+
+  Expression? found;
+
+  _InitializerFinder(this.variable);
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    if (node.declaredFragment?.element == variable) {
+      found = node.initializer;
+      return;
+    }
+    super.visitVariableDeclaration(node);
+  }
 }
 
 /// Whether [node] calls a member of async_job or solo named one of [names] on

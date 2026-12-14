@@ -680,6 +680,31 @@ final job = Job<void>((ctx) async {
     ]);
   }
 
+  // A final variable that holds the context of the child names that
+  // context; one that holds the context of the parent names the parent's.
+  Future<void> test_synonym_of_a_context() => assertAt(
+    '''
+$_api
+final job = Job<void>((ctx) async {
+  await ctx.each(ticks(), (child, tick) async {
+    final own = child;
+    own.check();
+    await own.abandonable(commit);
+  }).value;
+  await ctx.each(ticks(), (child, tick) {
+    final own = child;
+    return own.abandonable(commit);
+  }).value;
+  await ctx.each(ticks(), (child, tick) async {
+    final parent = ctx;
+    parent.check();
+    await child.join(commit);
+  }).value;
+});
+''',
+    ['parent.[[check]]();'],
+  );
+
   Future<void> test_own_context_handed_back_is_quiet() => assertAt('''
 $_api
 final job = Job<void>((ctx) async {
