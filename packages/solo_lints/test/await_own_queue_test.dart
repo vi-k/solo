@@ -358,6 +358,29 @@ final class Feed extends SoloLanes<int> {
     'enqueue',
   );
 
+  // A lane declared in the body of a primary constructor is declared all
+  // the same.
+  Future<void> test_lane_declared_in_a_primary_constructor() => _assertLane(
+    '''
+// @dart=3.13
+import 'package:solo/solo.dart';
+
+final class Feed(int seed) extends SoloLanes<int> {
+  this : super(seed) {
+    _likes = lane('likes');
+  }
+
+  late final SoloLane<int> _likes;
+
+  Job<void> likeTwice() => _likes.enqueue<int, void>((ctx) async {
+    await _likes.enqueue<int, void>((ctx) async {}).done;
+  });
+}
+''',
+    '_likes.enqueue<int, void>((ctx) async {})',
+    'enqueue',
+  );
+
   // A lane the controller takes rather than declares by lane(...) may be
   // another controller's: its body is not seen as queued here.
   Future<void> test_injected_lane() => assertAt('''

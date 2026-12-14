@@ -562,12 +562,11 @@ class _LaneDeclarations extends RecursiveAstVisitor<void> {
     if (target is! FieldElement) return;
     final field = target.baseElement;
     final value = node.rightHandSide.unParenthesized;
-    final inConstructor = node.thisOrAncestorOfType<ConstructorDeclaration>();
     final declares =
         node.operator.type == TokenType.EQ &&
         value is MethodInvocation &&
         declaresQueueOwner(value) &&
-        inConstructor?.declaredFragment?.element.enclosingElement ==
+        _constructorClassOf(_constructorBodyAround(node)) ==
             field.enclosingElement;
     (declares ? declared : _written).add(field);
     if (declares &&
@@ -633,10 +632,30 @@ bool _inConstructorBody(MethodInvocation call) {
   if (on != null && on is! ThisExpression && on is! SuperExpression) {
     return false;
   }
-  final constructor = call.thisOrAncestorOfType<ConstructorDeclaration>();
-  return constructor != null &&
-      call.thisOrAncestorOfType<FunctionBody>() == constructor.body;
+  final body = call.thisOrAncestorOfType<FunctionBody>();
+  return body != null && _constructorBodyAround(call) == body;
 }
+
+/// The body of the constructor whose body [node] is in, at any depth: of a
+/// constructor declaration or of a primary constructor,
+/// `this : super(...) { ... }`.
+FunctionBody? _constructorBodyAround(AstNode node) {
+  for (AstNode? at = node; at != null; at = at.parent) {
+    if (at is ConstructorDeclaration) return at.body;
+    if (at is PrimaryConstructorBody) return at.body;
+  }
+  return null;
+}
+
+/// The class or the enum whose constructor [body] is the body of, as
+/// [_constructorBodyAround] gives it.
+Element? _constructorClassOf(FunctionBody? body) => switch (body?.parent) {
+  ConstructorDeclaration(:final declaredFragment) =>
+    declaredFragment?.element.enclosingElement,
+  PrimaryConstructorBody(:final declaration) =>
+    declaration?.declaredFragment?.element.enclosingElement,
+  _ => null,
+};
 
 /// The lane field [call] queues a job in: `enqueue` or `enqueueJob` of a
 /// `SoloLane` or a `SoloPool`, declared there or in their `SoloQueueOwner`,

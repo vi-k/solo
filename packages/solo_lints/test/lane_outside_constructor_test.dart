@@ -106,6 +106,30 @@ void scheduleMicrotask(void Function() callback) {}
     ["lane('likes')", "lane('reload')"],
   );
 
+  // The body of a primary constructor, `this : super(...) { ... }`, is a
+  // constructor body: Dart 3.13 and later.
+  Future<void> test_primary_constructor_body() => assertAt(
+    '''
+// @dart=3.13
+import 'package:solo/solo.dart';
+
+final class Feed(int seed) extends SoloLanes<int> {
+  this : super(seed) {
+    _likes = lane('likes');
+    this._saves = super.pool('saves', concurrency: 2);
+    scheduleMicrotask(() => _reload = lane('reload'));
+  }
+
+  late final SoloLane<int> _likes;
+  late final SoloPool<int> _saves;
+  late final SoloLane<int> _reload;
+}
+
+void scheduleMicrotask(void Function() callback) {}
+''',
+    ["lane('reload')"],
+  );
+
   Future<void> test_mixin_on_lanes() => assertAt(
     '''
 import 'package:solo/solo.dart';
