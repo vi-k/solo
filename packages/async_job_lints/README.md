@@ -39,8 +39,9 @@ none of them. `flutter analyze` reports them on Flutter 3.38, but from Flutter
 plugin. An editor sees a change to the `plugins` section after its analysis
 server restarts.
 
-The warnings are on as soon as the plugin is named. The two lints,
-`catch_without_check` and `bare_await`, are turned on by name:
+The warnings are on as soon as the plugin is named. The three lints,
+`catch_without_check`, `async_on_cancel` and `bare_await`, are turned on by
+name:
 
 ```yaml
 plugins:
@@ -48,6 +49,7 @@ plugins:
     version: ^0.2.4
     diagnostics:
       catch_without_check: true
+      async_on_cancel: true
       bare_await: true
 ```
 
@@ -76,6 +78,7 @@ checks.
 | `ctx_in_cleanup` | warning | a waiting member of the context called in cleanup |
 | `release_on_the_call` | warning | a release registered on the line under the call that brings the resource |
 | `catch_without_check` | lint | a broad catch in a body that acts before asking the job |
+| `async_on_cancel` | lint | a callback of `onCancel` that returns a future |
 | `sync_fake_async` | warning | an `async` callback of `fakeAsync` |
 | `bare_await` | lint | an `await` in a job body that does not go through the context |
 | `discarded_outcome` | warning | an outcome of `done` that is awaited and dropped |
@@ -148,6 +151,25 @@ resource behind, and the catch keeps its lines under an `// ignore:`. See
 [Catching errors of the operation](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/cancellation.md#catching-errors-of-the-operation).
 
 The quick fix inserts `ctx.check();` as the first line of the catch.
+
+### async_on_cancel
+
+```dart
+ctx.onCancel(() async { // async_on_cancel
+  await device.stop();
+});
+```
+
+A callback of `onCancel` is synchronous, and the core catches only what it
+throws synchronously. The future an `async` one returns is awaited by nobody:
+the job ends before the device stops, and a failure of the stop goes to the
+zone it runs in, past every observer. Keep the callback synchronous and hand
+the stop to the core: `ctx.onCancel(() => ctx.unattended(device.stop))`. The
+rule takes the callback of `ctx.onCancel` and of `onCancel:` of `ctx.join`, and
+reports the `async` of a literal, a literal that returns a future and a
+function torn off that returns one. See
+[A stop that takes time](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/cancellation.md#a-stop-that-takes-time)
+on the cancellation page.
 
 ### sync_fake_async
 

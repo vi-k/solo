@@ -64,6 +64,11 @@ final recording = Job<void>((ctx) async {
   }).value;
 });
 
+final stopping = Job<void>((ctx) async {
+  ctx.onCancel(() async => commit()); // async_on_cancel
+  await ctx.join(commit);
+});
+
 void elapse() {
   fakeAsync((async) async { // sync_fake_async
     await Future<void>.value();

@@ -40,8 +40,8 @@ plugins:
 проверяют через `dart analyze`. Правку раздела `plugins` редактор видит после
 перезапуска своего сервера анализа.
 
-Предупреждения включаются, как только плагин назван. Два линта,
-`catch_without_check` и `bare_await`, включаются по имени:
+Предупреждения включаются, как только плагин назван. Три линта,
+`catch_without_check`, `async_on_cancel` и `bare_await`, включаются по имени:
 
 ```yaml
 plugins:
@@ -49,6 +49,7 @@ plugins:
     version: ^0.2.4
     diagnostics:
       catch_without_check: true
+      async_on_cancel: true
       bare_await: true
 ```
 
@@ -77,6 +78,7 @@ plugins:
 | `ctx_in_cleanup` | предупреждение | член контекста, который ждёт, вызван в уборке |
 | `release_on_the_call` | предупреждение | освобождение зарегистрировано строкой ниже вызова, который приносит ресурс |
 | `catch_without_check` | линт | широкий `catch` в теле, которое действует, не спросив задачу |
+| `async_on_cancel` | линт | колбэк `onCancel`, который возвращает future |
 | `sync_fake_async` | предупреждение | `async`-колбэк `fakeAsync` |
 | `bare_await` | линт | `await` в теле задачи, который идёт мимо контекста |
 | `discarded_outcome` | предупреждение | исход `done`, которого дождались и выбросили |
@@ -151,6 +153,25 @@ try {
 [«Перехват ошибок операции»](https://github.com/vi-k/solo/blob/main/docs/ru/async_job/cancellation.md#перехват-ошибок-операции).
 
 Быстрое исправление вставляет `ctx.check();` первой строкой `catch`.
+
+### async_on_cancel
+
+```dart
+ctx.onCancel(() async { // async_on_cancel
+  await device.stop();
+});
+```
+
+Колбэк `onCancel` синхронный, и ядро ловит только то, что он бросает синхронно.
+Future, который возвращает `async`-колбэк, никто не ждёт: задача кончается
+раньше, чем устройство остановится, а ошибка остановки уходит в ту зону, где
+она случилась, мимо всех наблюдателей. Оставьте колбэк синхронным и отдайте
+остановку ядру: `ctx.onCancel(() => ctx.unattended(device.stop))`. Правило
+берёт колбэк `ctx.onCancel` и `onCancel:` у `ctx.join` и сообщает об `async`
+литерала, о литерале, который возвращает future, и о функции, взятой без
+вызова, которая его возвращает. Подробнее в разделе
+[«Остановка, которая занимает время»](https://github.com/vi-k/solo/blob/main/docs/ru/async_job/cancellation.md#остановка-которая-занимает-время)
+страницы об отмене.
 
 ### sync_fake_async
 

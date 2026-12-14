@@ -39,9 +39,10 @@ none of them. `flutter analyze` reports them on Flutter 3.38, but from Flutter
 plugin. An editor sees a change to the `plugins` section after its analysis
 server restarts.
 
-The warnings are on as soon as the plugin is named. The five lints,
-`catch_without_check`, `key_per_request`, `ignore_failure_hides_bugs`,
-`stale_emit` and `bare_await`, are turned on by name:
+The warnings are on as soon as the plugin is named. The six lints,
+`catch_without_check`, `async_on_cancel`, `key_per_request`,
+`ignore_failure_hides_bugs`, `stale_emit` and `bare_await`, are turned on by
+name:
 
 ```yaml
 plugins:
@@ -49,6 +50,7 @@ plugins:
     version: ^0.4.0
     diagnostics:
       catch_without_check: true
+      async_on_cancel: true
       key_per_request: true
       ignore_failure_hides_bugs: true
       stale_emit: true
@@ -76,6 +78,7 @@ diagnostic of the analyzer itself twice. Dart 3.13 prints it once.
 | [`ctx_in_cleanup`](https://github.com/vi-k/solo/blob/main/packages/async_job_lints/README.md#ctx_in_cleanup) | warning | a waiting member of the context called in cleanup |
 | [`release_on_the_call`](https://github.com/vi-k/solo/blob/main/packages/async_job_lints/README.md#release_on_the_call) | warning | a release registered on the line under the call that brings the resource |
 | [`catch_without_check`](https://github.com/vi-k/solo/blob/main/packages/async_job_lints/README.md#catch_without_check) | lint | a broad catch in a body that acts before asking the job |
+| [`async_on_cancel`](https://github.com/vi-k/solo/blob/main/packages/async_job_lints/README.md#async_on_cancel) | lint | a callback of `onCancel` that returns a future |
 | [`sync_fake_async`](https://github.com/vi-k/solo/blob/main/packages/async_job_lints/README.md#sync_fake_async) | warning | an `async` callback of `fakeAsync` |
 | `await_own_queue` | warning | a job that waits for a job of its own controller's queue |
 | `key_per_request` | lint | one key for a `Policy.droppable` job whose body reads an argument |
@@ -86,7 +89,7 @@ diagnostic of the analyzer itself twice. Dart 3.13 prints it once.
 | [`discarded_outcome`](https://github.com/vi-k/solo/blob/main/packages/async_job_lints/README.md#discarded_outcome) | warning | an outcome of `done` that is awaited and dropped |
 | [`outcome_after_await`](https://github.com/vi-k/solo/blob/main/packages/async_job_lints/README.md#outcome_after_await) | warning | the first read of a job's result that comes after a wait |
 
-The seven rules of the core are described in the README of async_job_lints:
+The eight rules of the core are described in the README of async_job_lints:
 their names in the table lead to their sections there. There `// ignore:` puts
 `async_job_lints/` in front of a rule; with this plugin named, it is
 `solo_lints/`, as for the five rules below.

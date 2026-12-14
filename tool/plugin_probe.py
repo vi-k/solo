@@ -20,7 +20,7 @@ with a comment naming the rule.
 For each set of plugins, named alone or both in either order, the probe
 writes `analysis_options.yaml` with the plugins by path and their lints on,
 runs `dart analyze --format=machine` and compares the diagnostics of the
-ten rules with the marks. The output names no plugin: the owner of a
+eleven rules with the marks. The output names no plugin: the owner of a
 rule of the core shows only through the `ignore` lines. A rule of the core
 belongs to the plugin named alone, and of two to the one named first.
 
@@ -65,6 +65,7 @@ PACKAGES = REPO / 'packages'
 FIXTURE = REPO / 'tool' / 'plugin_probe' / 'fixture.dart'
 
 CORE = (
+    'async_on_cancel',
     'ctx_in_cleanup',
     'release_on_the_call',
     'sync_fake_async',
@@ -78,9 +79,10 @@ RULES = CORE + ('await_own_queue', 'key_per_request',
 
 # The lints each plugin turns on; the warnings are on once it is named.
 LINTS = {
-    'async_job_lints': ('catch_without_check', 'bare_await'),
-    'solo_lints': ('catch_without_check', 'bare_await', 'key_per_request',
-                   'ignore_failure_hides_bugs'),
+    'async_job_lints': ('async_on_cancel', 'catch_without_check',
+                        'bare_await'),
+    'solo_lints': ('async_on_cancel', 'catch_without_check', 'bare_await',
+                   'key_per_request', 'ignore_failure_hides_bugs'),
 }
 
 SETS = (
@@ -185,7 +187,7 @@ def run(command, cwd):
 
 
 def analyze(user):
-    """The (rule, line) pairs of the ten rules `dart analyze` reports.
+    """The (rule, line) pairs of the eleven rules `dart analyze` reports.
 
     Also the other lines of its output: a plugin that does not load says why
     there, and a mismatch prints them.

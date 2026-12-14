@@ -40,6 +40,7 @@ void main() {
     expect(
       registry.lints.map((rule) => rule.name),
       unorderedEquals([
+        'async_on_cancel',
         'catch_without_check',
         'key_per_request',
         'ignore_failure_hides_bugs',

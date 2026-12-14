@@ -1121,9 +1121,12 @@ ban was lifted from the `async_job_lints` package by the owner's word on
 `flutter_solo` and `Solo.addChangeListener` in `solo`, by the word on
 2026-11-09 “yes, it lifts it from both, I approve the design”, decision 153;
 from lanes in `solo` (`SoloLanes`), by the word on 2026-11-11 “we're doing
-lanes”, `2026-11-11-solo-lanes-design-review-report.md`. (2026-10-31;
-`2026-10-30-prospects-review.md`, “Comparison of the two reviewers”, “Where
-they agreed”, item 7, “What I propose to the owner”, item 6;
+lanes”, `2026-11-11-solo-lanes-design-review-report.md`; from the lint
+`async_on_cancel` of `async_job_lints`, an `async` callback of `onCancel`, by
+the word on 2026-12-13 “only async in onCancel”, while a lint for a `listen` in
+a body stays banned (`2026-12-12-project-review.md`, lints N8; task 10).
+(2026-10-31; `2026-10-30-prospects-review.md`, “Comparison of the two
+reviewers”, “Where they agreed”, item 7, “What I propose to the owner”, item 6;
 `2026-10-31-dont-do-report.md`, M3.)
 
 **144. The core is promoted first, and each package has its own pages.** The

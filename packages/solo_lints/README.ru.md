@@ -41,9 +41,9 @@ plugins:
 проверяют через `dart analyze`. Правку раздела `plugins` редактор видит после
 перезапуска своего сервера анализа.
 
-Предупреждения включаются, как только плагин назван. Пять линтов,
-`catch_without_check`, `key_per_request`, `ignore_failure_hides_bugs`,
-`stale_emit` и `bare_await`, включаются по имени:
+Предупреждения включаются, как только плагин назван. Шесть линтов,
+`catch_without_check`, `async_on_cancel`, `key_per_request`,
+`ignore_failure_hides_bugs`, `stale_emit` и `bare_await`, включаются по имени:
 
 ```yaml
 plugins:
@@ -51,6 +51,7 @@ plugins:
     version: ^0.4.0
     diagnostics:
       catch_without_check: true
+      async_on_cancel: true
       key_per_request: true
       ignore_failure_hides_bugs: true
       stale_emit: true
@@ -79,6 +80,7 @@ plugins:
 | [`ctx_in_cleanup`](https://github.com/vi-k/solo/blob/main/packages/async_job_lints/README.ru.md#ctx_in_cleanup) | предупреждение | член контекста, который ждёт, вызван в уборке |
 | [`release_on_the_call`](https://github.com/vi-k/solo/blob/main/packages/async_job_lints/README.ru.md#release_on_the_call) | предупреждение | освобождение зарегистрировано строкой ниже вызова, который приносит ресурс |
 | [`catch_without_check`](https://github.com/vi-k/solo/blob/main/packages/async_job_lints/README.ru.md#catch_without_check) | линт | широкий `catch` в теле, которое действует, не спросив задачу |
+| [`async_on_cancel`](https://github.com/vi-k/solo/blob/main/packages/async_job_lints/README.ru.md#async_on_cancel) | линт | колбэк `onCancel`, который возвращает future |
 | [`sync_fake_async`](https://github.com/vi-k/solo/blob/main/packages/async_job_lints/README.ru.md#sync_fake_async) | предупреждение | `async`-колбэк `fakeAsync` |
 | `await_own_queue` | предупреждение | задача ждёт задачу из очереди своего же контроллера |
 | `key_per_request` | линт | один ключ у задачи `Policy.droppable`, чьё тело читает аргумент |
@@ -89,7 +91,7 @@ plugins:
 | [`discarded_outcome`](https://github.com/vi-k/solo/blob/main/packages/async_job_lints/README.ru.md#discarded_outcome) | предупреждение | исход `done`, которого дождались и выбросили |
 | [`outcome_after_await`](https://github.com/vi-k/solo/blob/main/packages/async_job_lints/README.ru.md#outcome_after_await) | предупреждение | первое чтение результата задачи, стоящее после ожидания |
 
-Семь правил ядра описаны в README `async_job_lints`: их имена в таблице ведут
+Восемь правил ядра описаны в README `async_job_lints`: их имена в таблице ведут
 к их разделам в нём. Там `// ignore:` ставит перед правилом `async_job_lints/`;
 когда назван этот плагин, — `solo_lints/`, как и для пяти правил ниже.
 

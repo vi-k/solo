@@ -10,6 +10,7 @@ import 'package:analysis_server_plugin/registry.dart';
 
 import 'src/fixes/add_check.dart';
 import 'src/fixes/release_on_the_call.dart';
+import 'src/rules/async_on_cancel.dart';
 import 'src/rules/bare_await.dart';
 import 'src/rules/catch_without_check.dart';
 import 'src/rules/ctx_in_cleanup.dart';
@@ -79,6 +80,7 @@ void registerAsyncJobLints(
     ..registerWarningRule(ReleaseOnTheCall())
     ..registerFixForRule(ReleaseOnTheCall.code, PassReleaseToCall.new)
     ..registerWarningRule(SyncFakeAsync())
+    ..registerLintRule(AsyncOnCancel())
     ..registerLintRule(CatchWithoutCheck())
     ..registerFixForRule(CatchWithoutCheck.code, AddCheck.new)
     ..registerLintRule(

@@ -35,7 +35,7 @@ void main() {
     );
     expect(
       registry.lints.map((rule) => rule.name),
-      unorderedEquals(['catch_without_check', 'bare_await']),
+      unorderedEquals(['async_on_cancel', 'catch_without_check', 'bare_await']),
     );
     expect(registry.fixedRules, {'release_on_the_call', 'catch_without_check'});
     // The tests of the fixes make the producers directly, so a fix registered
@@ -52,7 +52,7 @@ void main() {
     );
   }
 
-  test('the seven rules of the core are registered, each with its kind', () {
+  test('the eight rules of the core are registered, each with its kind', () {
     expectTheCore(registered());
   });
 
@@ -69,7 +69,7 @@ void main() {
   test('two registrations share each diagnostic code', () {
     final first = registered();
     final second = registered();
-    expect([...first.warnings, ...first.lints], hasLength(7));
+    expect([...first.warnings, ...first.lints], hasLength(8));
     for (final rule in [...first.warnings, ...first.lints]) {
       final codes = second.rule(rule.name).diagnosticCodes;
       expect(codes, hasLength(rule.diagnosticCodes.length));
