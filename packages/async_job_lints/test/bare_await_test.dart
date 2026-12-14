@@ -341,6 +341,16 @@ final job = Job<void>((ctx) async {
 });
 ''', []);
 
+  // A loop over an empty literal brings no future to the list.
+  Future<void> test_loop_over_an_empty_literal() => assertAt('''
+$_api
+final job = Job<void>((ctx) async {
+  await Future.wait([
+    ctx.join(commit),
+    for (final item in <int>[]) Future<void>.value(),
+  ]);
+});
+''', []);
   Future<void> test_conditional_and_final_local() => assertAt('''
 $_api
 Job<int> load(bool fresh) => Job<int>((ctx) async {
@@ -766,10 +776,16 @@ final job = Job<void>((ctx) async {
       await child.join(commit);
     }
 
+    Future<void> held(JobContext same) async {
+      final pending = child.join(commit);
+      await pending;
+    }
+
     read(child);
     note(child);
     await write(child);
     await wait(child);
+    await held(child);
     await child.join(commit);
   }).value;
 });

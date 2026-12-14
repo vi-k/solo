@@ -138,22 +138,24 @@ file whose every returned value is a job of this controller: `enqueue(...)`,
 `enqueueJob(...)` or `job(...)` on the controller, `add(...)` of an accumulator
 it makes, or a call of another such method. A method that hands on a job of
 another controller, or one whose body is not seen, is left alone: its type
-`SoloJob` does not tell whose queue the job is in. The rule takes `close()` and
-`cancelAll()` too. It looks at the body of a `SoloContext` job queued on this
-controller (a method whose first parameter is the context is such a body when
-every place gives it by its name to this queue), what the body returns
-included, at the actions that body waits for through `join`, `abandonable` and
-`uncancellable`, and at its cleanup, which the queue waits for as well. A mixin
-`on Solo` is the controller too, and for `close()` and `cancelAll()`, which
-wait for every lane, so is any `SoloController`. In a `SoloLanes` the deadlock
-is within one lane: the rule reports a body queued by `_likes.enqueue(...)`
-that waits for a job of `_likes`, queued there directly or by a method whose
-body queues it there, and names the lane. A pool declared by `pool(...)` is
-reported the same way, with a message of its own: a job of the same key never
-starts while the waiting one runs, and a job of another key waits for a free
-place, so with every place taken by such waits no job of the pool starts. A
-test with an idle pool passes and the code hangs under load, so the rule
-reports a wait for the own pool whatever the key, as
+`SoloJob` does not tell whose queue the job is in. So is a wait in the branch
+of an `if` or a `?:` taken on `isClosed` of the controller: a closed queue
+refuses a job at once. The rule takes `close()` and `cancelAll()` too. It looks
+at the body of a `SoloContext` job queued on this controller (a method whose
+first parameter is the context is such a body when every place gives it by its
+name to this queue), what the body returns included, at the actions that body
+waits for through `join`, `abandonable` and `uncancellable`, and at its
+cleanup, which the queue waits for as well. A mixin `on Solo` is the controller
+too, and for `close()` and `cancelAll()`, which wait for every lane, so is any
+`SoloController`. In a `SoloLanes` the deadlock is within one lane: the rule
+reports a body queued by `_likes.enqueue(...)` that waits for a job of
+`_likes`, queued there directly or by a method whose body queues it there, and
+names the lane. A pool declared by `pool(...)` is reported the same way, with a
+message of its own: a job of the same key never starts while the waiting one
+runs, and a job of another key waits for a free place, so with every place
+taken by such waits no job of the pool starts. A test with an idle pool passes
+and the code hangs under load, so the rule reports a wait for the own pool
+whatever the key, as
 [A pool of places](https://github.com/vi-k/solo/blob/main/packages/solo/doc/lanes.md#a-pool-of-places)
 shows. A job of another lane or pool runs on its own pump, and where the lane
 is not seen, as with a lane from a getter, a lane the controller takes rather

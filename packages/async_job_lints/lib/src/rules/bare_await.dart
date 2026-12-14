@@ -125,7 +125,12 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (ctx == null || _Waits(ctx, node).through(node.expression)) return;
     // A wait through another context, from a function that may be called
     // with the context it captures, is left alone as a check there is.
-    final waited = node.expression.unParenthesized;
+    var waited = node.expression.unParenthesized;
+    while (waited is SimpleIdentifier) {
+      final value = finalLocalValue(waited)?.unParenthesized;
+      if (value == null) break;
+      waited = value;
+    }
     if (waited is MethodInvocation &&
         _onAContext(waited, _waiting) &&
         !_parentKnown(waited, ctx)) {
@@ -407,6 +412,9 @@ class _Waits {
   bool _element(CollectionElement? element) => switch (element) {
     null => true,
     Expression() => through(element),
+    ForElement(forLoopParts: ForEachParts(:final iterable))
+        when isEmptyLiteral(iterable) =>
+      true,
     ForElement() => _element(element.body),
     IfElement() =>
       _element(element.thenElement) && _element(element.elseElement),

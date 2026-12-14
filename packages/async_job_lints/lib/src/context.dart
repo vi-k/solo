@@ -414,7 +414,7 @@ class _FunctionFinder extends RecursiveAstVisitor<void> {
 /// it is for the lane the job runs in.
 MethodInvocation? ownQueueCall(Expression waited) {
   final wait = queueWaitOf(waited);
-  if (wait == null) return null;
+  if (wait == null || _whenClosed(waited)) return null;
   final call = wait.call;
   final own = _ownMethodOf(call);
   if (own == null) return null;
@@ -431,6 +431,39 @@ MethodInvocation? ownQueueCall(Expression waited) {
       isSolo(owner) ||
       (isSoloController(owner) && isSolo(controllerAround(call)));
   return ofSolo ? call : null;
+}
+
+/// Whether [node] runs only when this controller is closed: in the branch of
+/// an `if` or a `?:` taken on `isClosed`, within the same body. A closed
+/// queue refuses a job at once, and a wait for it ends.
+bool _whenClosed(AstNode node) {
+  var child = node;
+  for (var at = node.parent; at != null; child = at, at = at.parent) {
+    if (at is FunctionBody) return false;
+    final condition = switch (at) {
+      IfStatement(:final thenStatement) when identical(thenStatement, child) =>
+        at.expression,
+      ConditionalExpression(:final thenExpression)
+          when identical(thenExpression, child) =>
+        at.condition,
+      _ => null,
+    };
+    if (condition != null && _readsIsClosed(condition)) return true;
+  }
+  return false;
+}
+
+/// Whether [condition] is `isClosed` of solo on this controller.
+bool _readsIsClosed(Expression condition) {
+  final node = condition.unParenthesized;
+  final read = switch (node) {
+    SimpleIdentifier() => node,
+    PropertyAccess(target: ThisExpression()) => node.propertyName,
+    _ => null,
+  };
+  return read != null &&
+      read.name == 'isClosed' &&
+      isFromJobPackages(read.element);
 }
 
 /// Whose queue a wait is for, as [queueLaneOf] tells it.
@@ -464,7 +497,7 @@ enum QueueLane {
 /// field as one declared by `lane(...)` is.
 QueueLane queueLaneOf(Expression waited) {
   final wait = queueWaitOf(waited);
-  if (wait == null) return QueueLane.unknown;
+  if (wait == null || _whenClosed(waited)) return QueueLane.unknown;
   final call = wait.call;
   final jobOf = wait.job;
   final target = call.realTarget;
@@ -609,7 +642,7 @@ List<Expression> _expressionsOf(Iterable<CollectionElement?> elements) => [
     ...switch (element) {
       final Expression value => [value],
       ForElement(forLoopParts: ForEachParts(:final iterable))
-          when _isEmptyLiteral(iterable) =>
+          when isEmptyLiteral(iterable) =>
         const <Expression>[],
       ForElement(:final body) => _expressionsOf([body]),
       IfElement(:final thenElement, :final elseElement) => _expressionsOf([
@@ -620,7 +653,9 @@ List<Expression> _expressionsOf(Iterable<CollectionElement?> elements) => [
     },
 ];
 
-bool _isEmptyLiteral(Expression iterable) => switch (iterable.unParenthesized) {
+/// Whether [iterable] is a literal list, set or map with no elements: a
+/// loop over it never runs.
+bool isEmptyLiteral(Expression iterable) => switch (iterable.unParenthesized) {
   ListLiteral(:final elements) => elements.isEmpty,
   SetOrMapLiteral(:final elements) => elements.isEmpty,
   _ => false,
@@ -928,12 +963,16 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
     ({Element ctx, Element? lane})? queued;
     for (final use in uses.found) {
       final parent = use.parent;
-      // `other._read` runs with `other` for `this`.
-      if (parent is PrefixedIdentifier && identical(parent.identifier, use)) {
+      // `other._read` runs with `other` for `this`; `Desk._write` of a
+      // static method and `super.step` have no other.
+      if (parent is PrefixedIdentifier &&
+          identical(parent.identifier, use) &&
+          parent.prefix.element is! InterfaceElement) {
         return null;
       }
       if (parent is PropertyAccess &&
           parent.realTarget is! ThisExpression &&
+          parent.realTarget is! SuperExpression &&
           identical(parent.propertyName, use)) {
         return null;
       }
@@ -1056,9 +1095,10 @@ bool _queuedHereBy(
   }
   if (node is! MethodInvocation) return false;
   final element = node.methodName.element;
-  if (node.methodName.name == 'add') {
-    return _isOwnAccumulator(root, node.realTarget) &&
-        isFromJobPackages(element);
+  if (node.methodName.name == 'add' &&
+      _isOwnAccumulator(root, node.realTarget) &&
+      isFromJobPackages(element)) {
+    return true;
   }
   final target = node.realTarget;
   if (target != null &&

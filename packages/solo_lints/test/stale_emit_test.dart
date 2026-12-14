@@ -111,6 +111,22 @@ $_feed
   );
 
   // A body written as a method and given by its name to a lane.
+  // A static method given by the name of its class.
+  Future<void> test_static_method_body() => assertAt(
+    '''
+$_feed
+  static Future<void> _settle(SoloContext<Feed, Feed> ctx) async {
+    final feed = ctx.state;
+    await ctx.join(() => send('a'));
+    ctx.emit(feed.settled);
+  }
+
+  Job<void> settle() => _likes.enqueue<Feed, void>(Likes._settle);
+}
+''',
+    ['ctx.emit(feed.settled)'],
+  );
+
   // A method queued in two lanes writes over what the other lane wrote in
   // either of them.
   Future<void> test_method_body_in_two_lanes() => assertAt(

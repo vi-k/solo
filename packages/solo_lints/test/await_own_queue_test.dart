@@ -179,6 +179,51 @@ extension<T> on List<Future<T>> {
 }
 ''', []);
 
+  // A method named `add` that queues here, and a body given through `super`,
+  // which keeps `this`.
+  Future<void> test_add_and_super() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+class Base extends Solo<int> {
+  Base() : super(0);
+
+  Job<int> add(int value) => enqueue<int, int>((ctx) async => value);
+
+  Future<int> step(SoloContext<int, int> ctx) async => add(1).value;
+}
+
+class Derived extends Base {
+  Job<int> start() => enqueue<int, int>(super.step);
+
+  Job<void> other() => enqueue<int, void>((ctx) async {
+    await add(2).value;
+  });
+}
+''',
+    ['=> [[add(1)]]', 'await [[add(2)]]'],
+  );
+
+  // A closed queue refuses a job at once: a wait for it under a check of
+  // `isClosed` of this controller ends.
+  Future<void> test_wait_on_a_closed_queue() => assertAt(
+    '''
+$_syncer
+  Job<void> start() => enqueue<int, void>((ctx) async {
+    if (isClosed) {
+      await enqueue<int, int>((child) async => 1).done;
+    }
+    final late = isClosed ? await sync(1).done : null;
+    if (!isClosed) {
+      await sync(2).value;
+    }
+    print(late);
+  });
+}
+''',
+    ['await [[sync(2)]]'],
+  );
+
   Future<void> test_unstarted_job() => assertAt(
     '''
 $_syncer
