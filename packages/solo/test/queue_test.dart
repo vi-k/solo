@@ -420,8 +420,8 @@ void main() {
       // Only the run of the queued jobs is timed: in the test above the
       // queueing and the clear hide a walk of the queue at each take, which
       // brings its ratio to 6, under its bound. Measured, the ratio here is
-      // about 1.3, and such a walk makes it 6 to 8 on a quiet machine and 20
-      // to 30 at a load of 30, where a walk also takes the test its minutes.
+      // about 1.3, and such a walk makes it 6 to 8 on a quiet machine and 22
+      // to 33 under load, where a walk also takes the test its minutes.
       Future<int> run(int n) async {
         final solo = TestSolo();
         final gate = Completer<void>();
@@ -563,11 +563,37 @@ void main() {
       return elapsed;
     }
 
-    // The ratio is 0.5 to 1 now, and the list made it 18 to 20, 25 to 38 at
-    // a load of 30; at 32 000 children the two ranges came within a factor of
+    // The ratio is 0.5 to 1 now, and the list made it 18 to 20, 25 to 38
+    // under load; at 32 000 children the two ranges came within a factor of
     // three.
     expect(await _scaling(run, 64000, bound: 4), lessThan(4));
   }, timeout: const Timeout(Duration(minutes: 5)));
+
+  group('the measure of the scaling guards', () {
+    /// A [run] that hands back [small] and [large] in turn, the first small
+    /// one for the compiler.
+    Future<int> Function(int n) timed(List<int> small, List<int> large) {
+      var smallAt = 0;
+      var largeAt = 0;
+      return (n) async => n == 1600
+          ? large[largeAt++]
+          : small[min(smallAt++, small.length - 1)];
+    }
+
+    test('a ratio that falls under the bound on a later pair, while the small '
+        'runs were slowed, is read with a fresh small run', () async {
+      // A walk at 7: the small runs carry a load the large one of the fourth
+      // pair has left.
+      final run = timed([10, 20, 20, 20, 20, 10], [1600, 1600, 1600, 1120]);
+      expect(await _scaling(run, 1600, bound: 4), greaterThanOrEqualTo(4));
+    });
+
+    test('a ratio that falls under the bound on a later pair stays under it '
+        'when the fresh small run agrees', () async {
+      final run = timed([10, 20, 20, 20, 20, 20], [1600, 1600, 1600, 300]);
+      expect(await _scaling(run, 1600, bound: 4), lessThan(4));
+    });
+  });
 
   test('droppable hands back the last job of its key in the queue', () {
     runSolo((solo, journal, async) {
@@ -698,16 +724,23 @@ void main() {
 /// each the best of its runs, small and large in turn; one small run first,
 /// unmeasured, for the compiler. Work whose cost per job does not grow with
 /// the queue keeps it to a few; work that walks the queue on every job makes
-/// it 16 and more.
+/// it several times the bound.
 ///
 /// Three pairs of runs at least, and more, up to nine, while the ratio lies
 /// between [bound] and twice that: other work on the machine slows a large
 /// run more often than a small one, and three pairs could take three slowed
-/// large runs. Measured on a machine at a load of 30 to 60, the noise took
-/// the ratio to 1.7 times its bound at most, and the walks these tests guard
-/// against keep it over twice the bound; past that the pairs stop, since more
-/// of them would only spend the test's time on a broken pump. The first pair
-/// alone says too little: its small run still pays for the compiler.
+/// large runs. Measured on a machine at a load of 30 to 64, the noise took
+/// the ratio to 1.7 times its bound at most. The walks these tests guard
+/// against keep it over the bound, most of them past twice it, where the
+/// pairs stop, since more of them would only spend the test's time on a
+/// broken pump; a walk under twice the bound runs all nine pairs and stays
+/// over it. The first pair alone says too little: its small run still pays
+/// for the compiler.
+///
+/// A ratio that falls under the bound only on a later pair is read once more
+/// with one small run more: a load that left between the small and the large
+/// run of that pair still weighs on the best small run, and a walk would show
+/// through the fresh one.
 Future<double> _scaling(
   Future<int> Function(int n) run,
   int n, {
@@ -717,13 +750,15 @@ Future<double> _scaling(
   var large = 1 << 62;
   var small = 1 << 62;
   var ratio = double.infinity;
-  for (
-    var i = 0;
-    i < 9 && (i < 3 || (ratio >= bound && ratio < 2 * bound));
-    i++
-  ) {
+  var pairs = 0;
+  while (pairs < 9 && (pairs < 3 || (ratio >= bound && ratio < 2 * bound))) {
     small = min(small, await run(n ~/ 16));
     large = min(large, await run(n));
+    ratio = large / (16 * small);
+    pairs++;
+  }
+  if (pairs > 3 && ratio < bound) {
+    small = min(small, await run(n ~/ 16));
     ratio = large / (16 * small);
   }
   return ratio;
