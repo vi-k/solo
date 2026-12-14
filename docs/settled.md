@@ -943,12 +943,18 @@ as the next statement; a cascade is a separate analysis for a case the
 documents do not have. (2026-10-28; `2026-10-28-solo-lints-report.md`, review,
 finding 8.)
 
-**117. A top-level function with a `JobContext` parameter counts as a job body,
-and a method with the same parameter does not.** The design speaks of function
-literals; a top-level function gets in because `FunctionDeclaration` holds a
-`FunctionExpression`. Extending this to methods would widen the notion of a
-body without a case that would require it. (2026-10-28;
-`2026-10-28-solo-lints-report.md`, review, finding 8.)
+**117. A top-level function and a method whose first parameter is a
+`JobContext` count as a job body.** Revised 2026-12-15: a method body is the
+same code as a top-level one, and the case that requires it is real: a body
+written as `Future<void> _suggest(JobContext ctx, String text)` and run as
+`Job<void>((ctx) => _suggest(ctx, text))` waited bare with no diagnostic.
+`bare_await` and `catch_without_check` take any such method, as they take a
+top-level function. The rules of solo_lints that ask which queue runs a body,
+`await_own_queue` and `stale_emit`, take a method only when every reference to
+it gives it by name to a call that queues it there; a method called with a
+context it is handed is not followed. (2026-10-28;
+`2026-10-28-solo-lints-report.md`, review, finding 8; revised 2026-12-15,
+`2026-12-12-project-review.md`, lints N3; task 7.)
 
 **118. `functionOf` and `_returnsSoloJob` walk the whole file for each case.**
 The walk happens only on a cleanup passed by name and on awaiting a method

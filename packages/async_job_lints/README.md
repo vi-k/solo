@@ -191,9 +191,9 @@ on the reference page of `async_job` and
 [Letting time pass](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/time.md#letting-time-pass)
 on its time page.
 
-The rule looks at a job body, a function literal or a top-level function whose
-first parameter is a `JobContext`, also when it is named `_`. Functions
-declared inside the body are left alone: the actions of `join` and
+The rule looks at a job body, a function literal, a top-level function or a
+method whose first parameter is a `JobContext`, also when it is named `_`.
+Functions declared inside the body are left alone: the actions of `join` and
 `uncancellable`, cleanup, `unattended` work, local functions. A local function
 is reported where the body awaits its call. The rule is quiet on a wait through
 a member of the context of this body: `join`, `abandonable`, `uncancellable`,
@@ -210,8 +210,8 @@ is `on Cancelled`, and in a catch that takes a cancellation, untyped,
 `return` and no `break` or `continue` out of it before. A check at the top of a
 catch is not enough: it hears a cancellation that has come, not one that comes
 during the wait after it. A body of a job made with `cancellable: false`, as a
-literal or a constant, is left alone, and so is a top-level function every job
-of which is made so.
+literal or a constant, is left alone, and so is a top-level function or a
+method every job of which is made so.
 
 In the body of a child, or a callback of `ctx.each`, the context of the parent
 is in scope too, and a wait through it hears only the parent's cancellation.

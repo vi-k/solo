@@ -200,7 +200,7 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// captures, and which job it runs for is not seen at its place.
   static bool _parentKnown(AstNode node, Element ctx) {
     final body = node.thisOrAncestorMatching(
-      (at) => at is FunctionExpression && _contextOf(at) == ctx,
+      (at) => at is FunctionExpression && _contextOf(at.parameters) == ctx,
     );
     final parent = body?.parent;
     // A named argument is its own node, of a class whose name differs
@@ -253,8 +253,16 @@ class _Visitor extends SimpleAstVisitor<void> {
       if (at is CatchClause) catches.add(at);
       if (at is TryStatement && identical(child, at.finallyBlock)) return null;
       if (at is FunctionExpression) {
-        final ctx = _contextOf(at);
+        final ctx = _contextOf(at.parameters);
         if (ctx == null || _refusesCancellation(at)) return null;
+        if (catches.any(_handles)) return null;
+        return ctx;
+      }
+      if (at is MethodDeclaration) {
+        final ctx = _contextOf(at.parameters);
+        final method = at.declaredFragment?.element;
+        if (ctx == null || method == null) return null;
+        if (_refusedByEveryUse(at, method)) return null;
         if (catches.any(_handles)) return null;
         return ctx;
       }
@@ -262,11 +270,11 @@ class _Visitor extends SimpleAstVisitor<void> {
     return null;
   }
 
-  /// The first parameter of [body] when it is typed `JobContext` or a
-  /// subtype, a wildcard included: a body that does not name its context
-  /// cannot wait through it.
-  static Element? _contextOf(FunctionExpression body) {
-    final parameters = body.parameters?.parameters;
+  /// The first of [list], the parameters of a body, when it is typed
+  /// `JobContext` or a subtype, a wildcard included: a body that does not
+  /// name its context cannot wait through it.
+  static Element? _contextOf(FormalParameterList? list) {
+    final parameters = list?.parameters;
     if (parameters == null || parameters.isEmpty) return null;
     final element = parameters.first.declaredFragment?.element;
     return isJobContext(element?.type) ? element : null;
@@ -298,9 +306,14 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (parent is ArgumentList) return _refuses(parent);
     if (parent is! FunctionDeclaration) return false;
     final function = parent.declaredFragment?.element;
-    if (function == null) return false;
+    return function != null && _refusedByEveryUse(body, function);
+  }
+
+  /// Whether [function], declared at the top level or as a method, is passed
+  /// by name somewhere and every call it is passed to refuses cancellation.
+  static bool _refusedByEveryUse(AstNode at, Element function) {
     final uses = _ArgumentUses(function);
-    body.root.accept(uses);
+    at.root.accept(uses);
     return uses.lists.isNotEmpty && uses.lists.every(_refuses);
   }
 

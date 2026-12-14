@@ -110,6 +110,31 @@ $_feed
     ["ctx.emit(feed.confirm('second'))"],
   );
 
+  // A body written as a method and given by its name to a lane.
+  Future<void> test_method_body() => assertAt(
+    '''
+$_feed
+  Future<void> _like(SoloContext<Feed, Feed> ctx, String post) async {
+    final feed = ctx.state;
+    await ctx.join(() => send(post));
+    ctx.emit(feed.confirm(post));
+  }
+
+  Job<void> like(String post) =>
+      _likes.enqueue<Feed, void>((ctx) => _like(ctx, post));
+
+  Future<void> _settle(SoloContext<Feed, Feed> ctx) async {
+    final feed = ctx.state;
+    await ctx.join(() => send('a'));
+    ctx.emit(feed.settled);
+  }
+
+  Job<void> settle() => _likes.enqueue<Feed, void>(_settle);
+}
+''',
+    ['ctx.emit(feed.settled)'],
+  );
+
   Future<void> test_read_at_the_write() => assertAt('''
 $_feed
   Job<void> like(String post) => _likes.enqueue<Feed, void>((ctx) async {

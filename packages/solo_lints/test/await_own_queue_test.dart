@@ -102,6 +102,34 @@ extension<A, B> on (Future<A>, Future<B>) {
     ],
   );
 
+  // A body written as a method and given by its name: the rule takes it
+  // where every place it is given to queues it on this controller, and
+  // leaves it where one of them queues it elsewhere.
+  Future<void> test_body_given_by_name() => assertAt(
+    '''
+$_syncer
+  late final Syncer other;
+
+  Future<void> _record(SoloContext<int, int> ctx) async {
+    await sync(1).value;
+  }
+
+  Future<void> _relay(SoloContext<int, int> ctx) async {
+    await sync(2).value;
+  }
+
+  Future<String> _answer(SoloContext<int, int> ctx) => sync(3).value;
+
+  Job<void> record() => enqueue<int, void>(_record);
+
+  Job<void> relay() => other.enqueue<int, void>(_relay);
+
+  Job<String> answer() => enqueue<int, String>(_answer);
+}
+''',
+    ['await [[sync(1)]]', '=> [[sync(3)]]'],
+  );
+
   Future<void> test_unstarted_job() => assertAt(
     '''
 $_syncer

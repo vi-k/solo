@@ -59,6 +59,26 @@ $_solo
     ['on [[Object]] catch'],
   );
 
+  // A method whose first parameter is the context is a body too.
+  Future<void> test_method_body() => assertAt(
+    '''
+import 'package:async_job/async_job.dart';
+
+$_hardware
+final class Zoom {
+  Future<void> apply(JobContext ctx, int zoom) async {
+    try {
+      await ctx.join(hw.open);
+    } on Object {
+      await hw.reset();
+      rethrow;
+    }
+  }
+}
+''',
+    ['on [[Object]]'],
+  );
+
   Future<void> test_mistakes_page_right() => assertAt('''
 $_solo
   Job<void> zoom(int zoom) => enqueue<Object, void>((ctx) async {

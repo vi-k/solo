@@ -42,6 +42,7 @@ export 'src/context.dart'
         isSoloPool,
         isSoloQueueOwner,
         jobContextOf,
+        jobContextOfMethod,
         namedValue,
         ownQueueCall,
         queueCallOf,

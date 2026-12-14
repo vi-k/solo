@@ -439,6 +439,27 @@ final class Desk extends Solo<int> {
 }
 ''', []);
 
+  // The same in a body written as a method.
+  Future<void> test_own_queue_in_a_method_body() => assertAt('''
+import 'package:solo/solo.dart';
+
+Future<int> commit() async => 1;
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  Job<void> save() => enqueue<int, void>((ctx) async {
+    await ctx.join(commit);
+  });
+
+  Future<void> _logout(SoloContext<int, int> ctx) async {
+    await save().done;
+  }
+
+  Job<void> logout() => enqueue<int, void>(_logout);
+}
+''', []);
+
   // The answer of 0.2.0: a dropped outcome of the own queue of a Solo is
   // not reported in a body, awaited or not. Reporting it would add
   // diagnostics in a patch.

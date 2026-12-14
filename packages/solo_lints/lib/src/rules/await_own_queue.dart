@@ -68,7 +68,8 @@ class AwaitOwnQueue extends MultiAnalysisRule {
     final visitor = _Visitor(this);
     registry
       ..addAwaitExpression(this, visitor)
-      ..addFunctionExpression(this, visitor);
+      ..addFunctionExpression(this, visitor)
+      ..addMethodDeclaration(this, visitor);
   }
 }
 
@@ -88,6 +89,13 @@ class _Visitor extends SimpleAstVisitor<void> {
         !isSoloContext(jobContextOf(node)?.type)) {
       return;
     }
+    returnedValues(node.body).forEach(_check);
+  }
+
+  /// A job body written as a method too.
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    if (!isSoloContext(jobContextOfMethod(node)?.type)) return;
     returnedValues(node.body).forEach(_check);
   }
 

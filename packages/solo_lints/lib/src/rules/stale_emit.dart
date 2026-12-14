@@ -74,8 +74,8 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (written == null || body == null || !_runsInLanes(node, body, ctx)) {
       return;
     }
-    final reads = _Reads(body);
-    final waits = _suspensionsOf(body);
+    final reads = _Reads(_functionBodyOf(body));
+    final waits = _suspensionsOf(_functionBodyOf(body));
     for (final root in reads.rootsOf(written)) {
       for (final read in reads.behind(root, {})) {
         if (!_waitsBetween(waits, read.at.offset, node)) continue;
@@ -92,13 +92,23 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 }
 
-/// The job body around [node] whose context is [ctx].
-FunctionExpression? _bodyOf(AstNode node, Element ctx) {
+/// The job body around [node] whose context is [ctx]: a function literal or
+/// a method.
+AstNode? _bodyOf(AstNode node, Element ctx) {
   for (var at = node.parent; at != null; at = at.parent) {
     if (at is FunctionExpression && jobContextOf(at) == ctx) return at;
+    if (at is MethodDeclaration) {
+      return jobContextOfMethod(at) == ctx ? at : null;
+    }
   }
   return null;
 }
+
+FunctionBody _functionBodyOf(AstNode body) => switch (body) {
+  FunctionExpression(:final body) => body,
+  MethodDeclaration(:final body) => body,
+  _ => throw ArgumentError.value(body, 'body'),
+};
 
 /// Whether the job [body] of [ctx], where [emit] writes, runs in a lane of
 /// a `SoloLanes`, whose other lanes write while it waits; in a `Solo` only a
@@ -108,7 +118,7 @@ FunctionExpression? _bodyOf(AstNode node, Element ctx) {
 /// whichever it is; any other body runs there when it is queued on the
 /// controller around, a child's or a handler's included, and that is a
 /// `SoloLanes`.
-bool _runsInLanes(MethodInvocation emit, FunctionExpression body, Element ctx) {
+bool _runsInLanes(MethodInvocation emit, AstNode body, Element ctx) {
   // A body is a positional argument or, by its name, a named one.
   final parent = body.parent;
   final list = parent is ArgumentList ? parent : parent?.parent;
@@ -144,7 +154,7 @@ typedef _Read = ({Expression at, String? name});
 
 /// Where a value of the job [body] read the state, followed within [body].
 class _Reads {
-  final FunctionExpression body;
+  final FunctionBody body;
 
   _Reads(this.body);
 
@@ -203,7 +213,7 @@ class _Reads {
     final variable = root.element;
     if (variable is! LocalVariableElement) return const [];
     final writes = _Writes(variable);
-    body.body.accept(writes);
+    body.accept(writes);
     Expression? last;
     for (final value in writes.values) {
       // The right-hand side that holds [root] is the write being resolved,
@@ -307,9 +317,9 @@ typedef _Suspension = ({int point, FunctionBody function, List<Block> leaving});
 ///
 /// The action of `await ctx.join(...)` runs before the body suspends, so a
 /// write in it comes before the wait.
-List<_Suspension> _suspensionsOf(FunctionExpression body) {
+List<_Suspension> _suspensionsOf(FunctionBody body) {
   final waits = _Waits();
-  body.body.accept(waits);
+  body.accept(waits);
   return waits.found;
 }
 

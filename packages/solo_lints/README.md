@@ -110,19 +110,20 @@ it makes, or a call of another such method. A method that hands on a job of
 another controller, or one whose body is not seen, is left alone: its type
 `SoloJob` does not tell whose queue the job is in. The rule takes `close()` and
 `cancelAll()` too. It looks at the body of a `SoloContext` job queued on this
-controller, what the body returns included, at the actions that body waits for
-through `join`, `abandonable` and `uncancellable`, and at its cleanup, which
-the queue waits for as well. A mixin `on Solo` is the controller too, and for
-`close()` and `cancelAll()`, which wait for every lane, so is any
-`SoloController`. In a `SoloLanes` the deadlock is within one lane: the rule
-reports a body queued by `_likes.enqueue(...)` that waits for a job of
-`_likes`, queued there directly or by a method whose body queues it there, and
-names the lane. A pool declared by `pool(...)` is reported the same way, with a
-message of its own: a job of the same key never starts while the waiting one
-runs, and a job of another key waits for a free place, so with every place
-taken by such waits no job of the pool starts. A test with an idle pool passes
-and the code hangs under load, so the rule reports a wait for the own pool
-whatever the key, as
+controller (a method whose first parameter is the context is such a body when
+every place gives it by its name to this queue), what the body returns
+included, at the actions that body waits for through `join`, `abandonable` and
+`uncancellable`, and at its cleanup, which the queue waits for as well. A mixin
+`on Solo` is the controller too, and for `close()` and `cancelAll()`, which
+wait for every lane, so is any `SoloController`. In a `SoloLanes` the deadlock
+is within one lane: the rule reports a body queued by `_likes.enqueue(...)`
+that waits for a job of `_likes`, queued there directly or by a method whose
+body queues it there, and names the lane. A pool declared by `pool(...)` is
+reported the same way, with a message of its own: a job of the same key never
+starts while the waiting one runs, and a job of another key waits for a free
+place, so with every place taken by such waits no job of the pool starts. A
+test with an idle pool passes and the code hangs under load, so the rule
+reports a wait for the own pool whatever the key, as
 [A pool of places](https://github.com/vi-k/solo/blob/main/packages/solo/doc/lanes.md#a-pool-of-places)
 shows. A job of another lane or pool runs on its own pump, and where the lane
 is not seen, as with a lane from a getter, a lane the controller takes rather
@@ -208,19 +209,20 @@ published in the meantime are gone. Read the state where the job writes:
 
 The rule takes `ctx.emit` in a job body that runs in a lane: a body given to a
 lane or a pool, whichever it is, or a body queued on a `SoloLanes` around it, a
-child's included. It reports the write when the value is built on `ctx.state`
-or `ctx.stateAs<T>()`, through member calls, property and index reads,
-cascades, casts and `!`, in any branch of `?:`, `??` and a switch expression,
-in each field of a record literal, directly or through local variables of the
-same body, and an `await` or `await for` of the body, or of an action the write
-is in, comes between the read and the write in the text of the job: a wait in
-one branch counts for a write in another, except a branch whose block ends with
-`return` or `throw`, which the job leaves before a write after it. An
-assignment in a function declared in the body, a function expression or a local
-function, does not refresh the copy: the function may never run. The message
-names the variable the read went to. A write in the action of
-`await ctx.join(...)` runs before the job suspends and is not reported. A read
-in the `emit` itself,
+child's included. A body may be a method whose first parameter is the context,
+given by its name, `_likes.enqueue(_like)`, to such calls only. It reports the
+write when the value is built on `ctx.state` or `ctx.stateAs<T>()`, through
+member calls, property and index reads, cascades, casts and `!`, in any branch
+of `?:`, `??` and a switch expression, in each field of a record literal,
+directly or through local variables of the same body, and an `await` or
+`await for` of the body, or of an action the write is in, comes between the
+read and the write in the text of the job: a wait in one branch counts for a
+write in another, except a branch whose block ends with `return` or `throw`,
+which the job leaves before a write after it. An assignment in a function
+declared in the body, a function expression or a local function, does not
+refresh the copy: the function may never run. The message names the variable
+the read went to. A write in the action of `await ctx.join(...)` runs before
+the job suspends and is not reported. A read in the `emit` itself,
 `ctx.emit(ctx.state.withPosts(await ctx.abandonable(fetchPosts)))`, gets its
 own message: await into a local variable before the `emit`, and read
 `ctx.state` in the `emit` after it.

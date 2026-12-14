@@ -88,6 +88,54 @@ Future<void> body(JobContext ctx) async {
     ['[[await]] commit()'],
   );
 
+  // A method whose first parameter is the context is a body too, as a
+  // function declared at the top level is: an instance method, a static one
+  // and one of an extension. A context that is not first makes no body.
+  Future<void> test_method_body() => assertAt(
+    '''
+$_api
+final class Screen {
+  Future<void> suggest(JobContext ctx, String text) async {
+    await commit();
+  }
+
+  static Future<void> save(JobContext ctx) async {
+    await commit();
+  }
+
+  Future<void> later(String text, JobContext ctx) async {
+    await commit();
+  }
+
+  Future<void> write(JobContext ctx) async {
+    await ctx.join(commit);
+  }
+
+  Job<void> run() => Job<void>((ctx) => suggest(ctx, 'a'));
+}
+
+extension on Database {
+  Future<void> backup(JobContext ctx) async {
+    await close();
+  }
+}
+''',
+    ['[[await]] commit();', '[[await]] commit();', '[[await]] close();'],
+  );
+
+  // A method every reference of which goes to a job made with
+  // `cancellable: false` is left alone, as such a function is.
+  Future<void> test_method_body_refused_cancellation() => assertAt('''
+$_api
+final class Backup {
+  Future<void> _copy(JobContext ctx) async {
+    await commit();
+  }
+
+  Job<void> run() => Job<void>(_copy, cancellable: false);
+}
+''', []);
+
   Future<void> test_delay() => assertAt(
     '''
 $_api

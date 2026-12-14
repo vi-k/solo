@@ -144,8 +144,18 @@ bool takesCancelled(DartType? type) {
 
 /// The context of [node] when it is a job body: its first parameter, if that
 /// is typed `JobContext` or a subtype.
-FormalParameterElement? jobContextOf(FunctionExpression node) {
-  final parameters = node.parameters?.parameters;
+FormalParameterElement? jobContextOf(FunctionExpression node) =>
+    _contextIn(node.parameters);
+
+/// The context of [node] when it is a method that is a job body: its first
+/// parameter, if that is typed `JobContext` or a subtype. An instance
+/// method, a static one and one of an extension count alike, as a function
+/// declared at the top level does for [jobContextOf].
+FormalParameterElement? jobContextOfMethod(MethodDeclaration node) =>
+    _contextIn(node.parameters);
+
+FormalParameterElement? _contextIn(FormalParameterList? list) {
+  final parameters = list?.parameters;
   if (parameters == null || parameters.isEmpty) return null;
   // A wildcard names no context: nothing in the body can call on it.
   if (parameters.first.name?.lexeme == '_') return null;
@@ -330,6 +340,7 @@ Element? waitingContext(FunctionExpression node) {
 /// own: unattended work, a listener, a timer.
 Element? bodyContextAround(AstNode node) {
   for (var at = node.parent; at != null; at = at.parent) {
+    if (at is MethodDeclaration) return jobContextOfMethod(at);
     if (at is! FunctionExpression) continue;
     if (cleanupContext(at) != null) return null;
     final ctx = jobContextOf(at);
@@ -850,6 +861,12 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
   if (!isSolo(around) && !isSoloController(around)) return null;
   final crossed = <Element>[];
   for (var at = node.parent; at != null; at = at.parent) {
+    if (at is MethodDeclaration) {
+      final ctx = jobContextOfMethod(at);
+      if (ctx == null || !isSoloContext(ctx.type)) return null;
+      if (!crossed.every((c) => c == ctx)) return null;
+      return _queuedByName(at, ctx);
+    }
     if (at is! FunctionExpression) continue;
     final ctx = jobContextOf(at);
     if (ctx != null) {
@@ -864,14 +881,53 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
   return null;
 }
 
+/// [method], a job body written as a method, with its context [ctx] when
+/// every place it is given by its name queues it here, as [_queuedHere]
+/// tells for a literal, all in the same lane. A method called by its name,
+/// kept in a variable, given to anything but a call, or not given at all is
+/// not seen as queued.
+({Element ctx, Element? lane})? _queuedByName(
+  MethodDeclaration method,
+  Element ctx,
+) {
+  final element = method.declaredFragment?.element;
+  if (element == null) return null;
+  final uses = _References(element.baseElement);
+  method.root.accept(uses);
+  if (uses.found.isEmpty) return null;
+  ({Element ctx, Element? lane})? queued;
+  for (final use in uses.found) {
+    final parent = use.parent;
+    final list = parent is ArgumentList ? parent : parent?.parent;
+    if (list is! ArgumentList || list.parent is! MethodInvocation) return null;
+    final here = _queuedHere(use, ctx);
+    if (here == null || (queued != null && queued.lane != here.lane)) {
+      return null;
+    }
+    queued = here;
+  }
+  return queued;
+}
+
+/// The simple identifiers that name [element], other than its declaration.
+class _References extends RecursiveAstVisitor<void> {
+  final Element element;
+
+  final found = <SimpleIdentifier>[];
+
+  _References(this.element);
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.element?.baseElement == element) found.add(node);
+  }
+}
+
 /// [body] with its context [ctx] when it is given to a call on this
 /// controller, on the context of a body queued here or on a lane field, or
 /// to no call, rather than to another controller's `enqueue`; with the lane
 /// when it is given to `enqueue` of a lane field, a pool field included.
-({Element ctx, Element? lane})? _queuedHere(
-  FunctionExpression body,
-  Element ctx,
-) {
+({Element ctx, Element? lane})? _queuedHere(Expression body, Element ctx) {
   // A body is a positional argument or, by its name, a named one.
   final parent = body.parent;
   final list = parent is ArgumentList ? parent : parent?.parent;
