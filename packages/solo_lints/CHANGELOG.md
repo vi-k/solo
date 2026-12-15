@@ -7,14 +7,20 @@
   final local variable of the body, and reports the wait for it once, at the
   wait, also under a second name, `final b = a;`. It sees `.wait` on a name, an
   element `?future`, and an `eagerError` given by a constant `false`.
-- `await_own_queue` leaves alone a job or a future held in a variable that the
-  body did not make itself, in its lines, the actions and cleanup of its
-  context or the body of its child: it was made before the job was queued and
-  runs first. It reported a deadlock there, also in a body that names its
-  context.
+- `await_own_queue` leaves alone a job or a future held in a variable and made
+  before the body is queued, outside the text of the body given to `enqueue`:
+  it runs first. It reported a deadlock there, also in a body that names its
+  context. A `late` variable counts where it is first read.
 - `await_own_queue` takes a body kept in a local variable or declared as a
-  local function for one queued where its name is given, and leaves it alone
-  where it is given to another controller.
+  local function for one that runs where its name is given: to `enqueue`, to a
+  child, or called with the context of a body queued here. It leaves alone a
+  body given to another controller, and one whose queue the file does not show,
+  stored in a field or read in any other way.
+- `stale_emit` sees a body kept under a local name and given to a lane or a
+  pool.
+- `bare_await` reports a group with a job of the own queue in a body that
+  `await_own_queue` does not see queued there, as in a body of another
+  controller.
 - `outcome_after_await` takes a call typed by a type parameter bounded by
   `SoloJob` for a job the queue starts.
 - `lane_outside_constructor` and `await_own_queue` take the body of a primary

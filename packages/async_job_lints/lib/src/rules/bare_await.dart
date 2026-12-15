@@ -137,11 +137,15 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// the futures it waits for together: it names such a future at the same
   /// `await`.
   ///
-  /// A variable named again, `Future.wait([group, group])`, is asked about
-  /// once: had it been silenced, the asking would have stopped there.
+  /// A final variable named again, `Future.wait([group, group])`, is asked
+  /// about once: had it been silenced, the asking would have stopped there.
   bool _silenced(Expression waited, [Set<Object>? seen]) {
     seen ??= {};
-    final key = waited is SimpleIdentifier ? waited.element ?? waited : waited;
+    // A final variable holds one value wherever it is read; any other read
+    // is asked about on its own.
+    final key = waited is SimpleIdentifier && finalLocalValue(waited) != null
+        ? waited.element ?? waited
+        : waited;
     if (!seen.add(key)) return false;
     return waitedTogether(
           waited,

@@ -2,6 +2,7 @@
 // ignore_for_file: non_constant_identifier_names
 
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
+import 'package:solo_lints/src/context.dart';
 import 'package:solo_lints/src/rules/await_own_queue.dart';
 import 'package:test/test.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
@@ -323,6 +324,225 @@ $_syncer
 ''',
     ['[[sync(3)]]'],
   );
+
+  // The queued job a wait belongs to is the body given to `enqueue`, with
+  // everything written in it: a child by its name or made by `job(...)`, a
+  // local function called with the context, an action given to `join` by its
+  // name. A call held in a variable counts where it runs: in the text of that
+  // body, or for a `late` variable where it is first read. Task 23 of the
+  // tracker, round 2 of its review.
+  Future<void> test_held_in_children_and_local_functions() => assertAt(
+    '''
+import 'dart:async';
+$_syncer
+  late final Syncer other;
+
+  Job<void> named() => enqueue<int, void>((ctx) async {
+    final f = sync(1).value;
+
+    Future<void> step(SoloContext<int, int> child) async {
+      await f;
+    }
+
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> kept() => enqueue<int, void>((ctx) async {
+    final f = sync(2).value;
+    final step = (SoloContext<int, int> child) async {
+      final both = Future.wait([f]);
+      await both;
+    };
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> made() => enqueue<int, void>((ctx) async {
+    final f = sync(3).value;
+    await ctx.run(job<int, void>((child) async {
+      await f;
+    }));
+  });
+
+  Job<void> called() => enqueue<int, void>((ctx) async {
+    Future<void> step(SoloContext<int, int> child) async {
+      await sync(4).value;
+    }
+
+    await step(ctx);
+  });
+
+  Job<void> joined() => enqueue<int, void>((ctx) async {
+    final f = sync(5).value;
+
+    Future<void> finish() async {
+      final both = Future.wait([f]);
+      await both;
+    }
+
+    await ctx.join(finish);
+  });
+
+  Job<void> lateRead() {
+    late final done = sync(6).done;
+    return enqueue<int, void>((_) async {
+      await done;
+    });
+  }
+
+  Job<void> readFirst() {
+    late final done = sync(7).done;
+    unawaited(done);
+    return enqueue<int, void>((_) async {
+      await done;
+    });
+  }
+
+  Job<void> after() => enqueue<int, void>((ctx) async {
+    final f = sync(8).value;
+    unawaited(enqueue<int, void>((_) async {
+      await f;
+    }).done);
+  });
+
+  Job<void> theirs() => enqueue<int, void>((ctx) async {
+    Future<void> step(SoloContext<int, int> child) async {
+      await sync(9).value;
+    }
+
+    await other.enqueue<int, void>((their) async {
+      await step(their);
+    }).done;
+  });
+
+  Job<void> foreign(SoloContext<int, int> given) =>
+      enqueue<int, void>((ctx) async {
+        Future<void> step(SoloContext<int, int> child) async {
+          await sync(10).value;
+        }
+
+        await step(given);
+      });
+}
+''',
+    [
+      'await [[f]];\n    }\n\n    await ctx.run(ctx.child<void>(step))',
+      'await [[both]];\n    };',
+      'await [[f]];\n    }));',
+      'await [[sync(4)]]',
+      'await [[both]];\n    }\n\n    await ctx.join',
+      'await [[done]];\n    });\n  }\n\n  Job<void> readFirst',
+    ],
+  );
+
+  // A body that gives itself to its own child is read once, and so is a body
+  // given twice at each level of children; one in parentheses or assigned
+  // later is kept under its name as well. Task 23 of the tracker, round 2 of
+  // its review.
+  Future<void> test_named_bodies_read_once() async {
+    // The count is shared by the tests run before, and an analyzer may
+    // analyze the code more than once: each pass reads each body once.
+    namedBodyVisits = 0;
+    await assertAt(
+      '''
+$_syncer
+  late final Syncer other;
+
+  Job<void> walk(int depth) {
+    Future<void> walk(SoloContext<int, int> ctx) async {
+      if (depth-- > 0) await ctx.run(ctx.child<void>(walk));
+      await sync(1).done;
+    }
+
+    return enqueue<int, void>(walk);
+  }
+
+  Job<void> twice() {
+    Future<void> f0(SoloContext<int, int> c0) async {
+      Future<void> f1(SoloContext<int, int> c1) async {
+        Future<void> f2(SoloContext<int, int> c2) async {
+          Future<void> f3(SoloContext<int, int> c3) async {
+            Future<void> f4(SoloContext<int, int> c4) async {
+              Future<void> f5(SoloContext<int, int> c5) async {
+                Future<void> f6(SoloContext<int, int> c6) async {
+                  Future<void> f7(SoloContext<int, int> c7) async {
+                    Future<void> f8(SoloContext<int, int> c8) async {
+                      Future<void> f9(SoloContext<int, int> c9) async {
+                        Future<void> f10(SoloContext<int, int> c10) async {
+                          Future<void> f11(SoloContext<int, int> c11) async {
+                            Future<void> f12(SoloContext<int, int> c12) async {
+                              await sync(1).value;
+                            }
+
+                            await c11.run(c11.child<void>(f12));
+                            await c11.run(c11.child<void>(f12));
+                          }
+
+                          await c10.run(c10.child<void>(f11));
+                          await c10.run(c10.child<void>(f11));
+                        }
+
+                        await c9.run(c9.child<void>(f10));
+                        await c9.run(c9.child<void>(f10));
+                      }
+
+                      await c8.run(c8.child<void>(f9));
+                      await c8.run(c8.child<void>(f9));
+                    }
+
+                    await c7.run(c7.child<void>(f8));
+                    await c7.run(c7.child<void>(f8));
+                  }
+
+                  await c6.run(c6.child<void>(f7));
+                  await c6.run(c6.child<void>(f7));
+                }
+
+                await c5.run(c5.child<void>(f6));
+                await c5.run(c5.child<void>(f6));
+              }
+
+              await c4.run(c4.child<void>(f5));
+              await c4.run(c4.child<void>(f5));
+            }
+
+            await c3.run(c3.child<void>(f4));
+            await c3.run(c3.child<void>(f4));
+          }
+
+          await c2.run(c2.child<void>(f3));
+          await c2.run(c2.child<void>(f3));
+        }
+
+        await c1.run(c1.child<void>(f2));
+        await c1.run(c1.child<void>(f2));
+      }
+
+      await c0.run(c0.child<void>(f1));
+      await c0.run(c0.child<void>(f1));
+    }
+    return enqueue<int, void>(f0);
+  }
+
+  Job<void> wrapped() {
+    final body = ((SoloContext<int, int> _) async {
+      await sync(2).done;
+    });
+    return other.enqueue<int, void>(body);
+  }
+
+  Job<void> assigned() {
+    final Future<void> Function(SoloContext<int, int>) body;
+    body = (SoloContext<int, int> _) async {
+      await sync(3).done;
+    };
+    return other.enqueue<int, void>(body);
+  }
+}
+''',
+      ['await [[sync(1)]].done', 'await [[sync(1)]].value'],
+    );
+    expect(namedBodyVisits, lessThan(3 * 14));
+  }
 
   // A group named twice at each level is taken apart once per group:
   // taken apart anew each time, the steps would double at every level. Task

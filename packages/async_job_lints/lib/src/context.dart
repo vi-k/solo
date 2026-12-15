@@ -351,7 +351,10 @@ bool _declaredAgain(Element? member, String name) {
 }
 
 /// The context of the waiting call whose action [node] is, otherwise `null`.
-Element? waitingContext(FunctionExpression node) {
+///
+/// [node] is the argument itself: a function literal or the name of a local
+/// function given as the action, `ctx.join(finish)`.
+Element? waitingContext(Expression node) {
   final list = node.parent;
   if (list is! ArgumentList || firstPositional(list) != node) return null;
   final call = list.parent;

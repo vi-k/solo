@@ -2,7 +2,9 @@
 // ignore_for_file: non_constant_identifier_names
 
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/error/error.dart';
+import 'package:async_job_lints/plugin_api.dart';
 import 'package:async_job_lints/src/rules/bare_await.dart';
 import 'package:test/test.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
@@ -15,6 +17,7 @@ void main() {
     defineReflectiveTests(BareAwaitTest);
     defineReflectiveTests(BareAwaitOnTopTest);
     defineReflectiveTests(BareAwaitAskedTest);
+    defineReflectiveTests(BareAwaitByTypeTest);
   });
 }
 
@@ -1051,7 +1054,7 @@ Future<void> body(DeskContext ctx) async {
   await Future.wait([other().value, own().value, later().value]);
 }
 ''', []);
-    expect(onTop.questions, [
+    expect(onTop.questionsIn(result.unit), [
       'silencesWait(other().value, awaited: true) -> false',
       'silencesWait(own().value, awaited: true) -> true',
     ]);
@@ -1083,7 +1086,7 @@ Future<void> body(DeskContext ctx) async {
 ''',
       ['[[await]] a12'],
     );
-    expect(onTop.questions, [
+    expect(onTop.questionsIn(result.unit), [
       'silencesWait(other().done, awaited: true) -> false',
       'silencesWait(a0, awaited: true) -> false',
       'silencesWait(a1, awaited: true) -> false',
@@ -1100,4 +1103,40 @@ Future<void> body(DeskContext ctx) async {
       'silencesWait(a12, awaited: true) -> false',
     ]);
   }
+}
+
+/// A plugin on top that knows its own futures by their type.
+final class _ByType extends PluginOnTop {
+  const _ByType();
+
+  @override
+  bool silencesWait(Expression waited, {required bool awaited}) =>
+      waited.staticType?.element?.name == 'OwnFuture';
+}
+
+/// [BareAwait] with a plugin on top that answers by the type of a future.
+@reflectiveTest
+class BareAwaitByTypeTest extends RuleTest {
+  @override
+  AbstractAnalysisRule get underTest => BareAwait(onTop: const _ByType());
+
+  // A variable that is not final holds another value at each read: the
+  // plugin is asked about each read, as its type there says. Task 23 of the
+  // tracker, round 2 of its review.
+  Future<void> test_variable_read_again_after_a_write() => assertAt('''
+import 'package:async_job/async_job.dart';
+
+abstract interface class OwnFuture implements Future<int> {}
+
+Future<void> body(
+  JobContext ctx,
+  Future<int> other,
+  Future<int> next,
+) async {
+  var f = other;
+  final first = Future.wait([f]);
+  f = next;
+  await Future.wait<void>([first, if (f is OwnFuture) f]);
+}
+''', []);
 }

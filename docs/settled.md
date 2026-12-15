@@ -1105,6 +1105,15 @@ false report of a rule that is on by default. The owner's decision.
 (2026-12-15; review of the lints, round 2, finding 2, and round 3, finding 6;
 task 7.)
 
+**198. A job body whose queue the file does not show waits for no own queue.**
+A body kept under a local name runs where the name is given: to `enqueue` here,
+to a child of a body queued here, or called with the context of such a body. A
+name stored in a field, returned or read in any other way leaves the queue
+unknown, and `await_own_queue` keeps quiet on the waits in that body. Taking
+such a body for one of the own queue reported a deadlock on a body queued later
+on another controller. The owner's decision. (2026-12-16; review of task 23,
+round 2.)
+
 ## Dependencies and SDK
 
 **65. SDK floor `^3.10.0` in all packages, Flutter 3.38.1 for `flutter_solo`;

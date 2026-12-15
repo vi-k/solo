@@ -84,9 +84,10 @@ class AddCheck extends ResolvedCorrectionProducer {
       : ctx.displayName;
 
   /// Whether the name of [ctx] is declared again anywhere in the body of
-  /// [ctx] around [clause]: a parameter, a variable, a variable of a pattern,
-  /// of a loop or of a catch, or a local function. Where it may stand for
-  /// something else at the catch, no fix is offered rather than a wrong one.
+  /// [ctx] around [clause]: a parameter, a type parameter, a variable, a
+  /// variable of a pattern, of a loop or of a catch, or a local function.
+  /// Where it may stand for something else at the catch, no fix is offered
+  /// rather than a wrong one.
   static bool _shadowedAround(CatchClause clause, Element ctx) {
     for (AstNode? at = clause; at != null; at = at.parent) {
       final first = switch (at) {
@@ -154,6 +155,12 @@ class _Declarations extends RecursiveAstVisitor<void> {
   void visitCatchClauseParameter(CatchClauseParameter node) {
     _check(node.name, node.declaredFragment?.element);
     super.visitCatchClauseParameter(node);
+  }
+
+  @override
+  void visitTypeParameter(TypeParameter node) {
+    _check(node.name, node.declaredFragment?.element);
+    super.visitTypeParameter(node);
   }
 
   @override

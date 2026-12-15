@@ -740,7 +740,7 @@ Future<void> named(DeskContext ctx) async {
 ''',
       ['own().[[done]]', 'other().[[done]]'],
     );
-    expect(onTop.questions, [
+    expect(onTop.questionsIn(result.unit), [
       'silencesOutcome(own().done, awaited: false) -> false',
       'silencesOutcome(other().done, awaited: false) -> false',
     ]);

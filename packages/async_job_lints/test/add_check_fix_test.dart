@@ -267,4 +267,23 @@ final job = Job<void>((ctx) async {
   }
 });
 ''', 'on [[Object]] {');
+
+  // A type parameter stands for the name too: `ctx` at the catch is a type.
+  // Task 23 of the tracker, round 2 of its review.
+  Future<void> test_type_parameter_named_as_the_context() => assertNoFix('''
+$_hardware
+Future<void> body(JobContext? ctx) async {
+  final own = ctx;
+
+  Future<void> step<ctx>() async {
+    try {
+      await own?.join(hw.open);
+    } on Object {
+      print(ctx);
+    }
+  }
+
+  await step<int>();
+}
+''', 'on [[Object]] {');
 }

@@ -60,6 +60,32 @@ final class Syncer extends Solo<int> {
     ['[[await]] both'],
   );
 
+  // A group with a job of the own queue in a body queued on another
+  // controller waits for no own queue: bare_await reports it, also under a
+  // second name. Task 23 of the tracker, round 2 of its review.
+  Future<void> test_group_in_a_body_of_another_controller() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+final class Syncer extends Solo<int> {
+  Syncer() : super(0);
+
+  late final Syncer other;
+
+  Job<String> sync(int item) =>
+      enqueueJob(job<int, String>((ctx) async => item.toString()));
+
+  Job<void> run(Future<int> remote) => other.enqueue<int, void>((ctx) async {
+    final both = Future.wait([sync(1).value, remote]);
+    final b = both;
+    await b;
+    await Future.wait([sync(2).value, remote]);
+  });
+}
+''',
+    ['[[await]] b', '[[await]] Future.wait'],
+  );
+
   // A group held in a variable is taken apart only in the function that
   // declares it: the body of a child that waits for a group of its parent
   // waits bare, as it did before. Task 23 of the tracker.

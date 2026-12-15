@@ -834,6 +834,6 @@ Future<void> run<T extends Job<int>, A extends Ticket>(
 ''',
       ['sent.[[ignoreFailure]]'],
     );
-    expect(onTop.questions, ['startsLater(queued()) -> null']);
+    expect(onTop.questionsIn(result.unit), ['startsLater(queued()) -> null']);
   }
 }

@@ -44,17 +44,26 @@ final class NamedOnlyOnTop extends PluginOnTop {
 
 /// [FakeOnTop] that writes down each question it is asked, with its answer,
 /// in the order the rules ask them.
+///
+/// The questions are kept apart by the unit they are about: a test may
+/// analyze its code more than once, in contexts of its own, and each pass
+/// asks again.
 final class RecordingOnTop extends PluginOnTop {
-  final List<String> questions = [];
+  final Map<AstNode, List<String>> _byUnit = Map.identity();
+
+  /// The questions asked about [unit], in order.
+  List<String> questionsIn(AstNode unit) => _byUnit[unit] ?? const [];
 
   @override
   bool silencesWait(Expression waited, {required bool awaited}) => _note(
+    waited,
     'silencesWait(${waited.toSource()}, awaited: $awaited)',
     const FakeOnTop().silencesWait(waited, awaited: awaited),
   );
 
   @override
   bool silencesOutcome(Expression waited, {required bool awaited}) => _note(
+    waited,
     'silencesOutcome(${waited.toSource()}, awaited: $awaited)',
     const FakeOnTop().silencesOutcome(waited, awaited: awaited),
   );
@@ -65,12 +74,13 @@ final class RecordingOnTop extends PluginOnTop {
 
   @override
   bool? startsLater(Expression made) => _note(
+    made,
     'startsLater(${made.toSource()})',
     const FakeOnTop().startsLater(made),
   );
 
-  T _note<T>(String question, T answer) {
-    questions.add('$question -> $answer');
+  T _note<T>(AstNode about, String question, T answer) {
+    (_byUnit[about.root] ??= []).add('$question -> $answer');
     return answer;
   }
 }

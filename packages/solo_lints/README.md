@@ -170,13 +170,17 @@ at the wait. The group, the list or the record may be held in a final local
 variable of the body, `final both = Future.wait([...]);` and later
 `await both`, also under a second name, `final b = both;`, and the rule reports
 the wait for it once, at the wait. A list counts only when the wait is the one
-place each of its names is named. A job or a future held in a variable that the
-body did not make itself, in its lines, the actions and cleanup of its context
-or the body of its child, was made before the job was queued and runs first:
-waiting for it is no deadlock. A body kept in a local variable or declared as a
-local function is queued where its name is given: given to another controller,
-it runs there. A job made by `job(...)` and held in a variable is left alone,
-since the body may start it itself, and so is `Future.wait` with an
+place each of its names is named. A job or a future held in a variable counts
+where it is made: in the text of the body given to `enqueue`, with its
+children, by a literal, a name or `job(...)`, its local functions and the
+actions and cleanup of its context, or, for a `late` variable, where the
+variable is first read. One made before the body is queued runs first: waiting
+for it is no deadlock. A body kept in a local variable or declared as a local
+function runs where its name is given: to `enqueue` or to a child, or called
+with the context of a body queued here. Given to another controller, it runs
+there; stored in a field or read in any other way, its queue is not known, and
+the rule keeps quiet in it. A job made by `job(...)` and held in a variable is
+left alone, since the body may start it itself, and so is `Future.wait` with an
 `eagerError` other than `false`, as the literal or a constant, which a failure
 of another future may end. `bare_await`, which reports the other plain waits of
 a body, is quiet on the waits this rule reports. See

@@ -94,6 +94,36 @@ $_feed
     ]);
   }
 
+  // A body kept under a local name and given to a lane, from a parameter
+  // too, runs in a SoloLanes as one given there in place does; a body that
+  // gives itself to its own child is read once. Task 23 of the tracker,
+  // round 2 of its review.
+  Future<void> test_named_body_given_to_a_lane() => assertAt(
+    '''
+$_feed
+  Job<void> like(SoloLane<Feed> dest, String post) {
+    Future<void> step(SoloContext<Feed, Feed> ctx) async {
+      final feed = ctx.state;
+      await ctx.join(() => send(post));
+      ctx.emit(feed.confirm(post));
+    }
+
+    return dest.enqueue<Feed, void>(step);
+  }
+
+  Job<void> walk(int depth) {
+    Future<void> walk(SoloContext<Feed, Feed> ctx) async {
+      if (depth-- > 0) await ctx.run(ctx.child<void>(walk));
+      ctx.emit(ctx.state.settled);
+    }
+
+    return _likes.enqueue<Feed, void>(walk);
+  }
+}
+''',
+    ['ctx.emit(feed.confirm(post))'],
+  );
+
   // The first attempt of "A write that keeps the other lane's work" on the
   // lanes page of solo: the write before the wait keeps the copy fresh.
   Future<void> test_lanes_page_first_attempt() => assertAt(
