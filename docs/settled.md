@@ -1038,21 +1038,22 @@ the feed of the lints review, item 3; task 7.)
 the name solo_lints. it's bad to give it up now. let's do two packages”, so not
 a rename but a new package for the core. `solo_lints` registers the core rules
 under its own name through `registerAsyncJobLints` and holds all of them
-together with its own three. The user names one plugin: `async_job_lints` for
-code on `async_job`, `solo_lints` for code on `solo` and `flutter_solo`. They
-do not name both: the analysis server resolves the versions of all plugins
-together, and a disagreement brings all of them down. With two named,
-`// ignore:` applies to the plugin named first, and the core rules run not only
-in their home plugin: on Dart 3.13 in both, and their diagnostics with the same
-code are merged, on Dart 3.10 in the one named last. That is why `bare_await`
-on an await of the own queue there depends on the SDK and the order. In
-`async_job_lints`, `bare_await` reports this await too; in `solo_lints` it is
-named by `await_own_queue`, and `bare_await` and `discarded_outcome` keep quiet
-there, on the own lane and pool of a `SoloLanes` too, by the answers of
-decision 194. The probe `tool/plugin_probe.py` on Dart 3.13 and 3.10 gave one
-quick fix per diagnostic, with two named plugins too. (2026-11-03;
-`2026-11-03-lints-split-design.md`, `2026-11-03-lints-split-plan.md`; the core
-rules became seven with `discarded_outcome` and `outcome_after_await`,
+together with its own, five by 0.4.0. The user names one plugin:
+`async_job_lints` for code on `async_job`, `solo_lints` for code on `solo` and
+`flutter_solo`. They do not name both: the analysis server resolves the
+versions of all plugins together, and a disagreement brings all of them down.
+With two named, `// ignore:` applies to the plugin named first, and the core
+rules run not only in their home plugin: on Dart 3.13 in both, and their
+diagnostics with the same code are merged, on Dart 3.10 in the one named last.
+That is why `bare_await` on an await of the own queue there depends on the SDK
+and the order. In `async_job_lints`, `bare_await` reports this await too; in
+`solo_lints` it is named by `await_own_queue`, and `bare_await` and
+`discarded_outcome` keep quiet there, on the own lane and pool of a `SoloLanes`
+too, by the answers of decision 194. The probe `tool/plugin_probe.py` on Dart
+3.13 and 3.10 gave one quick fix per diagnostic, with two named plugins too.
+(2026-11-03; `2026-11-03-lints-split-design.md`,
+`2026-11-03-lints-split-plan.md`; the core rules became seven with
+`discarded_outcome` and `outcome_after_await`,
 `2026-11-09-done-lints-design.md`.)
 
 **154. `await_own_queue` is silent on `await close()` and `await cancelAll()`

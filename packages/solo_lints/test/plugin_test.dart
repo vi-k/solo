@@ -22,7 +22,7 @@ void main() {
   // A user of solo_lints keeps every rule after the rules of the core moved
   // to async_job_lints: a forgotten call, a rule of the wrong kind or a lost
   // fix shows here, while the tests of the rules make the classes directly.
-  test('the plugin registers the twelve rules, each with its kind', () {
+  test('the plugin registers the thirteen rules, each with its kind', () {
     final registry = _registered();
     expect(SoloLintsPlugin().name, 'solo_lints');
     expect(

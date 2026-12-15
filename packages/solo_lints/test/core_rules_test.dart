@@ -659,6 +659,30 @@ class CtxInCleanupOnSoloTest extends RuleTest {
   @override
   AbstractAnalysisRule get underTest => _registered().rule('ctx_in_cleanup');
 
+  // A state a context of the user's own also writes counts where it is
+  // written, and where solo has no setter to write it through.
+  Future<void> test_state_written() => assertAt(
+    '''
+$_mutable
+Future<void> body(MutableContext ctx) async {
+  ctx.onDispose(() {
+    ctx.state++;
+    ctx.state += 2;
+    ctx.state = 3;
+    --ctx.state;
+    ctx..state = 4;
+  });
+}
+''',
+    [
+      '[[ctx.state]]++',
+      '[[ctx.state]] += 2',
+      '[[ctx.state]] = 3',
+      '--[[ctx.state]]',
+      '[[..state]] = 4',
+    ],
+  );
+
   Future<void> test_solo_members() => assertAt(
     '''
 $_counter
@@ -736,6 +760,14 @@ $_counter
 ''', []);
 }
 
+const _mutable = '''
+import 'package:solo/solo.dart';
+
+abstract interface class MutableContext implements SoloContext<int, int> {
+  set state(int next);
+}
+''';
+
 const _counter = '''
 import 'package:solo/solo.dart';
 
@@ -750,6 +782,32 @@ class CatchWithoutCheckOnSoloTest extends RuleTest {
   @override
   AbstractAnalysisRule get underTest =>
       _registered().rule('catch_without_check');
+
+  // A state a context of the user's own also writes is a checkpoint where it
+  // is written.
+  Future<void> test_state_written() => assertAt(
+    '''
+$_mutable
+Future<void> body(MutableContext ctx) async {
+  try {
+    ctx.state++;
+  } on Object {
+    print('step');
+  }
+  try {
+    ctx.state += 2;
+  } on Exception {
+    print('add');
+  }
+  try {
+    ctx.state = 3;
+  } catch (_) {
+    print('set');
+  }
+}
+''',
+    ['on [[Object]]', 'on [[Exception]]', '[[catch]] (_)'],
+  );
 
   Future<void> test_first_statements_that_ask() => assertAt('''
 $_camera

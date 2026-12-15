@@ -59,6 +59,9 @@ bool _isA(DartType? type, String name, String package) {
 
 /// Whether [type] is the class [name] of the package [package] or one of its
 /// subtypes.
+///
+/// A `?` on [type] does not matter. A type parameter is neither, whatever its
+/// bound: for `T extends Job<int>` the answer is `false`.
 bool isTypeFrom(DartType? type, String name, String package) =>
     _isA(type, name, 'package:$package/');
 
@@ -190,26 +193,36 @@ bool callsAddedCheckpoint(
       onTop.isCheckpoint(member, type);
 }
 
-/// The name of the getter [node] reads on [ctx], when [onTop] takes that
+/// The name of the getter [node] names on [ctx], when [onTop] takes that
 /// getter for a checkpoint; otherwise `null`.
+///
+/// Where the property is written, `ctx.state++` or `ctx.state = 1`, the name
+/// resolves to a setter or to nothing, and the getter is looked up by it.
 String? checkpointRead(AstNode node, Element ctx, PluginOnTop onTop) {
-  final (target, member) = switch (node) {
+  final (target, name) = switch (node) {
     PrefixedIdentifier(:final prefix, :final identifier) => (
       prefix,
-      identifier.element,
+      identifier,
     ),
     PropertyAccess(:final realTarget, :final propertyName) => (
       realTarget,
-      propertyName.element,
+      propertyName,
     ),
     _ => (null, null),
   };
   final type = target?.staticType;
-  return member is GetterElement &&
-          type != null &&
-          contextNamed(target) == ctx &&
-          onTop.isCheckpoint(member, type)
-      ? member.name
+  if (type is! InterfaceType || contextNamed(target) != ctx) return null;
+  final library = ctx.library;
+  final getter = switch (name?.element) {
+    final GetterElement read => read,
+    _ when name != null && library != null => type.lookUpGetter(
+      name.name,
+      library,
+    ),
+    _ => null,
+  };
+  return getter != null && onTop.isCheckpoint(getter, type)
+      ? getter.name
       : null;
 }
 

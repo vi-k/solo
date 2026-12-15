@@ -26,13 +26,13 @@ belongs to the plugin named alone, and of two to the one named first.
 
 The wait for the own queue is not a mark: what reports it depends on the
 set. Named alone, async_job_lints reports it as `bare_await`, and
-solo_lints as `await_own_queue` only. With both, the instances of both
-plugins run on Dart 3.13 and one on Dart 3.10, so `bare_await` there
-depends on the SDK and the order and is not compared.
+solo_lints as `await_own_queue` only. A line marked `rule by plugin` is
+reported by that plugin alone: the rules of the core know solo only under
+solo_lints.
 
-A line marked `rule by plugin` is reported by that plugin alone: the rules
-of the core know solo only under solo_lints. With both plugins it depends
-on the SDK and the order too, and is not compared.
+With both plugins named, the server runs the rules of the core of both, as
+on Dart 3.14, or only those of the plugin named last, as on Dart 3.10. The
+probe takes the diagnostics of either, whole, and no mixture of the two.
 
 When the diagnostics differ from the marks, the probe prints the other
 lines `dart analyze` gave: a plugin that did not load says why there.
@@ -123,26 +123,26 @@ def marks():
     return found
 
 
-def expected(plugins, marked):
-    """The (rule, line) pairs [plugins] report, and those not compared."""
+def expected(plugins, marked, running):
+    """The (rule, line) pairs [plugins] report.
+
+    The rules of the core run in the plugins of [running].
+    """
     owner = plugins[0]
     rules = CORE if plugins == ('async_job_lints',) else RULES
     pairs = []
-    unknown = set()
     for line, rule, how, plugin in marked:
         if rule == 'await_own_queue':
-            if len(plugins) == 2:
-                unknown.add(('bare_await', line))
-            pairs.append(
-                ('bare_await' if rules is CORE else 'await_own_queue', line))
+            if 'async_job_lints' in running:
+                pairs.append(('bare_await', line))
+            if 'solo_lints' in plugins:
+                pairs.append((rule, line))
         elif how == 'by':
-            if len(plugins) == 2:
-                unknown.add((rule, line))
-            elif plugin == owner:
+            if plugin in running:
                 pairs.append((rule, line))
         elif rule in rules and not (how == 'unless' and plugin == owner):
             pairs.append((rule, line))
-    return sorted(pairs), unknown
+    return sorted(pairs)
 
 
 def options(plugins, solo_lints):
@@ -219,10 +219,15 @@ def analyze(user):
 
 def compare(plugins, got, marked):
     """Whether [got] is what [plugins] should report; prints a mismatch."""
-    want, unknown = expected(plugins, marked)
-    got = [pair for pair in got if pair not in unknown]
-    if got == want:
+    ways = [expected(plugins, marked, plugins)]
+    if len(plugins) == 2:
+        ways.append(expected(plugins, marked, plugins[-1:]))
+    if got in ways:
         return True
+    # The nearer of the two ways shows what is wrong.
+    want = min(ways, key=lambda way: sum(
+        ((Counter(way) - Counter(got)) + (Counter(got) - Counter(way)))
+        .values()))
     print(f'  expected: {want}')
     print(f'  got:      {got}')
     # Counted, so that a pair reported twice shows as extra.

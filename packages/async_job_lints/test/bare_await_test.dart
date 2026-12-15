@@ -979,6 +979,20 @@ Future<void> body(DeskContext ctx) async {
     ['[[await]] other().value'],
   );
 
+  // A group held in a variable is asked about as it stands, not taken apart.
+  Future<void> test_group_in_a_variable() => assertAt(
+    '''
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  final both = Future.wait([own().value]);
+  await both;
+  final list = [own().value];
+  await Future.wait(list);
+}
+''',
+    ['[[await]] both', '[[await]] Future.wait(list)'],
+  );
+
   // One silenced future among those waited for together silences the wait:
   // the plugin on top names it at the same await.
   Future<void> test_silenced_wait_among_others() => assertAt(

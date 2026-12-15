@@ -12,11 +12,11 @@ final class FakeOnTop extends PluginOnTop {
   bool silencesWait(Expression waited, {required bool awaited}) =>
       awaited && waited.toSource().startsWith('own()');
 
-  /// `tick()` and `level` of `DeskContext`.
+  /// `tick()`, `level` and `tock` of `DeskContext`.
   @override
   bool isCheckpoint(Element member, DartType context) =>
       context.element?.name == 'DeskContext' &&
-      const {'tick', 'level'}.contains(member.name);
+      const {'tick', 'level', 'tock'}.contains(member.name);
 
   /// `later()` is started by hand, `queued()` by somebody else.
   @override
@@ -39,6 +39,8 @@ Future<int> commit() async => 1;
 
 abstract interface class DeskContext implements JobContext {
   int get level;
+
+  set level(int next);
 
   void tick();
 }

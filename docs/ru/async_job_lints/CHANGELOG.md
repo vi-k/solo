@@ -34,8 +34,9 @@
 - Ломающее для плагина поверх: `plugin_api.dart` больше не экспортирует
   распознаватели solo — `isSolo` и остальные по именам его типов,
   `isSoloMember`, `readsState`, `controllerAround`, `ownQueueCall`,
-  `queueCallOf`, `queueLaneOf`, `QueueLane`, `queuedBodyOf`, `isPoolField`,
-  `declaresLane` и `declaresQueueOwner`. solo_lints держит их у себя. Новые там
+  `queueLaneOf`, `QueueLane`, `queuedBodyOf`, `isPoolField`
+  и `declaresQueueOwner`: solo_lints держит их у себя и не экспортирует, —
+  а `queueCallOf` и `declaresLane` удалены. Новые в `plugin_api.dart`
   `PluginOnTop`, `contextNamed`, `isTypeFrom`, `jobContextOfMethod`,
   `finalLocalValue` и `waitedTogether` — future в `Future.wait([...])`
   и в литерале списка или записи перед `.wait`.

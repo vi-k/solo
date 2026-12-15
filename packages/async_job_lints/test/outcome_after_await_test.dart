@@ -745,6 +745,16 @@ class OutcomeAfterAwaitOnTopTest extends RuleTest {
   AbstractAnalysisRule get underTest =>
       OutcomeAfterAwait(onTop: const FakeOnTop());
 
+  // A call typed by a type parameter is not taken for one that makes a job.
+  Future<void> test_type_parameter() => assertAt('''
+$deskApi
+Future<void> run<T extends Job<int>>(T Function() queued) async {
+  final sent = queued();
+  await commit();
+  sent.ignoreFailure();
+}
+''', []);
+
   // The plugin answers for a job the type would take for a running one and
   // for a child somebody else starts; a job it does not know is left to the
   // type.

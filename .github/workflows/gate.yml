@@ -181,6 +181,11 @@ jobs:
       - name: Plugins
         run: timeout 900 python3 tool/plugin_probe.py
 
+      # And this says the probe knows a diagnostic that is gone or comes
+      # twice, with two plugins named too.
+      - name: The probe knows a wrong set of diagnostics
+        run: python3 -m unittest tool/plugin_probe_test.py
+
       # `git status --porcelain` rather than `git diff --exit-code`: the
       # latter compares what is tracked and says nothing about a file a step
       # created out of nothing.

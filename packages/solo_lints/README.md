@@ -160,15 +160,17 @@ is not seen, as with a lane from a getter, a lane the controller takes rather
 than declares by `lane(...)` or `pool(...)` in its constructor body, a lane
 declared in another file (a superclass there or another part of the library), a
 job from a field or a parameter, a body of a child or a handler of an
-accumulator, the rule is quiet. A job of the own queue held in a final local
-variable, `final job = sync(item);` and later `job.value`, or its future,
-`final outcome = sync(item).done;` and later `await outcome`, is a wait all the
-same, and so are the futures of `Future.wait([...])` and of a literal list or
-record before `.wait`; the rule reports such a wait at the wait. A job made by
-`job(...)` and held in a variable is left alone, since the body may start it
-itself, and so is `Future.wait` with `eagerError: true`, which a failure of
-another future may end. `bare_await`, which reports the other plain waits of a
-body, is quiet on the waits this rule reports. See
+accumulator, the rule is quiet. It is quiet too in a body that names its
+context `_`: name it there, and the rule sees the wait. A job of the own queue
+held in a final local variable, `final job = sync(item);` and later
+`job.value`, or its future, `final outcome = sync(item).done;` and later
+`await outcome`, is a wait all the same, and so are the futures of
+`Future.wait([...])` and of a literal list or record before `.wait`; the rule
+reports such a wait at the wait. A job made by `job(...)` and held in a
+variable is left alone, since the body may start it itself, and so is
+`Future.wait` with `eagerError: true`, which a failure of another future may
+end. `bare_await`, which reports the other plain waits of a body, is quiet on
+the waits this rule reports. See
 [Steps as children](https://github.com/vi-k/solo/blob/main/packages/solo/doc/mistakes.md#steps-as-children).
 
 ### key_per_request

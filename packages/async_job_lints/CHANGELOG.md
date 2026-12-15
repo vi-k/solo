@@ -34,11 +34,12 @@
 - Breaking for a plugin on top: `plugin_api.dart` no longer exports the
   recognizers of solo, `isSolo` and the others by the names of its types,
   `isSoloMember`, `readsState`, `controllerAround`, `ownQueueCall`,
-  `queueCallOf`, `queueLaneOf`, `QueueLane`, `queuedBodyOf`, `isPoolField`,
-  `declaresLane` and `declaresQueueOwner`. solo_lints holds them for itself.
-  New there are `PluginOnTop`, `contextNamed`, `isTypeFrom`,
-  `jobContextOfMethod`, `finalLocalValue` and `waitedTogether`, the futures of
-  `Future.wait([...])` and of a literal list or record before `.wait`.
+  `queueLaneOf`, `QueueLane`, `queuedBodyOf`, `isPoolField` and
+  `declaresQueueOwner`, which solo_lints holds for itself and does not export,
+  and `queueCallOf` and `declaresLane`, which are gone. New there are
+  `PluginOnTop`, `contextNamed`, `isTypeFrom`, `jobContextOfMethod`,
+  `finalLocalValue` and `waitedTogether`, the futures of `Future.wait([...])`
+  and of a literal list or record before `.wait`.
 - With this plugin named on code of solo, where the README has solo_lints named
   instead, four rules answer otherwise; under solo_lints they answer as before.
   `discarded_outcome` reports a dropped `done` of the own queue in a job body

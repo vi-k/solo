@@ -636,6 +636,20 @@ Future<void> body(DeskContext ctx) async {
     ['other().[[done]]', 'own().[[done]]'],
   );
 
+  // A done the function returns is reported without asking, and so is any in
+  // a body that does not name its context.
+  Future<void> test_what_is_not_asked() => assertAt(
+    '''
+$deskApi
+Future<void> arrow(DeskContext ctx) async => await own().done;
+
+final job = Job<void>((_) async {
+  await own().done;
+});
+''',
+    ['=> await own().[[done]]', '  await own().[[done]]'],
+  );
+
   // Outside a job body no job waits, and the plugin is not asked.
   Future<void> test_outside_a_body() => assertAt(
     '''

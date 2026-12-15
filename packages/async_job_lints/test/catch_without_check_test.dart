@@ -427,6 +427,34 @@ Future<void> body(DeskContext ctx) async {
     ['on [[Object]] {\n    final tick', 'on [[Object]] {\n    final wait'],
   );
 
+  // A method is asked about with the type the context is declared with, a
+  // getter with the one an `is` narrowed it to; a getter of a cascade in the
+  // block is not asked about.
+  Future<void> test_what_is_asked() => assertAt(
+    '''
+$deskApi
+Future<void> body(JobContext ctx) async {
+  if (ctx is! DeskContext) return;
+  try {
+    ctx.tick();
+  } on Object {
+    print('method');
+  }
+  try {
+    print(ctx.level);
+  } on Object {
+    print('getter');
+  }
+  try {
+    ctx..level;
+  } on Object {
+    print('cascade');
+  }
+}
+''',
+    ["on [[Object]] {\n    print('getter"],
+  );
+
   // A checkpoint of another context asks another job.
   Future<void> test_checkpoints_of_another_context() => assertAt(
     '''

@@ -215,6 +215,59 @@ Future<void> body(DeskContext ctx) async {
 }
 ''', []);
 
+  // A property is asked about by its getter where it is written too. The
+  // extension applied by its name hides the context.
+  Future<void> test_forms_of_a_property() => assertAt(
+    '''
+$deskApi
+extension Desk on DeskContext {
+  int get tock {
+    tick();
+    return 1;
+  }
+}
+
+Future<void> body(DeskContext ctx) async {
+  ctx.onDispose(() {
+    ctx.level++;
+    ctx.level = 1;
+    ctx..level;
+    print(ctx.tock);
+    print(Desk(ctx).tock);
+  });
+}
+''',
+    [
+      '[[ctx.level]]++',
+      '[[ctx.level]] = 1',
+      '[[..level]]',
+      'print([[ctx.tock]])',
+    ],
+  );
+
+  // The plugin adds checkpoints, not cleanups: one passed to an onDispose
+  // declared outside async_job and solo is not seen.
+  Future<void> test_registration_of_another_package() => assertAt(
+    '''
+import 'dart:async';
+
+import 'package:async_job/async_job.dart';
+
+abstract interface class DeskContext implements JobContext {
+  @override
+  void Function() onDispose(FutureOr<void> Function() disposer);
+
+  void tick();
+}
+
+Future<void> body(DeskContext ctx) async {
+  ctx.onDispose(() => ctx.tick());
+  ctx.onDiscard(() => ctx.tick());
+}
+''',
+    ['onDiscard(() => [[ctx.tick()]]'],
+  );
+
   // The members of another context run in the cleanup of this one as they do
   // anywhere.
   Future<void> test_members_of_another_context() => assertAt('''

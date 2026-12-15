@@ -178,7 +178,8 @@ resource behind, and the catch keeps its lines under an `// ignore:`. See
 [Catching errors of the operation](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/cancellation.md#catching-errors-of-the-operation).
 
 Under solo_lints `ctx.emit`, `ctx.state` and `ctx.stateAs` of a `SoloContext`
-are checkpoints as well, in the try block and in the catch.
+are checkpoints as well, in the try block and in the catch. A getter of a
+cascade in the try block, `ctx..state`, the rule does not see.
 
 The quick fix inserts `ctx.check();` as the first line of the catch.
 
@@ -330,13 +331,16 @@ whose `outcome`, `value` or `done` is read later in the same function, and when
 its declaration. A test that waits for a job only to look at it afterwards
 reads `job.outcome` after `await job.done;` and keeps the rule quiet that way.
 
-Under solo_lints the rule is also quiet in a job body on a `done` of a job of
-the own queue of a `Solo`, and on an awaited `done` of the own lane or pool of
-a `SoloLanes` from a body queued there. An awaited `done` there is a wait of
-the job for itself, a deadlock rather than a dropped failure, and solo_lints
-reports it as `await_own_queue` when the body is queued on the controller. A
-`done` of the own queue that is not awaited waits for nothing, and no rule
-reports it.
+Under solo_lints the rule is also quiet in a job body on a line that drops a
+`done` of a job of the own queue of a `Solo`, and on one that drops an awaited
+`done` of the own lane or pool of a `SoloLanes` from a body queued there. An
+awaited `done` there is a wait of the job for itself, a deadlock rather than a
+dropped failure, and solo_lints reports it as `await_own_queue` when the body
+is queued on the controller. A `done` of the own queue that is not awaited
+waits for nothing, and no rule reports it. A `done` the body returns,
+`(ctx) async => await save().done`, is reported by both rules, and in a body
+that names its context `_` this rule reports the line and `await_own_queue`
+does not: name the context there.
 
 The failure is answered for without anybody reading the outcome when the job is
 continued with `then` or a handle of `shared()`, when it runs under `ctx.run`
@@ -380,25 +384,29 @@ a read after the wait: read early and use the outcome. See
 
 The rule takes a local variable that is final or never assigned again, made by
 a call, without a cascade and without `await`, whose type is a `Job` of
-async_job or a subtype. It reports the first observation of the job, `done`,
-`value`, `ignoreFailure()`, `then` or `shared()`, when a wait stands between
-the declaration and it in the same function: `await`, `await for`, or `yield`
-in an `async*` function. The actions of `join`, `abandonable` and
-`uncancellable` count as the same function, since they run when the call is
-made. A `ChildJob`, such as a job of `Job.deferred`, does not run until it is
-started, so for it only a wait after `start()` counts. A `SoloJob` of solo is a
-`ChildJob` too, and the queue starts it: under solo_lints the waits after its
-declaration count, unless `job(...)` of the controller, a lane or a pool made
-it. A `late` job is made at the first read of its variable, so for it only a
-wait after that read counts; when the rule cannot tell that the read runs, as
-inside a branch, after `&&`, `||` or `??`, behind `?.` or `?[` or in another
-`late` initializer, it does not report the job. `await job.cancel()` of the job
-itself is not such a wait: its future ends before the failure is answered for.
-The members that do not observe the job, such as `outcome`, `isRunning`,
-`cancel()`, `whenFinished` and `start()`, do not stop the search. Any other use
-first, as an argument, `ctx.run(job)` included, an assignment, a return, an
-element of a collection or a variable captured by a closure, hands the job to
-code the rule does not follow, and the rule is quiet.
+async_job or a subtype, not a type parameter bounded by one. It reports the
+first observation of the job, `done`, `value`, `ignoreFailure()`, `then` or
+`shared()`, when a wait stands between the declaration and it in the same
+function: `await`, `await for`, or `yield` in an `async*` function. The actions
+of `join`, `abandonable` and `uncancellable` count as the same function, since
+they run when the call is made. A `ChildJob`, such as a job of `Job.deferred`,
+does not run until it is started, so for it only a wait after `start()` counts.
+A `SoloJob` of solo is a `ChildJob` too, and solo_lints takes it for a job the
+queue starts, so the waits after its declaration count, unless `job(...)` of
+the controller, a lane or a pool made it. A child made by `ctx.child` in a body
+of solo does not run until it is started either, but solo_lints does not tell
+it apart and reports a read of it after a wait and before `start()`, where it
+cannot have failed yet. A `late` job is made at the first read of its variable,
+so for it only a wait after that read counts; when the rule cannot tell that
+the read runs, as inside a branch, after `&&`, `||` or `??`, behind `?.` or
+`?[` or in another `late` initializer, it does not report the job.
+`await job.cancel()` of the job itself is not such a wait: its future ends
+before the failure is answered for. The members that do not observe the job,
+such as `outcome`, `isRunning`, `cancel()`, `whenFinished` and `start()`, do
+not stop the search. Any other use first, as an argument, `ctx.run(job)`
+included, an assignment, a return, an element of a collection or a variable
+captured by a closure, hands the job to code the rule does not follow, and the
+rule is quiet.
 
 The early read has a cost the rule does not hide. It marks the job observed, so
 if the function leaves before it awaits the outcome, by an exception, a
