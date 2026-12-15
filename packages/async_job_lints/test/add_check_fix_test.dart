@@ -236,4 +236,35 @@ final job = Job<void>((ctx) async {
   await step();
 });
 ''', 'on [[Object]] {');
+
+  // A variable of a pattern stands for the name too, in `if case` and in a
+  // case of `switch`: the check would go to it. Task 23 of the tracker.
+  Future<void> test_pattern_variable_named_as_the_context() => assertNoFix('''
+$_hardware
+Future<void> body(JobContext? ctx, Object label) async {
+  final own = ctx;
+  if (label case String ctx) {
+    try {
+      await own?.join(hw.open);
+    } on Object {
+      print(ctx);
+    }
+  }
+}
+''', 'on [[Object]] {');
+
+  Future<void> test_case_variable_named_as_the_context() => assertNoFix('''
+$_hardware
+final job = Job<void>((ctx) async {
+  final own = ctx;
+  switch ('open' as Object) {
+    case String ctx:
+      try {
+        await own.join(hw.open);
+      } on Object {
+        print(ctx);
+      }
+  }
+});
+''', 'on [[Object]] {');
 }

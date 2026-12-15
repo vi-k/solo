@@ -4,6 +4,7 @@
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:async_job_lints/src/rules/bare_await.dart';
+import 'package:test/test.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
 
 import 'support/fake_on_top.dart';
@@ -13,6 +14,7 @@ void main() {
   defineReflectiveSuite(() {
     defineReflectiveTests(BareAwaitTest);
     defineReflectiveTests(BareAwaitOnTopTest);
+    defineReflectiveTests(BareAwaitAskedTest);
   });
 }
 
@@ -1029,4 +1031,73 @@ Future<void> body(DeskContext ctx) async {
 ''',
     ['[[await]] Future.wait([other().value, other()'],
   );
+}
+
+/// What [BareAwait] asks the plugin on top, and in which order.
+@reflectiveTest
+class BareAwaitAskedTest extends RuleTest {
+  final onTop = RecordingOnTop();
+
+  @override
+  AbstractAnalysisRule get underTest => BareAwait(onTop: onTop);
+
+  // The futures of a group are asked about in their order, each before the
+  // group, and the asking stops at the first that is silenced. Task 23 of
+  // the tracker.
+  Future<void> test_group_in_order() async {
+    await assertAt('''
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  await Future.wait([other().value, own().value, later().value]);
+}
+''', []);
+    expect(onTop.questions, [
+      'silencesWait(other().value, awaited: true) -> false',
+      'silencesWait(own().value, awaited: true) -> true',
+    ]);
+  }
+
+  // A group named twice at each level is asked about once per group: taken
+  // apart anew each time, the questions would double at every level. Task
+  // 23 of the tracker.
+  Future<void> test_group_named_again_at_every_level() async {
+    await assertAt(
+      '''
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  final a0 = Future.wait<void>([other().done]);
+  final a1 = Future.wait<void>([a0, a0]);
+  final a2 = Future.wait<void>([a1, a1]);
+  final a3 = Future.wait<void>([a2, a2]);
+  final a4 = Future.wait<void>([a3, a3]);
+  final a5 = Future.wait<void>([a4, a4]);
+  final a6 = Future.wait<void>([a5, a5]);
+  final a7 = Future.wait<void>([a6, a6]);
+  final a8 = Future.wait<void>([a7, a7]);
+  final a9 = Future.wait<void>([a8, a8]);
+  final a10 = Future.wait<void>([a9, a9]);
+  final a11 = Future.wait<void>([a10, a10]);
+  final a12 = Future.wait<void>([a11, a11]);
+  await a12;
+}
+''',
+      ['[[await]] a12'],
+    );
+    expect(onTop.questions, [
+      'silencesWait(other().done, awaited: true) -> false',
+      'silencesWait(a0, awaited: true) -> false',
+      'silencesWait(a1, awaited: true) -> false',
+      'silencesWait(a2, awaited: true) -> false',
+      'silencesWait(a3, awaited: true) -> false',
+      'silencesWait(a4, awaited: true) -> false',
+      'silencesWait(a5, awaited: true) -> false',
+      'silencesWait(a6, awaited: true) -> false',
+      'silencesWait(a7, awaited: true) -> false',
+      'silencesWait(a8, awaited: true) -> false',
+      'silencesWait(a9, awaited: true) -> false',
+      'silencesWait(a10, awaited: true) -> false',
+      'silencesWait(a11, awaited: true) -> false',
+      'silencesWait(a12, awaited: true) -> false',
+    ]);
+  }
 }

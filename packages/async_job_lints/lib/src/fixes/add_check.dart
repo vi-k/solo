@@ -12,8 +12,9 @@ import '../context.dart';
 /// `catch_without_check`, with `ctx` the context of the job body, or
 /// `ctx?.check();` when the context may be `null`.
 ///
-/// Where the name of the context stands for something else at the catch,
-/// there is no fix.
+/// Where the body declares the name of the context again, in a variable, a
+/// pattern, a parameter or a local function, there is no fix: the name may
+/// stand for something else at the catch.
 class AddCheck extends ResolvedCorrectionProducer {
   static const _kind = FixKind(
     'async_job_lints.fix.addCheck',
@@ -50,8 +51,7 @@ class AddCheck extends ResolvedCorrectionProducer {
     final ctx = _context;
     if (clause == null || ctx == null) return;
     // At the top of the block the name may stand for something else, and
-    // so it may in a function declared in the body around the catch.
-    if (_namesIn(clause).contains(ctx.displayName)) return;
+    // so it may anywhere the body declares it again.
     if (_shadowedAround(clause, ctx)) return;
     final block = clause.body;
     final open = block.leftBracket;
@@ -83,68 +83,25 @@ class AddCheck extends ResolvedCorrectionProducer {
       ? '${ctx.displayName}?'
       : ctx.displayName;
 
-  /// Whether the name of [ctx] stands for something else somewhere between
-  /// the body of [ctx] and [clause]: a parameter of a function declared in
-  /// the body, a variable of a loop or a catch around, or a declaration in a
-  /// block around.
+  /// Whether the name of [ctx] is declared again anywhere in the body of
+  /// [ctx] around [clause]: a parameter, a variable, a variable of a pattern,
+  /// of a loop or of a catch, or a local function. Where it may stand for
+  /// something else at the catch, no fix is offered rather than a wrong one.
   static bool _shadowedAround(CatchClause clause, Element ctx) {
-    final name = ctx.displayName;
-    for (var at = clause.parent; at != null; at = at.parent) {
-      final declared = switch (at) {
-        FunctionExpression(:final parameters) => {
-          for (final parameter in parameters?.parameters ?? const [])
-            if (parameter.declaredFragment?.element != ctx)
-              ?parameter.name?.lexeme,
-        },
-        Block(:final statements) => _namesOf(statements),
-        ForStatement(
-          forLoopParts: ForEachPartsWithDeclaration(:final loopVariable),
-        ) =>
-          {loopVariable.name.lexeme},
-        ForStatement(
-          forLoopParts: ForPartsWithDeclarations(:final variables),
-        ) =>
-          {for (final variable in variables.variables) variable.name.lexeme},
-        final CatchClause around => _namesIn(around),
-        _ => const <String>{},
+    for (AstNode? at = clause; at != null; at = at.parent) {
+      final first = switch (at) {
+        MethodDeclaration(:final parameters) ||
+        FunctionExpression(
+          :final parameters,
+        ) => parameters?.parameters.firstOrNull?.declaredFragment?.element,
+        _ => null,
       };
-      if (declared.contains(name)) return true;
-      // The search ends at the body of [ctx].
-      if (at is MethodDeclaration) return false;
-      if (at is FunctionExpression &&
-          at.parameters?.parameters.firstOrNull?.declaredFragment?.element ==
-              ctx) {
-        return false;
-      }
+      if (first != ctx) continue;
+      final declarations = _Declarations(ctx);
+      at.accept(declarations);
+      return declarations.found;
     }
     return false;
-  }
-
-  /// The names [clause] declares where the check goes: its parameters and
-  /// the declarations directly in its block.
-  static Set<String> _namesIn(CatchClause clause) => {
-    ?clause.exceptionParameter?.name.lexeme,
-    ?clause.stackTraceParameter?.name.lexeme,
-    ..._namesOf(clause.body.statements),
-  };
-
-  /// The names [statements] declare directly.
-  static Set<String> _namesOf(Iterable<Statement> statements) {
-    final names = <String>{};
-    for (final statement in statements) {
-      switch (statement) {
-        case VariableDeclarationStatement(:final variables):
-          names.addAll(variables.variables.map((v) => v.name.lexeme));
-        case FunctionDeclarationStatement(:final functionDeclaration):
-          names.add(functionDeclaration.name.lexeme);
-        case PatternVariableDeclarationStatement(:final declaration):
-          final finder = _PatternNames();
-          declaration.pattern.accept(finder);
-          names.addAll(finder.names);
-        default:
-      }
-    }
-    return names;
   }
 
   /// Whether [offset] is on the line of [open].
@@ -155,13 +112,53 @@ class AddCheck extends ResolvedCorrectionProducer {
   }
 }
 
-/// Collects the names of the variables a pattern declares.
-class _PatternNames extends RecursiveAstVisitor<void> {
-  final names = <String>{};
+/// Finds a declaration of the name of [ctx] other than [ctx] itself.
+class _Declarations extends RecursiveAstVisitor<void> {
+  final Element ctx;
+
+  bool found = false;
+
+  _Declarations(this.ctx);
+
+  void _check(Token? name, Element? element) {
+    if (name?.lexeme == ctx.displayName && element != ctx) found = true;
+  }
+
+  @override
+  void visitFormalParameterList(FormalParameterList node) {
+    for (final parameter in node.parameters) {
+      _check(parameter.name, parameter.declaredFragment?.element);
+    }
+    super.visitFormalParameterList(node);
+  }
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    _check(node.name, node.declaredFragment?.element);
+    super.visitVariableDeclaration(node);
+  }
 
   @override
   void visitDeclaredVariablePattern(DeclaredVariablePattern node) {
-    names.add(node.name.lexeme);
+    _check(node.name, node.declaredFragment?.element);
     super.visitDeclaredVariablePattern(node);
+  }
+
+  @override
+  void visitDeclaredIdentifier(DeclaredIdentifier node) {
+    _check(node.name, node.declaredFragment?.element);
+    super.visitDeclaredIdentifier(node);
+  }
+
+  @override
+  void visitCatchClauseParameter(CatchClauseParameter node) {
+    _check(node.name, node.declaredFragment?.element);
+    super.visitCatchClauseParameter(node);
+  }
+
+  @override
+  void visitFunctionDeclaration(FunctionDeclaration node) {
+    _check(node.name, node.declaredFragment?.element);
+    super.visitFunctionDeclaration(node);
   }
 }

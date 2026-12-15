@@ -198,7 +198,51 @@ QueueLane _laneAgainst(Element lane, AstNode waited) {
 /// `job` when the wait is for a job, and `held` when a final local variable
 /// declared earlier holds the job or the future, `final job = sync(1);` and
 /// then `job.value`, or `final outcome = sync(1).done;` and then `outcome`.
+///
+/// A held call is taken only when the job body that waits makes it, in its
+/// own lines or in the actions and cleanup of its context: a call outside
+/// the body was made before the job was queued, and its job runs first.
 ({MethodInvocation call, bool job, bool held})? queueWaitOf(Expression waited) {
+  final wait = _queueWaitOf(waited);
+  if (wait == null || !wait.held) return wait;
+  return identical(_jobBodyAround(wait.call), _jobBodyAround(waited))
+      ? wait
+      : null;
+}
+
+/// The job body of the queued job [node] runs in: the nearest function with
+/// a context that encloses it, through the actions of waiting members of a
+/// context and its cleanup, and through the body of a child given to a call
+/// on a context, which runs in its parent's job; `null` past any other
+/// function.
+AstNode? _jobBodyAround(AstNode node) {
+  for (var at = node.parent; at != null; at = at.parent) {
+    if (at is MethodDeclaration) {
+      return jobContextOfMethod(at, wildcard: true) == null ? null : at;
+    }
+    if (at is! FunctionExpression) continue;
+    if (jobContextOf(at, wildcard: true) != null) {
+      if (!_givenToAContext(at)) return at;
+      continue;
+    }
+    if (waitingContext(at) == null && cleanupContext(at) == null) return null;
+  }
+  return null;
+}
+
+/// Whether [body] is an argument of a call on a context, `ctx.child(...)`.
+bool _givenToAContext(FunctionExpression body) {
+  final parent = body.parent;
+  final list = parent is ArgumentList ? parent : parent?.parent;
+  final call = list?.parent;
+  return list is ArgumentList &&
+      call is MethodInvocation &&
+      isJobContext(call.realTarget?.staticType);
+}
+
+({MethodInvocation call, bool job, bool held})? _queueWaitOf(
+  Expression waited,
+) {
   var node = waited.unParenthesized;
   var held = false;
   if (node is SimpleIdentifier) {
@@ -579,7 +623,19 @@ class _References extends RecursiveAstVisitor<void> {
 /// controller, on the context of a body queued here or on a lane field, or
 /// to no call, rather than to another controller's `enqueue`; with the lane
 /// when it is given to `enqueue` of a lane field, a pool field included.
+///
+/// A body kept in a local variable or declared as a local function is given
+/// where its name is: each place must be an argument of a call that queues
+/// it here.
 ({Element ctx, Element? lane})? _queuedHere(Expression body, Element ctx) {
+  final kept = switch (body.parent) {
+    VariableDeclaration(:final initializer, :final declaredFragment)
+        when identical(initializer, body) =>
+      declaredFragment?.element,
+    FunctionDeclaration(:final declaredFragment) => declaredFragment?.element,
+    _ => null,
+  };
+  if (kept != null) return _queuedWhereNamed(kept, body, ctx);
   // A body is a positional argument or, by its name, a named one.
   final parent = body.parent;
   final list = parent is ArgumentList ? parent : parent?.parent;
@@ -604,6 +660,33 @@ class _References extends RecursiveAstVisitor<void> {
   }
   if (_laneField(target) == null) return null;
   return (ctx: ctx, lane: _laneQueuedBy(call));
+}
+
+/// [body], kept under the local name [kept], with its context [ctx] when
+/// every place the name is given to a call queues it here, as [_queuedHere]
+/// tells; with the lane when all of them queue it in the same one.
+///
+/// A name never named again is given to no call; a name read in any other
+/// way is not seen as queued.
+({Element ctx, Element? lane})? _queuedWhereNamed(
+  Element kept,
+  Expression body,
+  Element ctx,
+) {
+  final uses = _References(kept);
+  (body.thisOrAncestorOfType<FunctionBody>()?.parent ?? body.root).accept(uses);
+  ({Element ctx, Element? lane})? queued;
+  for (final use in uses.found) {
+    final parent = use.parent;
+    final list = parent is ArgumentList ? parent : parent?.parent;
+    if (list is! ArgumentList || list.parent is! MethodInvocation) return null;
+    final here = _queuedHere(use, ctx);
+    if (here == null) return null;
+    queued = queued == null || queued.lane == here.lane
+        ? here
+        : (ctx: ctx, lane: null);
+  }
+  return queued ?? (ctx: ctx, lane: null);
 }
 
 /// Whether [call] brings a job of this controller: it is itself `enqueue`,

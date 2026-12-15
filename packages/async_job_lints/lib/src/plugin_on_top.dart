@@ -27,20 +27,23 @@ base class PluginOnTop {
   /// expression that stands there.
   ///
   /// `discarded_outcome` asks about a `done` that is a statement of its own
-  /// in a body that names its context, with [awaited] `false` when nothing
-  /// awaits it; elsewhere it asks [silencesOutcome].
+  /// where the nearest context around is named, with [awaited] `false` when
+  /// nothing awaits it; where that context is `_`, and for a `done` a body
+  /// returns, it asks [silencesOutcome].
   bool silencesWait(Expression waited, {required bool awaited}) => false;
 
   /// Whether `discarded_outcome` keeps quiet on the `done` [waited] that a
   /// job body drops where the body does not name its context, or that a body
   /// returns, because the plugin reports the wait itself.
   ///
-  /// The rule asks about a `done` that is a statement of its own in a body
-  /// whose context is `_`, with [awaited] `false` when nothing awaits it, and
-  /// about a `done` a body returns, `async => job.done` or
-  /// `async => await job.done`, with [awaited] `true`: the job awaits what
-  /// its body returns. A function that is not a body itself, a local one in a
-  /// body included, does not ask. By default the answer is [silencesWait]'s.
+  /// The rule asks about a `done` that is a statement of its own where the
+  /// nearest context around is `_`, with [awaited] `false` when nothing
+  /// awaits it: in a local function without a context of its own, the
+  /// context of the body around counts. It asks too about a `done` a body
+  /// returns, `async => job.done` or `async => await job.done`, with
+  /// [awaited] `true`: the job awaits what its body returns; a `done` that a
+  /// function which is not a body returns, a local one in a body included,
+  /// is not asked about. By default the answer is [silencesWait]'s.
   bool silencesOutcome(Expression waited, {required bool awaited}) =>
       silencesWait(waited, awaited: awaited);
 

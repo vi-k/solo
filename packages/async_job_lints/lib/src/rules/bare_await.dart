@@ -136,9 +136,18 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// Whether the plugin on top silences the wait for [waited], or for one of
   /// the futures it waits for together: it names such a future at the same
   /// `await`.
-  bool _silenced(Expression waited) =>
-      waitedTogether(waited).any(_silenced) ||
-      rule.onTop.silencesWait(waited, awaited: true);
+  ///
+  /// A variable named again, `Future.wait([group, group])`, is asked about
+  /// once: had it been silenced, the asking would have stopped there.
+  bool _silenced(Expression waited, [Set<Object>? seen]) {
+    seen ??= {};
+    final key = waited is SimpleIdentifier ? waited.element ?? waited : waited;
+    if (!seen.add(key)) return false;
+    return waitedTogether(
+          waited,
+        ).any((part) => _silenced(part.unParenthesized, seen)) ||
+        rule.onTop.silencesWait(waited, awaited: true);
+  }
 
   @override
   void visitExpressionFunctionBody(ExpressionFunctionBody node) =>

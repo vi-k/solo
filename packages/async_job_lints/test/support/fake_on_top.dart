@@ -42,6 +42,39 @@ final class NamedOnlyOnTop extends PluginOnTop {
   bool silencesOutcome(Expression waited, {required bool awaited}) => false;
 }
 
+/// [FakeOnTop] that writes down each question it is asked, with its answer,
+/// in the order the rules ask them.
+final class RecordingOnTop extends PluginOnTop {
+  final List<String> questions = [];
+
+  @override
+  bool silencesWait(Expression waited, {required bool awaited}) => _note(
+    'silencesWait(${waited.toSource()}, awaited: $awaited)',
+    const FakeOnTop().silencesWait(waited, awaited: awaited),
+  );
+
+  @override
+  bool silencesOutcome(Expression waited, {required bool awaited}) => _note(
+    'silencesOutcome(${waited.toSource()}, awaited: $awaited)',
+    const FakeOnTop().silencesOutcome(waited, awaited: awaited),
+  );
+
+  @override
+  bool isCheckpoint(Element member, DartType context) =>
+      const FakeOnTop().isCheckpoint(member, context);
+
+  @override
+  bool? startsLater(Expression made) => _note(
+    'startsLater(${made.toSource()})',
+    const FakeOnTop().startsLater(made),
+  );
+
+  T _note<T>(String question, T answer) {
+    questions.add('$question -> $answer');
+    return answer;
+  }
+}
+
 /// The code of a package [FakeOnTop] is written for, with a context and jobs
 /// of its own.
 const deskApi = '''

@@ -13,6 +13,7 @@ void main() {
   defineReflectiveSuite(() {
     defineReflectiveTests(OutcomeAfterAwaitTest);
     defineReflectiveTests(OutcomeAfterAwaitOnTopTest);
+    defineReflectiveTests(OutcomeAfterAwaitAskedTest);
   });
 }
 
@@ -798,4 +799,41 @@ Future<void> run() async {
 ''',
     ['sent.[[ignoreFailure]]', 'started.[[ignoreFailure]]'],
   );
+}
+
+/// What [OutcomeAfterAwait] asks the plugin on top.
+@reflectiveTest
+class OutcomeAfterAwaitAskedTest extends RuleTest {
+  final onTop = RecordingOnTop();
+
+  @override
+  AbstractAnalysisRule get underTest => OutcomeAfterAwait(onTop: onTop);
+
+  // A call typed by a type parameter is asked about only when the bound is a
+  // job: one without such a bound makes no job, even where its value is
+  // observed by a member of the same name. Task 23 of the tracker.
+  Future<void> test_type_parameter() async {
+    await assertAt(
+      '''
+$deskApi
+abstract interface class Ticket {
+  void ignoreFailure();
+}
+
+Future<void> run<T extends Job<int>, A extends Ticket>(
+  T Function() queued,
+  A Function() any,
+) async {
+  final sent = queued();
+  await commit();
+  sent.ignoreFailure();
+  final other = any();
+  await commit();
+  other.ignoreFailure();
+}
+''',
+      ['sent.[[ignoreFailure]]'],
+    );
+    expect(onTop.questions, ['startsLater(queued()) -> null']);
+  }
 }

@@ -184,8 +184,9 @@ with `ctx.state++` or `ctx.state += 1` reads the state and asks the job; one
 that begins with `ctx.state = 1` only writes it and is reported.
 
 The quick fix inserts `ctx.check();` as the first line of the catch, or
-`ctx?.check();` where the context may be `null`. Where the name of the context
-stands for something else at the catch, there is no fix.
+`ctx?.check();` where the context may be `null`. Where the body declares the
+name of the context again, in a variable, a pattern, a parameter or a local
+function, there is no fix: the name may stand for something else at the catch.
 
 ### async_on_cancel
 

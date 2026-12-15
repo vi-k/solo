@@ -1,5 +1,8 @@
 ## Unreleased
 
+- `discarded_outcome` asks about a `done` dropped in a local function with a
+  context of its own as that context says, named or `_`, not as the body around
+  does.
 - `discarded_outcome` asks the plugin on top a new question,
   `PluginOnTop.silencesOutcome`, about a `done` in a body that names its
   context `_` and about a `done` a body returns, as awaited; it reported those
@@ -9,14 +12,16 @@
 - `waitedTogether` takes a group, a list or a record held in a final local
   variable of the same function, a list only where the wait is the one place
   its variable is named, `.wait` on a name, an element `?future`, and an
-  `eagerError` given by a constant `false`. `bare_await` asks the plugin on top
-  about the futures of such groups one by one.
+  `eagerError` given by a constant `false`; a variable holding another such
+  variable, `final b = a;`, is followed to the group. `bare_await` asks the
+  plugin on top about the futures of such groups one by one, about a variable
+  named again only once.
 - `catch_without_check` sees a getter read in a cascade or with `?.` in the try
   block, and takes a catch that begins with `ctx.state++` or a compound
   assignment of a getter the plugin on top names for one that asks the job; a
   plain write is still reported. The quick fix writes `ctx?.check();` for a
-  context that may be `null`, and is not offered where the name of the context
-  stands for something else between the body and the catch.
+  context that may be `null`, and is not offered where the body declares the
+  name of the context again.
 - `ctx_in_cleanup` looks into a cleanup passed to a cleanup member of
   `JobContext` that a context of the user's own declares again.
 - `outcome_after_await` takes a call typed by a type parameter bounded by a

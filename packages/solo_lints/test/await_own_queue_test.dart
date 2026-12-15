@@ -3,6 +3,7 @@
 
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:solo_lints/src/rules/await_own_queue.dart';
+import 'package:test/test.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
 
 import 'support/rule_base.dart';
@@ -32,8 +33,10 @@ final class Syncer extends Solo<int> {
 
 @reflectiveTest
 class AwaitOwnQueueTest extends RuleTest {
+  final awaitOwnQueue = AwaitOwnQueue();
+
   @override
-  AbstractAnalysisRule get underTest => AwaitOwnQueue();
+  AbstractAnalysisRule get underTest => awaitOwnQueue;
 
   Future<void> test_mistakes_page_wrong() => assertAt(
     '''
@@ -267,6 +270,169 @@ $_syncer
       'await [[mixed]]',
     ],
   );
+
+  // A body kept in a variable or declared as a local function is queued
+  // where it is given: to another controller, it runs there, whether it
+  // names its context or not; to this one, it waits for itself. Task 23 of
+  // the tracker.
+  Future<void> test_body_kept_before_it_is_given() => assertAt(
+    '''
+import 'dart:async';
+$_syncer
+  late final Syncer other;
+
+  Job<void> theirs() {
+    final body = (SoloContext<int, int> _) async {
+      await sync(1).done;
+    };
+    return other.enqueue<int, void>(body);
+  }
+
+  Job<void> theirsNamed() {
+    Future<void> body(SoloContext<int, int> ctx) async {
+      await sync(2).done;
+    }
+
+    return other.enqueue<int, void>(body);
+  }
+
+  Job<void> mine() {
+    final body = (SoloContext<int, int> _) async {
+      await sync(3).done;
+    };
+    return enqueue<int, void>(body);
+  }
+
+  Job<void> relayed() {
+    final body = (SoloContext<int, int> _) async {
+      await sync(4).done;
+    };
+    final copy = body;
+    return other.enqueue<int, void>(copy);
+  }
+
+  late Future<void> Function(SoloContext<int, int>) handler;
+
+  void kept() {
+    final body = (SoloContext<int, int> _) async {
+      await sync(5).done;
+    };
+    handler = body;
+  }
+}
+''',
+    ['[[sync(3)]]'],
+  );
+
+  // A group named twice at each level is taken apart once per group:
+  // taken apart anew each time, the steps would double at every level. Task
+  // 23 of the tracker.
+  Future<void> test_group_named_again_at_every_level() async {
+    await assertAt(
+      '''
+import 'dart:async';
+$_syncer
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    final a0 = Future.wait<void>([sync(1).done]);
+    final a1 = Future.wait<void>([a0, a0]);
+    final a2 = Future.wait<void>([a1, a1]);
+    final a3 = Future.wait<void>([a2, a2]);
+    final a4 = Future.wait<void>([a3, a3]);
+    final a5 = Future.wait<void>([a4, a4]);
+    final a6 = Future.wait<void>([a5, a5]);
+    final a7 = Future.wait<void>([a6, a6]);
+    final a8 = Future.wait<void>([a7, a7]);
+    final a9 = Future.wait<void>([a8, a8]);
+    final a10 = Future.wait<void>([a9, a9]);
+    final a11 = Future.wait<void>([a10, a10]);
+    final a12 = Future.wait<void>([a11, a11]);
+    await a12;
+  });
+}
+''',
+      ['await [[a12]]'],
+    );
+    expect(awaitOwnQueue.steps, lessThan(3 * 13));
+  }
+
+  // A group, a list or a record held under a second name is waited for all
+  // the same; a list changed through the second name is not taken. Task 23
+  // of the tracker.
+  Future<void> test_held_under_a_second_name() => assertAt(
+    '''
+import 'dart:async';
+$_syncer
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    final a = Future.wait([sync(1).value]);
+    final b = a;
+    await b;
+    final xs = [sync(2).value];
+    final ys = xs;
+    await ys.wait;
+    final r = (sync(3).value, sync(4).done);
+    final pair = r;
+    await pair.wait;
+    final first = [sync(5).value];
+    final second = first;
+    second.clear();
+    await Future.wait(second);
+    final third = [sync(6).value];
+    third.clear();
+    final fourth = third;
+    await Future.wait(fourth);
+  });
+}
+''',
+    ['await [[b]]', 'await [[ys.wait]]', 'await [[pair.wait]]'],
+  );
+
+  // A job the body queues itself and waits for in an action of `join` waits
+  // for itself, held in a group or not. Task 23 of the tracker.
+  Future<void> test_held_group_waited_in_an_action() => assertAt(
+    '''
+import 'dart:async';
+$_syncer
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    final early = sync(1).value;
+    await ctx.join(() async {
+      final both = Future.wait([early]);
+      await both;
+    });
+  });
+}
+''',
+    ['await [[both]]'],
+  );
+
+  // A future of a job queued before the body, held in a variable outside it,
+  // ends whether the body names its context or not, and whether a list holds
+  // it as `?early`. Task 23 of the tracker.
+  Future<void> test_held_outside_the_body() => assertAt('''
+import 'dart:async';
+$_syncer
+  Job<void> run() {
+    final done = sync(1).done;
+    return enqueue<int, void>((_) async {
+      await done;
+    });
+  }
+
+  Job<void> named() {
+    final done = sync(2).done;
+    return enqueue<int, void>((ctx) async {
+      await done;
+    });
+  }
+
+  Job<void> together() {
+    final Future<String>? early = sync(3).value;
+    return enqueue<int, void>((ctx) async {
+      await Future.wait([?early]);
+      await [?early].wait;
+    });
+  }
+}
+''', []);
 
   // A future started outside the body waits for work queued before the job,
   // a group declared outside the body is not taken apart, and a list read

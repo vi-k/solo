@@ -35,6 +35,31 @@ class BareAwaitOnSoloTest extends RuleTest {
 
   Future<void> test_own_queue() => assertAt(_ownQueue, []);
 
+  // A future of a job queued before the body is no wait for the own queue:
+  // the group holding it with work of another kind is a bare wait. Task 23
+  // of the tracker.
+  Future<void> test_group_with_a_job_queued_before() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+final class Syncer extends Solo<int> {
+  Syncer() : super(0);
+
+  Job<String> sync(int item) =>
+      enqueueJob(job<int, String>((ctx) async => item.toString()));
+
+  Job<void> run(Future<int> remote) {
+    final early = sync(1).value;
+    return enqueue<int, void>((ctx) async {
+      final both = Future.wait([early, remote]);
+      await both;
+    });
+  }
+}
+''',
+    ['[[await]] both'],
+  );
+
   // A group held in a variable is taken apart only in the function that
   // declares it: the body of a child that waits for a group of its parent
   // waits bare, as it did before. Task 23 of the tracker.
@@ -679,6 +704,37 @@ final class Desk extends Solo<int> {
   });
 }
 ''', []);
+
+  // A local function with a context of its own named `_`, given to another
+  // controller from a body that names its context, drops the outcome: the
+  // nearest context counts, not the one of the body around. Task 23 of the
+  // tracker.
+  Future<void> test_local_body_without_a_name_in_a_named_body() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+Future<int> commit() async => 1;
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  late final Desk other;
+
+  Job<void> save() => enqueue<int, void>((ctx) async {
+    await ctx.join(commit);
+  });
+
+  Job<void> relay() => enqueue<int, void>((ctx) async {
+    Future<void> local(SoloContext<int, int> _) async {
+      save().done;
+    }
+
+    other.enqueue<int, void>(local);
+  });
+}
+''',
+    ['save().[[done]]'],
+  );
 
   // A body that does not name its context, and a done a body returns: the
   // rule keeps quiet only where await_own_queue reports the deadlock, and

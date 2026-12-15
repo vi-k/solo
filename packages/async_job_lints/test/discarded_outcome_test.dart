@@ -3,6 +3,7 @@
 
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:async_job_lints/src/rules/discarded_outcome.dart';
+import 'package:test/test.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
 
 import 'support/fake_on_top.dart';
@@ -13,6 +14,7 @@ void main() {
     defineReflectiveTests(DiscardedOutcomeTest);
     defineReflectiveTests(DiscardedOutcomeOnTopTest);
     defineReflectiveTests(DiscardedOutcomeNamedOnlyTest);
+    defineReflectiveTests(DiscardedOutcomeAskedTest);
   });
 }
 
@@ -706,4 +708,41 @@ final job = Job<void>((_) async {
 ''',
     ['=> await own().[[done]]', '  await own().[[done]];\n});'],
   );
+}
+
+/// What [DiscardedOutcome] asks the plugin on top.
+@reflectiveTest
+class DiscardedOutcomeAskedTest extends RuleTest {
+  final onTop = RecordingOnTop();
+
+  @override
+  AbstractAnalysisRule get underTest => DiscardedOutcome(onTop: onTop);
+
+  // A body that does not name its context asks about an outcome it drops
+  // without a wait too, as not awaited; so does a local function with a
+  // context of its own named `_` in a body that names its context. Task 23
+  // of the tracker.
+  Future<void> test_unnamed_context_not_awaited() async {
+    await assertAt(
+      '''
+$deskApi
+final job = Job<void>((_) async {
+  own().done;
+});
+
+Future<void> named(DeskContext ctx) async {
+  Future<void> local(DeskContext _) async {
+    other().done;
+  }
+
+  await local(ctx);
+}
+''',
+      ['own().[[done]]', 'other().[[done]]'],
+    );
+    expect(onTop.questions, [
+      'silencesOutcome(own().done, awaited: false) -> false',
+      'silencesOutcome(other().done, awaited: false) -> false',
+    ]);
+  }
 }

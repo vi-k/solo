@@ -69,11 +69,15 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
     if (!_isOutcomeFuture(dropped.staticType)) return;
     // A plugin on top may name the wait itself, where the job waits for
-    // its own queue. A body that does not name its context is asked apart.
-    if (bodyContextAround(node) != null) {
-      if (rule.onTop.silencesWait(dropped, awaited: awaited)) return;
-    } else if (bodyContextAround(node, wildcard: true) != null) {
-      if (rule.onTop.silencesOutcome(dropped, awaited: awaited)) return;
+    // its own queue. A body that does not name its context is asked apart:
+    // the nearest context around counts, a local function's own `_` too.
+    final ctx = bodyContextAround(node, wildcard: true);
+    if (ctx != null) {
+      final named = bodyContextAround(node) == ctx;
+      final silenced = named
+          ? rule.onTop.silencesWait(dropped, awaited: awaited)
+          : rule.onTop.silencesOutcome(dropped, awaited: awaited);
+      if (silenced) return;
     }
     _check(dropped);
   }

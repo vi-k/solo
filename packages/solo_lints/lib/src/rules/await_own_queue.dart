@@ -59,6 +59,11 @@ class AwaitOwnQueue extends MultiAnalysisRule {
             'for itself.',
       );
 
+  /// How many futures of groups the rule has taken apart, the waits
+  /// themselves included: a test reads it to see that a group named again
+  /// is not taken apart again.
+  int steps = 0;
+
   @override
   List<DiagnosticCode> get diagnosticCodes => const [code, laneCode, poolCode];
 
@@ -111,11 +116,16 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// Checks [node], waited for at [wait] directly or, [held], as a part of a
   /// group held in a variable.
   void _checkIn(_Wait wait, Expression node, {required bool held}) {
+    rule.steps++;
     // Futures waited for together: each of them is waited for. A group held
-    // in a variable gives futures outside [node], reported at the wait once.
+    // in a variable gives futures outside [node], reported at the wait once;
+    // a variable named again is taken apart once.
     for (final part in waitedTogether(node)) {
       final inside = part.offset >= node.offset && part.end <= node.end;
-      _checkIn(wait, part.unParenthesized, held: held || !inside);
+      final through = held || !inside;
+      final key = part is SimpleIdentifier ? part.element ?? part : part;
+      if (through && !wait.taken.add(key)) continue;
+      _checkIn(wait, part.unParenthesized, held: through);
     }
     if (held && wait.reported) return;
     _report(wait, node, held: held);
@@ -129,14 +139,6 @@ class _Visitor extends SimpleAstVisitor<void> {
     final body = queuedBodyOf(node);
     if (queued == null || body == null) return;
     final call = queued.call;
-    // A future of a group held in a variable that the job did not start
-    // itself was started before it was queued: it waits for no job of its
-    // own body.
-    if (held &&
-        call.thisOrAncestorOfType<FunctionBody>() !=
-            wait.at.thisOrAncestorOfType<FunctionBody>()) {
-      return;
-    }
     final name = call.methodName.name;
     final lane = body.lane;
     // A job held in a variable is reported at the wait, not at the call
@@ -165,9 +167,13 @@ class _Visitor extends SimpleAstVisitor<void> {
 }
 
 /// One wait the rule checks: the expression waited for, where a group held in
-/// a variable is reported.
+/// a variable is reported, and what of such groups has been taken apart.
 class _Wait {
   final Expression at;
+
+  /// The variables and futures of groups held in variables taken apart for
+  /// this wait.
+  final taken = <Object>{};
 
   /// Whether a future of such a group has been reported at [at].
   bool reported = false;

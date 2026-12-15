@@ -5,9 +5,16 @@
   where `await_own_queue` reports the wait.
 - `await_own_queue` sees the futures of a group, a list or a record held in a
   final local variable of the body, and reports the wait for it once, at the
-  wait; a future of such a group started outside the body is left alone. It
-  sees `.wait` on a name, an element `?future`, and an `eagerError` given by a
-  constant `false`.
+  wait, also under a second name, `final b = a;`. It sees `.wait` on a name, an
+  element `?future`, and an `eagerError` given by a constant `false`.
+- `await_own_queue` leaves alone a job or a future held in a variable that the
+  body did not make itself, in its lines, the actions and cleanup of its
+  context or the body of its child: it was made before the job was queued and
+  runs first. It reported a deadlock there, also in a body that names its
+  context.
+- `await_own_queue` takes a body kept in a local variable or declared as a
+  local function for one queued where its name is given, and leaves it alone
+  where it is given to another controller.
 - `outcome_after_await` takes a call typed by a type parameter bounded by
   `SoloJob` for a job the queue starts.
 - `lane_outside_constructor` and `await_own_queue` take the body of a primary

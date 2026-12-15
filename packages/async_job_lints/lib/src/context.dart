@@ -495,35 +495,45 @@ List<Expression> waitedTogether(Expression waited) {
   return const [];
 }
 
-/// The value of the final local variable [name] names, when it is declared
-/// before [name] in the same function and, for a literal list, [name] is the
-/// one place it is named.
+/// The value the final local variable [name] names holds, through a chain
+/// of such variables, `final b = a;`, when each is declared before in the
+/// same function and, for a literal list, each name of the chain is named in
+/// one place only.
 Expression? _heldValue(SimpleIdentifier name) {
-  final value = finalLocalValue(name)?.unParenthesized;
-  if (value == null) return null;
   final body = name.thisOrAncestorOfType<FunctionBody>();
-  if (body == null || value.thisOrAncestorOfType<FunctionBody>() != body) {
-    return null;
+  if (body == null) return null;
+  final chain = <Element>[];
+  Expression? value;
+  for (SimpleIdentifier? at = name; at != null;) {
+    value = finalLocalValue(at)?.unParenthesized;
+    if (value == null || value.thisOrAncestorOfType<FunctionBody>() != body) {
+      return null;
+    }
+    chain.add(at.element!);
+    at = value is SimpleIdentifier ? value : null;
   }
   if (value is ListLiteral) {
-    final names = _Names(name.element!);
+    final names = _Names(chain);
     body.accept(names);
-    if (names.count != 1) return null;
+    if (chain.any((variable) => names.counts[variable] != 1)) return null;
   }
   return value;
 }
 
-/// Counts the places a variable is named.
+/// Counts the places each of [variables] is named.
 class _Names extends RecursiveAstVisitor<void> {
-  final Element variable;
+  final List<Element> variables;
 
-  int count = 0;
+  final counts = <Element, int>{};
 
-  _Names(this.variable);
+  _Names(this.variables);
 
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
-    if (node.element == variable) count++;
+    final element = node.element;
+    if (element != null && variables.contains(element)) {
+      counts[element] = (counts[element] ?? 0) + 1;
+    }
   }
 }
 
