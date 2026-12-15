@@ -9,7 +9,11 @@ import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 import '../context.dart';
 
 /// Makes `ctx.check();` the first line of a catch reported by
-/// `catch_without_check`, with `ctx` the context of the job body.
+/// `catch_without_check`, with `ctx` the context of the job body, or
+/// `ctx?.check();` when the context may be `null`.
+///
+/// Where the name of the context stands for something else at the catch,
+/// there is no fix.
 class AddCheck extends ResolvedCorrectionProducer {
   static const _kind = FixKind(
     'async_job_lints.fix.addCheck',
@@ -27,7 +31,7 @@ class AddCheck extends ResolvedCorrectionProducer {
   @override
   List<String>? get fixArguments {
     final ctx = _context;
-    return ctx == null ? null : [ctx.displayName];
+    return ctx == null ? null : [_receiver(ctx)];
   }
 
   @override
@@ -45,8 +49,10 @@ class AddCheck extends ResolvedCorrectionProducer {
     final clause = _clause;
     final ctx = _context;
     if (clause == null || ctx == null) return;
-    // At the top of the block the name may stand for something else.
+    // At the top of the block the name may stand for something else, and
+    // so it may in a function declared in the body around the catch.
     if (_namesIn(clause).contains(ctx.displayName)) return;
+    if (_shadowedAround(clause, ctx)) return;
     final block = clause.body;
     final open = block.leftBracket;
     final statements = block.statements;
@@ -65,19 +71,67 @@ class AddCheck extends ResolvedCorrectionProducer {
     await builder.addDartFileEdit(file, (builder) {
       builder.addSimpleInsertion(
         open.end,
-        '$eol$indent${ctx.displayName}.check();$close',
+        '$eol$indent${_receiver(ctx)}.check();$close',
       );
     });
   }
 
+  /// The name of [ctx] with `?` when its type admits `null`: the check is
+  /// then `ctx?.check()`.
+  static String _receiver(Element ctx) =>
+      ctx is VariableElement && isNullable(ctx.type)
+      ? '${ctx.displayName}?'
+      : ctx.displayName;
+
+  /// Whether the name of [ctx] stands for something else somewhere between
+  /// the body of [ctx] and [clause]: a parameter of a function declared in
+  /// the body, a variable of a loop or a catch around, or a declaration in a
+  /// block around.
+  static bool _shadowedAround(CatchClause clause, Element ctx) {
+    final name = ctx.displayName;
+    for (var at = clause.parent; at != null; at = at.parent) {
+      final declared = switch (at) {
+        FunctionExpression(:final parameters) => {
+          for (final parameter in parameters?.parameters ?? const [])
+            if (parameter.declaredFragment?.element != ctx)
+              ?parameter.name?.lexeme,
+        },
+        Block(:final statements) => _namesOf(statements),
+        ForStatement(
+          forLoopParts: ForEachPartsWithDeclaration(:final loopVariable),
+        ) =>
+          {loopVariable.name.lexeme},
+        ForStatement(
+          forLoopParts: ForPartsWithDeclarations(:final variables),
+        ) =>
+          {for (final variable in variables.variables) variable.name.lexeme},
+        final CatchClause around => _namesIn(around),
+        _ => const <String>{},
+      };
+      if (declared.contains(name)) return true;
+      // The search ends at the body of [ctx].
+      if (at is MethodDeclaration) return false;
+      if (at is FunctionExpression &&
+          at.parameters?.parameters.firstOrNull?.declaredFragment?.element ==
+              ctx) {
+        return false;
+      }
+    }
+    return false;
+  }
+
   /// The names [clause] declares where the check goes: its parameters and
   /// the declarations directly in its block.
-  static Set<String> _namesIn(CatchClause clause) {
-    final names = {
-      ?clause.exceptionParameter?.name.lexeme,
-      ?clause.stackTraceParameter?.name.lexeme,
-    };
-    for (final statement in clause.body.statements) {
+  static Set<String> _namesIn(CatchClause clause) => {
+    ?clause.exceptionParameter?.name.lexeme,
+    ?clause.stackTraceParameter?.name.lexeme,
+    ..._namesOf(clause.body.statements),
+  };
+
+  /// The names [statements] declare directly.
+  static Set<String> _namesOf(Iterable<Statement> statements) {
+    final names = <String>{};
+    for (final statement in statements) {
       switch (statement) {
         case VariableDeclarationStatement(:final variables):
           names.addAll(variables.variables.map((v) => v.name.lexeme));

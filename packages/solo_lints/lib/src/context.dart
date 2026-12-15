@@ -471,6 +471,8 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
 /// reports a wait for the own queue or the own lane looks at this body, and
 /// a rule that leaves a wait for the own lane to it asks the same.
 ///
+/// A body that names its context `_` counts as one that names it.
+///
 /// A pool is a lane here: a body given to `enqueue` of a pool field has
 /// that field for its lane, and [isPoolField] tells the pool apart.
 ({Element ctx, Element? lane})? queuedBodyOf(AstNode node) {
@@ -479,13 +481,13 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
   final crossed = <Element>[];
   for (var at = node.parent; at != null; at = at.parent) {
     if (at is MethodDeclaration) {
-      final ctx = jobContextOfMethod(at);
+      final ctx = jobContextOfMethod(at, wildcard: true);
       if (ctx == null || !isSoloContext(ctx.type)) return null;
       if (!crossed.every((c) => c == ctx)) return null;
       return _queuedByName(at, ctx);
     }
     if (at is! FunctionExpression) continue;
-    final ctx = jobContextOf(at);
+    final ctx = jobContextOf(at, wildcard: true);
     if (ctx != null) {
       if (!isSoloContext(ctx.type)) return null;
       if (!crossed.every((c) => c == ctx)) return null;

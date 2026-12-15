@@ -28,6 +28,20 @@ final class FakeOnTop extends PluginOnTop {
       };
 }
 
+/// [FakeOnTop] that silences no outcome a body drops where it does not name
+/// its context or returns it: such a plugin reports the deadlock in a named
+/// body alone.
+final class NamedOnlyOnTop extends PluginOnTop {
+  const NamedOnlyOnTop();
+
+  @override
+  bool silencesWait(Expression waited, {required bool awaited}) =>
+      const FakeOnTop().silencesWait(waited, awaited: awaited);
+
+  @override
+  bool silencesOutcome(Expression waited, {required bool awaited}) => false;
+}
+
 /// The code of a package [FakeOnTop] is written for, with a context and jobs
 /// of its own.
 const deskApi = '''

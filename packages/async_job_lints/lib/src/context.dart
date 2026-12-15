@@ -97,17 +97,26 @@ bool takesCancelled(DartType? type) {
 
 /// The context of [node] when it is a job body: its first parameter, if that
 /// is typed `JobContext` or a subtype.
-FormalParameterElement? jobContextOf(FunctionExpression node) =>
-    _contextIn(node.parameters);
+///
+/// A parameter named `_` is given only with [wildcard]: such a body cannot
+/// call on its context, but its waits are a job's all the same.
+FormalParameterElement? jobContextOf(
+  FunctionExpression node, {
+  bool wildcard = false,
+}) => _contextIn(node.parameters, wildcard: wildcard);
 
 /// The context of [node] when it is a method that is a job body: its first
 /// parameter, if that is typed `JobContext` or a subtype.
 ///
 /// An instance method, a static one and one of an extension count alike, as a
 /// function declared at the top level does for [jobContextOf]. A method whose
-/// context may be `null` is not a body: a body is always handed one.
-FormalParameterElement? jobContextOfMethod(MethodDeclaration node) {
-  final ctx = _contextIn(node.parameters);
+/// context may be `null` is not a body: a body is always handed one. A
+/// context named `_` is given only with [wildcard], as for [jobContextOf].
+FormalParameterElement? jobContextOfMethod(
+  MethodDeclaration node, {
+  bool wildcard = false,
+}) {
+  final ctx = _contextIn(node.parameters, wildcard: wildcard);
   return ctx != null && !isNullable(ctx.type) ? ctx : null;
 }
 
@@ -115,11 +124,14 @@ FormalParameterElement? jobContextOfMethod(MethodDeclaration node) {
 bool isNullable(DartType type) =>
     type.nullabilitySuffix == NullabilitySuffix.question;
 
-FormalParameterElement? _contextIn(FormalParameterList? list) {
+FormalParameterElement? _contextIn(
+  FormalParameterList? list, {
+  required bool wildcard,
+}) {
   final parameters = list?.parameters;
   if (parameters == null || parameters.isEmpty) return null;
   // A wildcard names no context: nothing in the body can call on it.
-  if (parameters.first.name?.lexeme == '_') return null;
+  if (!wildcard && parameters.first.name?.lexeme == '_') return null;
   final element = parameters.first.declaredFragment?.element;
   return isJobContext(element?.type) ? element : null;
 }
@@ -229,11 +241,21 @@ String? checkpointRead(AstNode node, Element ctx, PluginOnTop onTop) {
 /// Whether [expression], with any `await` and parentheses taken off, is a
 /// checkpoint on [ctx]: a call of one of [coreCheckpoints], or a method or a
 /// getter [onTop] takes for one.
-bool isCheckpoint(Expression expression, Element ctx, PluginOnTop onTop) {
+///
+/// A getter counts also where [expression] reads its property to write it,
+/// `ctx.level++`, `--ctx.level` or `ctx.level += 1`, unless [readsToWrite]
+/// is `false`; never where it only writes it, `ctx.level = 1`.
+bool isCheckpoint(
+  Expression expression,
+  Element ctx,
+  PluginOnTop onTop, {
+  bool readsToWrite = true,
+}) {
   var node = expression.unParenthesized;
   if (node is AwaitExpression) node = node.expression.unParenthesized;
   if (node is! MethodInvocation) {
-    return checkpointRead(node, ctx, onTop) != null;
+    final read = readsToWrite ? _readToWrite(node) ?? node : node;
+    return checkpointRead(read, ctx, onTop) != null;
   }
   // The type the body declares, not one an `is` narrowed it to.
   final type = ctx is VariableElement ? ctx.type : null;
@@ -281,7 +303,9 @@ Expression? namedValue(ArgumentList list, String name) {
 ///
 /// A cleanup is the function passed to `ctx.onDispose` or `ctx.onDiscard`, or
 /// the `dispose:` or `discard:` argument of `ctx.join`, `ctx.abandonable`,
-/// `ctx.wait` and `ctx.run`.
+/// `ctx.wait` and `ctx.run`. A context of the user's own that declares one of
+/// these members of `JobContext` again, in its class or a class above, takes
+/// cleanup the same; `wait`, of async_job before 1.0, only as declared there.
 Element? cleanupContext(Expression node) {
   final parent = node.parent;
   final argument = parent is ArgumentList ? node : parent;
@@ -290,8 +314,12 @@ Element? cleanupContext(Expression node) {
   final call = list.parent;
   if (call is! MethodInvocation) return null;
   final ctx = contextNamed(call.realTarget);
-  if (ctx == null || !isFromJobPackages(call.methodName.element)) return null;
+  if (ctx == null) return null;
   final name = call.methodName.name;
+  final member = call.methodName.element;
+  if (!isFromJobPackages(member) && !_declaredAgain(member, name)) {
+    return null;
+  }
   final label = argumentName(argument);
   if (label == null) {
     return firstPositional(list) == node &&
@@ -303,6 +331,23 @@ Element? cleanupContext(Expression node) {
           releasingCalls.contains(name)
       ? ctx
       : null;
+}
+
+/// Whether [member], called by [name] on a context, is an instance method of
+/// a class that declares a cleanup member of `JobContext` again: on a
+/// receiver that implements `JobContext`, such a method is that member.
+bool _declaredAgain(Element? member, String name) {
+  if (member is! MethodElement || member.isStatic) return false;
+  final owner = member.enclosingElement;
+  return owner is InterfaceElement &&
+      owner is! ExtensionTypeElement &&
+      const {
+        'onDispose',
+        'onDiscard',
+        'join',
+        'abandonable',
+        'run',
+      }.contains(name);
 }
 
 /// The context of the waiting call whose action [node] is, otherwise `null`.
@@ -319,12 +364,16 @@ Element? waitingContext(FunctionExpression node) {
 /// The context of the job body around [node], unless [node] is in a cleanup,
 /// where a checkpoint throws `StateError`, or in a function that runs on its
 /// own: unattended work, a listener, a timer.
-Element? bodyContextAround(AstNode node) {
+///
+/// A context named `_` is given only with [wildcard].
+Element? bodyContextAround(AstNode node, {bool wildcard = false}) {
   for (var at = node.parent; at != null; at = at.parent) {
-    if (at is MethodDeclaration) return jobContextOfMethod(at);
+    if (at is MethodDeclaration) {
+      return jobContextOfMethod(at, wildcard: wildcard);
+    }
     if (at is! FunctionExpression) continue;
     if (cleanupContext(at) != null) return null;
-    final ctx = jobContextOf(at);
+    final ctx = jobContextOf(at, wildcard: wildcard);
     if (ctx != null) return ctx;
     // A local function runs when the body calls it, and the action of a
     // waiting call while the body waits for it.
@@ -393,24 +442,34 @@ Expression? finalLocalValue(SimpleIdentifier node) {
 }
 
 /// The futures [waited] waits for together: the elements of the list given
-/// to `Future.wait`, or of a literal list or record before `.wait`; empty
-/// for anything else.
+/// to `Future.wait`, or of a list or record before `.wait`; empty for
+/// anything else.
 ///
 /// A `Future.wait` told `eagerError: true` may end by the failure of another
 /// future, and its futures are not given. Neither are they for any other
-/// `eagerError` than the literal `false`: the value of a constant is not
-/// read. An element `?future` of a list is left out, while
-/// `if (future != null) future` is given.
+/// `eagerError` than `false`, written as the literal or as the name of a
+/// constant. An element `?future` of a list is given as `future`.
+///
+/// A group, a list or a record may be held in a final local variable
+/// declared before in the same function: `await both`, `Future.wait(items)`
+/// or `items.wait`. A list counts only when that is the one place its
+/// variable is named, so nothing could change it; a future or a record
+/// cannot change. The futures given are then those of the declaration, not
+/// parts of [waited].
 List<Expression> waitedTogether(Expression waited) {
-  final node = waited.unParenthesized;
+  var node = waited.unParenthesized;
+  if (node is SimpleIdentifier) {
+    final held = _heldValue(node);
+    if (held == null) return const [];
+    node = held;
+  }
   if (node is MethodInvocation &&
       node.methodName.name == 'wait' &&
       _isDartAsyncFuture(node.realTarget)) {
-    final eager = namedValue(node.argumentList, 'eagerError')?.unParenthesized;
-    if (eager != null && !(eager is BooleanLiteral && !eager.value)) {
-      return const [];
-    }
-    final list = firstPositional(node.argumentList)?.unParenthesized;
+    final eager = namedValue(node.argumentList, 'eagerError');
+    if (eager != null && !_isConstantFalse(eager)) return const [];
+    var list = firstPositional(node.argumentList)?.unParenthesized;
+    if (list is SimpleIdentifier) list = _heldValue(list);
     return list is ListLiteral ? _expressionsOf(list.elements) : const [];
   }
   final (target, name) = switch (node) {
@@ -418,32 +477,90 @@ List<Expression> waitedTogether(Expression waited) {
       node.realTarget.unParenthesized,
       propertyName.name,
     ),
+    PrefixedIdentifier(:final prefix, :final identifier) => (
+      prefix,
+      identifier.name,
+    ),
     _ => (null, null),
   };
-  // `.wait` of a literal list or record: the extension of dart:async waits
-  // for every element, and an extension of another library for what it
-  // says.
+  // `.wait` of a list or record: the extension of dart:async waits for every
+  // element, and an extension of another library for what it says.
   if (name != 'wait' || !_ofDartAsync(node)) return const [];
-  if (target is ListLiteral) return _expressionsOf(target.elements);
-  if (target is RecordLiteral) {
-    final List<AstNode> fields = target.fields;
+  final value = target is SimpleIdentifier ? _heldValue(target) : target;
+  if (value is ListLiteral) return _expressionsOf(value.elements);
+  if (value is RecordLiteral) {
+    final List<AstNode> fields = value.fields;
     return [for (final field in fields) argumentValue(field)];
   }
   return const [];
 }
 
+/// The value of the final local variable [name] names, when it is declared
+/// before [name] in the same function and, for a literal list, [name] is the
+/// one place it is named.
+Expression? _heldValue(SimpleIdentifier name) {
+  final value = finalLocalValue(name)?.unParenthesized;
+  if (value == null) return null;
+  final body = name.thisOrAncestorOfType<FunctionBody>();
+  if (body == null || value.thisOrAncestorOfType<FunctionBody>() != body) {
+    return null;
+  }
+  if (value is ListLiteral) {
+    final names = _Names(name.element!);
+    body.accept(names);
+    if (names.count != 1) return null;
+  }
+  return value;
+}
+
+/// Counts the places a variable is named.
+class _Names extends RecursiveAstVisitor<void> {
+  final Element variable;
+
+  int count = 0;
+
+  _Names(this.variable);
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.element == variable) count++;
+  }
+}
+
 /// Whether [node] reads a member declared in dart:async.
 bool _ofDartAsync(Expression node) {
-  final element = node is PropertyAccess ? node.propertyName.element : null;
+  final element = switch (node) {
+    PropertyAccess(:final propertyName) => propertyName.element,
+    PrefixedIdentifier(:final identifier) => identifier.element,
+    _ => null,
+  };
   return element?.library?.uri.toString() == 'dart:async';
 }
 
+/// Whether [expression] is `false`: the literal, or the name of a constant
+/// whose value is `false`, plain, prefixed or reached through a class.
+bool _isConstantFalse(Expression expression) {
+  final node = expression.unParenthesized;
+  if (node is BooleanLiteral) return !node.value;
+  final element = switch (node) {
+    Identifier(:final element) => element,
+    PropertyAccess(:final propertyName) => propertyName.element,
+    _ => null,
+  };
+  final variable = element is PropertyAccessorElement
+      ? element.variable
+      : element;
+  if (variable is! VariableElement || !variable.isConst) return false;
+  return variable.computeConstantValue()?.toBoolValue() == false;
+}
+
 /// The futures [elements] put in a list: a loop over an empty literal puts
-/// none.
+/// none, and `?future` puts `future` when it is there.
 List<Expression> _expressionsOf(Iterable<CollectionElement?> elements) => [
   for (final element in elements)
     ...switch (element) {
       final Expression value => [value],
+      NullAwareElement(:final value) => [value],
       ForElement(forLoopParts: ForEachParts(:final iterable))
           when isEmptyLiteral(iterable) =>
         const <Expression>[],
@@ -518,7 +635,8 @@ Statement? askingStatement(Block body, Element ctx, PluginOnTop onTop) {
 }
 
 /// Whether [statement] is a checkpoint of [ctx], as an expression or as the
-/// value of a variable.
+/// value of a variable. The value of a `late` variable is computed when it
+/// is first read, later: a read to write it there does not count.
 bool _isCheckpointStatement(
   Statement statement,
   Element ctx,
@@ -528,11 +646,30 @@ bool _isCheckpointStatement(
     return isCheckpoint(statement.expression, ctx, onTop);
   }
   if (statement is VariableDeclarationStatement) {
-    final initializer = statement.variables.variables.first.initializer;
-    return initializer != null && isCheckpoint(initializer, ctx, onTop);
+    final variables = statement.variables;
+    final initializer = variables.variables.first.initializer;
+    return initializer != null &&
+        isCheckpoint(initializer, ctx, onTop, readsToWrite: !variables.isLate);
   }
   return false;
 }
+
+/// The property [node] reads to write it: the operand of `++` or `--`, or the
+/// left side of a compound assignment; `null` for anything else.
+Expression? _readToWrite(Expression node) => switch (node) {
+  PostfixExpression(:final operand, :final operator)
+      when _steps.contains(operator.type) =>
+    operand,
+  PrefixExpression(:final operand, :final operator)
+      when _steps.contains(operator.type) =>
+    operand,
+  AssignmentExpression(:final leftHandSide, :final operator)
+      when operator.type != TokenType.EQ =>
+    leftHandSide,
+  _ => null,
+};
+
+const _steps = {TokenType.PLUS_PLUS, TokenType.MINUS_MINUS};
 
 /// Whether [statement] is `if (...) rethrow;` with no else.
 bool isRethrowIf(Statement statement) =>

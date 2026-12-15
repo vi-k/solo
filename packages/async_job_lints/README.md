@@ -122,12 +122,12 @@ ctx.onDispose(() async {
 Cleanup runs after the body, where `join` throws `StateError`, so the buffer
 stays unflushed however the job ended. Wait there with a plain `await`. The
 rule looks into the functions given to `ctx.onDispose` and `ctx.onDiscard` and
-to `dispose:` and `discard:` of `join`, `abandonable` and `run`, literals, and
-local functions and final variables holding a literal passed by name, and
-reports the members that throw there: the checkpoints, `onCancel`, `start` and
-`each`. `onDispose`, `onDiscard`, `disown`, `log` and `unattended` are left
-alone. Under solo_lints the checkpoints include those solo adds to its context,
-such as `emit`. See
+to `dispose:` and `discard:` of `join`, `abandonable` and `run`, also where a
+context of your own declares these members again, literals, and local functions
+and final variables holding a literal passed by name, and reports the members
+that throw there: the checkpoints, `onCancel`, `start` and `each`. `onDispose`,
+`onDiscard`, `disown`, `log` and `unattended` are left alone. Under solo_lints
+the checkpoints include those solo adds to its context, such as `emit`. See
 [Cleanup](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/cleanup.md#dispose-for-what-the-job-keeps).
 
 ### release_on_the_call
@@ -179,10 +179,13 @@ resource behind, and the catch keeps its lines under an `// ignore:`. See
 
 Under solo_lints `ctx.emit`, `ctx.state` and `ctx.stateAs` of a `SoloContext`
 are checkpoints as well, in the try block and in the catch. In the try block
-the rule sees `ctx.state` and not `ctx..state` or `ctx?.state`. A catch that
-begins with `ctx.state++` or another write of the property is reported.
+the rule sees `ctx.state`, `ctx..state` and `ctx?.state`. A catch that begins
+with `ctx.state++` or `ctx.state += 1` reads the state and asks the job; one
+that begins with `ctx.state = 1` only writes it and is reported.
 
-The quick fix inserts `ctx.check();` as the first line of the catch.
+The quick fix inserts `ctx.check();` as the first line of the catch, or
+`ctx?.check();` where the context may be `null`. Where the name of the context
+stands for something else at the catch, there is no fix.
 
 ### async_on_cancel
 
@@ -338,10 +341,10 @@ Under solo_lints the rule is also quiet in a job body on a line that drops a
 awaited `done` there is a wait of the job for itself, a deadlock rather than a
 dropped failure, and solo_lints reports it as `await_own_queue` when the body
 is queued on the controller. A `done` of the own queue that is not awaited
-waits for nothing, and no rule reports it. A `done` the body returns,
-`(ctx) async => await save().done`, is reported by both rules, and in a body
-that names its context `_` this rule reports the line and `await_own_queue`
-does not: name the context there.
+waits for nothing, and no rule reports it. In a body that names its context
+`_`, and for a `done` the body returns, `(ctx) async => await save().done`, the
+rule is quiet only where `await_own_queue` reports the wait: on an awaited or
+returned `done` of the own queue, lane or pool from a body queued there.
 
 The failure is answered for without anybody reading the outcome when the job is
 continued with `then` or a handle of `shared()`, when it runs under `ctx.run`
@@ -385,7 +388,7 @@ a read after the wait: read early and use the outcome. See
 
 The rule takes a local variable that is final or never assigned again, made by
 a call, without a cascade and without `await`, whose type is a `Job` of
-async_job or a subtype, not a type parameter bounded by one. It reports the
+async_job or a subtype, or a type parameter bounded by one. It reports the
 first observation of the job, `done`, `value`, `ignoreFailure()`, `then` or
 `shared()`, when a wait stands between the declaration and it in the same
 function: `await`, `await for`, or `yield` in an `async*` function. The actions

@@ -35,6 +35,33 @@ class BareAwaitOnSoloTest extends RuleTest {
 
   Future<void> test_own_queue() => assertAt(_ownQueue, []);
 
+  // A group held in a variable is taken apart only in the function that
+  // declares it: the body of a child that waits for a group of its parent
+  // waits bare, as it did before. Task 23 of the tracker.
+  Future<void> test_group_held_by_the_parent() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+final class Syncer extends Solo<int> {
+  Syncer() : super(0);
+
+  Job<String> sync(int item) =>
+      enqueueJob(job<int, String>((ctx) async => item.toString()));
+
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    final future = sync(1).value;
+    final group = Future.wait([sync(2).value]);
+    await ctx.run(ctx.child<void>((child) async {
+      await sync(3).value;
+      await future;
+      await group;
+    }));
+  });
+}
+''',
+    ['[[await]] group'],
+  );
+
   // Only the wait for the other lane is left: it is no deadlock, and the
   // cancellation of the job does not reach it.
   Future<void> test_lanes() => assertAt(_lanes, ['[[await]] reload()']);
@@ -244,6 +271,34 @@ final class Feed extends SoloLanes<int> {
   // own as a lane is, typed SoloPool or SoloQueueOwner: the waits for the
   // pool a body runs in are left to await_own_queue, the waits for another
   // pool or a lane are reported.
+  // A lane body that does not name its context leaves the wait for its own
+  // lane to await_own_queue too. Task 23 of the tracker.
+  Future<void> test_lane_body_without_a_name_for_its_context() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+final class Feed extends SoloLanes<int> {
+  Feed() : super(0) {
+    _reload = lane('reload');
+    _likes = lane('likes');
+  }
+
+  late final SoloLane<int> _reload;
+  late final SoloLane<int> _likes;
+
+  Job<void> reload() => _reload.enqueue<int, void>((ctx) async {});
+
+  SoloJob<void> like() => _likes.enqueue<int, void>((ctx) async {});
+
+  Job<void> likeTwice() => _likes.enqueue<int, void>((_) async {
+    await reload().done;
+    await like().done;
+  });
+}
+''',
+    ['[[await]] reload()'],
+  );
+
   Future<void> test_pools() => assertAt(_pools, [
     '[[await]] _saves',
     '[[await]] reload()',
@@ -624,6 +679,62 @@ final class Desk extends Solo<int> {
   });
 }
 ''', []);
+
+  // A body that does not name its context, and a done a body returns: the
+  // rule keeps quiet only where await_own_queue reports the deadlock, and
+  // reports the outcome dropped elsewhere. Task 23 of the tracker.
+  Future<void> test_unnamed_context_and_returned_done() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+Future<int> commit() async => 1;
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  late final Desk other;
+
+  Job<void> save() => enqueue<int, void>((ctx) async {
+    await ctx.join(commit);
+  });
+
+  Job<void> logout() => enqueue<int, void>((_) async {
+    await save().done;
+  });
+
+  Job<void> leave() => enqueue<int, void>((ctx) async => await save().done);
+
+  Job<void> quit() => enqueue<int, void>((ctx) async => save().done);
+
+  Future<void> _close(SoloContext<int, int> _) async {
+    await save().done;
+  }
+
+  Job<void> shut() => enqueue<int, void>(_close);
+
+  Job<void> drop() => enqueue<int, void>((_) async {
+    save().done;
+  });
+
+  Job<void> relay() => other.enqueue<int, void>((_) async {
+    await save().done;
+  });
+
+  Job<void> pass() =>
+      other.enqueue<int, void>((ctx) async => await save().done);
+
+  Job<void> plain() => enqueue<int, void>((JobContext _) async {
+    await save().done;
+  });
+}
+''',
+    [
+      '    save().[[done]]',
+      'await save().[[done]]',
+      'await save().[[done]]',
+      'await save().[[done]]',
+    ],
+  );
 }
 
 /// Waits from a body of the lane `_likes`: for a job of the other lane, then
@@ -867,6 +978,41 @@ $_camera
       "on [[Object]] {\n      print('state",
     ],
   );
+
+  // A state read in a cascade or with `?.` in the block throws the
+  // cancellation too, and a catch that reads the state to write it first
+  // asks the job. Task 23 of the tracker.
+  Future<void> test_state_through_a_cascade_and_at_the_head() => assertAt(
+    '''
+$_mutable
+Future<int> commit() async => 1;
+
+Future<void> body(MutableContext ctx) async {
+  try {
+    ctx..state;
+  } on Object {
+    print('cascade');
+  }
+  try {
+    await ctx.join(commit);
+  } on Object {
+    ctx.state++;
+  }
+}
+
+Future<void> maybe(MutableContext? ctx) async {
+  try {
+    print(ctx?.state);
+  } on Object {
+    print('maybe');
+  }
+}
+''',
+    [
+      "on [[Object]] {\n    print('cascade",
+      "on [[Object]] {\n    print('maybe",
+    ],
+  );
 }
 
 const _hardware = '''
@@ -998,5 +1144,28 @@ final class Desk extends Solo<int> {
 }
 ''',
     ['child.[[ignoreFailure]]'],
+  );
+
+  // A call typed by a type parameter bounded by SoloJob makes a job the
+  // queue starts, as a call typed SoloJob does. Task 23 of the tracker.
+  Future<void> test_type_parameter_bounded_by_solo_job() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+Future<int> commit() async => 1;
+
+Future<void> run<T extends SoloJob<int>, C extends ChildJob<int>>(
+  T Function() queued,
+  C Function() deferred,
+) async {
+  final sent = queued();
+  await commit();
+  sent.ignoreFailure();
+  final child = deferred();
+  await commit();
+  child.ignoreFailure();
+}
+''',
+    ['sent.[[ignoreFailure]]'],
   );
 }

@@ -160,19 +160,22 @@ is not seen, as with a lane from a getter, a lane the controller takes rather
 than declares by `lane(...)` or `pool(...)` in its constructor body, a lane
 declared in another file (a superclass there or another part of the library), a
 job from a field or a parameter, a body of a child or a handler of an
-accumulator, the rule is quiet. It is quiet too in a body that names its
-context `_`: name it there, and the rule sees the wait. A job of the own queue
-held in a final local variable, `final job = sync(item);` and later
-`job.value`, or its future, `final outcome = sync(item).done;` and later
-`await outcome`, is a wait all the same, and so are the futures of
-`Future.wait([...])` and of a literal list or record before `.wait`; the rule
-reports such a wait at the wait. A job made by `job(...)` and held in a
-variable is left alone, since the body may start it itself, and so is
-`Future.wait` with `eagerError: true`, which a failure of another future may
-end. An `eagerError` given by a constant counts as `true` whatever its value:
-write `false` there or leave it out. An element `?future` of a list is not seen
-either: write `if (future != null) future`. `bare_await`, which reports the
-other plain waits of a body, is quiet on the waits this rule reports. See
+accumulator, the rule is quiet. A body that names its context `_` is a body
+all the same. A job of the own queue held in a final local variable,
+`final job = sync(item);` and later `job.value`, or its future,
+`final outcome = sync(item).done;` and later `await outcome`, is a wait all the
+same, and so are the futures of `Future.wait([...])` and of a list or record
+before `.wait`, an element `?future` among them; the rule reports such a wait
+at the wait. The group, the list or the record may be held in a final local
+variable of the body, `final both = Future.wait([...]);` and later
+`await both`, and the rule reports the wait for it once, at the wait. A list
+counts only when the wait is the one place its variable is named, and a future
+the group holds that was started outside the body, before the job was queued,
+waits for no job of the body. A job made by `job(...)` and held in a variable
+is left alone, since the body may start it itself, and so is `Future.wait` with
+an `eagerError` other than `false`, as the literal or a constant, which a
+failure of another future may end. `bare_await`, which reports the other plain
+waits of a body, is quiet on the waits this rule reports. See
 [Steps as children](https://github.com/vi-k/solo/blob/main/packages/solo/doc/mistakes.md#steps-as-children).
 
 ### key_per_request

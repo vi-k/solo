@@ -196,7 +196,8 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// captures, and which job it runs for is not seen at its place.
   static bool _parentKnown(AstNode node, Element ctx) {
     final body = node.thisOrAncestorMatching(
-      (at) => at is FunctionExpression && _contextOf(at.parameters) == ctx,
+      (at) =>
+          at is FunctionExpression && jobContextOf(at, wildcard: true) == ctx,
     );
     final parent = body?.parent;
     // A named argument is its own node, of a class whose name differs
@@ -249,33 +250,23 @@ class _Visitor extends SimpleAstVisitor<void> {
       if (at is CatchClause) catches.add(at);
       if (at is TryStatement && identical(child, at.finallyBlock)) return null;
       if (at is FunctionExpression) {
-        final ctx = _contextOf(at.parameters);
+        final ctx = jobContextOf(at, wildcard: true);
         if (ctx == null || _refusesCancellation(at)) return null;
         if (catches.any(_handles)) return null;
         return ctx;
       }
       if (at is MethodDeclaration) {
-        final ctx = _contextOf(at.parameters);
+        // A body that does not name its context cannot wait through it,
+        // and is a body all the same.
+        final ctx = jobContextOfMethod(at, wildcard: true);
         final method = at.declaredFragment?.element;
         if (ctx == null || method == null) return null;
-        // A body is always handed a context; see jobContextOfMethod.
-        if (ctx is VariableElement && isNullable(ctx.type)) return null;
         if (_refusedByEveryUse(at, method)) return null;
         if (catches.any(_handles)) return null;
         return ctx;
       }
     }
     return null;
-  }
-
-  /// The first of [list], the parameters of a body, when it is typed
-  /// `JobContext` or a subtype, a wildcard included: a body that does not
-  /// name its context cannot wait through it.
-  static Element? _contextOf(FormalParameterList? list) {
-    final parameters = list?.parameters;
-    if (parameters == null || parameters.isEmpty) return null;
-    final element = parameters.first.declaredFragment?.element;
-    return isJobContext(element?.type) ? element : null;
   }
 
   /// Whether [clause] handles a cancellation, so its waits are a release

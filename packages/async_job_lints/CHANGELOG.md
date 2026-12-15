@@ -1,5 +1,26 @@
 ## Unreleased
 
+- `discarded_outcome` asks the plugin on top a new question,
+  `PluginOnTop.silencesOutcome`, about a `done` in a body that names its
+  context `_` and about a `done` a body returns, as awaited; it reported those
+  without asking. By default the answer is that of `silencesWait`.
+  `jobContextOf`, `jobContextOfMethod` take `wildcard:` to give a context named
+  `_`.
+- `waitedTogether` takes a group, a list or a record held in a final local
+  variable of the same function, a list only where the wait is the one place
+  its variable is named, `.wait` on a name, an element `?future`, and an
+  `eagerError` given by a constant `false`. `bare_await` asks the plugin on top
+  about the futures of such groups one by one.
+- `catch_without_check` sees a getter read in a cascade or with `?.` in the try
+  block, and takes a catch that begins with `ctx.state++` or a compound
+  assignment of a getter the plugin on top names for one that asks the job; a
+  plain write is still reported. The quick fix writes `ctx?.check();` for a
+  context that may be `null`, and is not offered where the name of the context
+  stands for something else between the body and the catch.
+- `ctx_in_cleanup` looks into a cleanup passed to a cleanup member of
+  `JobContext` that a context of the user's own declares again.
+- `outcome_after_await` takes a call typed by a type parameter bounded by a
+  `Job` for one that makes a job, and asks the plugin on top about it.
 - `bare_await` reports a body of a child, or a callback of `ctx.each`, that
   hands back the future of a wait through the context of the parent with no
   `await`, `(step) => ctx.abandonable(commit)`, and `ctx.check()` through that

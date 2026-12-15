@@ -250,9 +250,10 @@ Future<void> body(DeskContext ctx) async {
     ],
   );
 
-  // The plugin adds checkpoints, not cleanups: one passed to an onDispose
-  // declared outside async_job and solo is not seen.
-  Future<void> test_registration_of_another_package() => assertAt(
+  // A context of the user's own that declares a cleanup member of JobContext
+  // again, by itself or in a class it extends, registers cleanup all the
+  // same. Task 23 of the tracker.
+  Future<void> test_registration_declared_again() => assertAt(
     '''
 import 'dart:async';
 
@@ -262,16 +263,71 @@ abstract interface class DeskContext implements JobContext {
   @override
   void Function() onDispose(FutureOr<void> Function() disposer);
 
+  @override
+  Future<T> join<T>(
+    FutureOr<T> Function() action, {
+    FutureOr<void> Function(T value)? dispose,
+    FutureOr<void> Function(T value)? discard,
+    void Function()? onCancel,
+  });
+
   void tick();
 }
 
+abstract class Base implements JobContext {
+  @override
+  void Function() onDiscard(FutureOr<void> Function() disposer) => () {};
+}
+
+abstract class Hooks extends Base {}
+
 Future<void> body(DeskContext ctx) async {
   ctx.onDispose(() => ctx.tick());
-  ctx.onDiscard(() => ctx.tick());
+  await ctx.join(() => 1, dispose: (_) => ctx.tick());
+}
+
+Future<void> hooked(Hooks ctx) async {
+  ctx.onDiscard(() => ctx.check());
 }
 ''',
-    ['onDiscard(() => [[ctx.tick()]]'],
+    [
+      'onDispose(() => [[ctx.tick()]]',
+      'dispose: (_) => [[ctx.tick()]]',
+      'onDiscard(() => [[ctx.check()]]',
+    ],
   );
+
+  // A method of another name, `wait` of a context of the user's own, or a
+  // method of a receiver that is no context registers nothing. Task 23 of
+  // the tracker.
+  Future<void> test_registration_of_another_member() => assertAt('''
+import 'dart:async';
+
+import 'package:async_job/async_job.dart';
+
+abstract interface class DeskContext implements JobContext {
+  void onRelease(FutureOr<void> Function() release);
+
+  Future<T> wait<T>(
+    Future<T> Function() action, {
+    FutureOr<void> Function(T value)? dispose,
+  });
+
+  void tick();
+}
+
+abstract interface class Registry {
+  void onDispose(FutureOr<void> Function() disposer);
+}
+
+late final Registry registry;
+
+Future<void> body(DeskContext ctx) async {
+  ctx.onRelease(() => ctx.tick());
+  await ctx.wait(() async => 1, dispose: (_) => ctx.tick());
+  registry.onDispose(() => ctx.tick());
+}
+''', []);
 
   // The members of another context run in the cleanup of this one as they do
   // anywhere.

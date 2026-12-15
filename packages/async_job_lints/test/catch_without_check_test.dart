@@ -428,8 +428,9 @@ Future<void> body(DeskContext ctx) async {
   );
 
   // A method is asked about with the type the context is declared with, a
-  // getter with the one an `is` narrowed it to; a getter of a cascade or one
-  // read with `?.` in the block is not asked about.
+  // getter with the one an `is` narrowed it to; a getter of a cascade and one
+  // read with `?.` in the block are asked about too, a property only written
+  // there is not. Task 23 of the tracker.
   Future<void> test_what_is_asked() => assertAt(
     '''
 $deskApi
@@ -450,6 +451,11 @@ Future<void> body(JobContext ctx) async {
   } on Object {
     print('cascade');
   }
+  try {
+    ctx..level = 1;
+  } on Object {
+    print('cascade written');
+  }
 }
 
 Future<void> maybe(DeskContext? ctx) async {
@@ -458,13 +464,24 @@ Future<void> maybe(DeskContext? ctx) async {
   } on Object {
     print('maybe');
   }
+  try {
+    ctx?.level = 1;
+  } on Object {
+    print('maybe written');
+  }
 }
 ''',
-    ["on [[Object]] {\n    print('getter"],
+    [
+      "on [[Object]] {\n    print('getter",
+      "on [[Object]] {\n    print('cascade')",
+      "on [[Object]] {\n    print('maybe')",
+    ],
   );
 
-  // A getter asks at the head of the catch as the whole expression, not
-  // inside a write of its property.
+  // A getter asks at the head of the catch as the whole expression and
+  // where the head reads it to write it, `ctx.level++` or `ctx.level += 1`;
+  // not where the head only writes it, nor in a late initializer, which runs
+  // later. Task 23 of the tracker.
   Future<void> test_property_written_first() => assertAt(
     '''
 $deskApi
@@ -485,9 +502,31 @@ Future<void> body(DeskContext ctx) async {
   } on Object {
     ctx.level = 1;
   }
+  try {
+    await ctx.join(commit);
+  } on Object {
+    ctx.level += 1;
+  }
+  try {
+    await ctx.join(commit);
+  } on Object {
+    --ctx.level;
+  }
+  try {
+    await ctx.join(commit);
+  } on Object {
+    final level = ctx.level--;
+    print(level);
+  }
+  try {
+    await ctx.join(commit);
+  } on Object {
+    late final level = ctx.level++;
+    print(level);
+  }
 }
 ''',
-    ['on [[Object]] {\n    ctx.level++', 'on [[Object]] {\n    ctx.level = 1'],
+    ['on [[Object]] {\n    ctx.level = 1', 'on [[Object]] {\n    late final'],
   );
 
   // A checkpoint of another context asks another job.

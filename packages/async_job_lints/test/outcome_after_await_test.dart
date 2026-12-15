@@ -745,15 +745,35 @@ class OutcomeAfterAwaitOnTopTest extends RuleTest {
   AbstractAnalysisRule get underTest =>
       OutcomeAfterAwait(onTop: const FakeOnTop());
 
-  // A call typed by a type parameter is not taken for one that makes a job.
-  Future<void> test_type_parameter() => assertAt('''
+  // A call typed by a type parameter makes a job when the bound is a job,
+  // through a chain of parameters too, and is deferred when the bound is a
+  // ChildJob; a parameter without such a bound makes none. Task 23 of the
+  // tracker.
+  Future<void> test_type_parameter() => assertAt(
+    '''
 $deskApi
-Future<void> run<T extends Job<int>>(T Function() queued) async {
+Future<void> run<T extends Job<int>, U extends T, C extends ChildJob<int>, A>(
+  T Function() queued,
+  U Function() made,
+  C Function() deferred,
+  A Function() any,
+) async {
   final sent = queued();
   await commit();
   sent.ignoreFailure();
+  final chained = made();
+  await commit();
+  chained.ignoreFailure();
+  final child = deferred();
+  await commit();
+  child.ignoreFailure();
+  final other = any();
+  await commit();
+  print(other);
 }
-''', []);
+''',
+    ['sent.[[ignoreFailure]]', 'chained.[[ignoreFailure]]'],
+  );
 
   // The plugin answers for a job the type would take for a running one and
   // for a child somebody else starts; a job it does not know is left to the

@@ -5,6 +5,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/error/error.dart';
 
 import '../context.dart';
@@ -272,17 +273,27 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 
   /// Whether [value] makes a job: a call, not a read, a cascade or an
-  /// `await`.
+  /// `await`. A call typed by a type parameter makes one when the bound is a
+  /// job.
   static bool _isMade(Expression value) =>
       (value is InstanceCreationExpression ||
           value is MethodInvocation ||
           value is FunctionExpressionInvocation) &&
-      isJob(value.staticType);
+      isJob(_boundOf(value));
 
   /// Whether the job [value] makes runs only once it is started: what the
   /// plugin on top knows of it, or else whether it is a `ChildJob`.
   bool _isDeferred(Expression value) =>
-      rule.onTop.startsLater(value) ?? isDeferredJob(value.staticType);
+      rule.onTop.startsLater(value) ?? isDeferredJob(_boundOf(value));
+
+  /// The type of [value], a type parameter taken to its bound.
+  static DartType? _boundOf(Expression value) {
+    final type = value.staticType;
+    final unit = value.root;
+    if (type == null || unit is! CompilationUnit) return type;
+    final library = unit.declaredFragment?.element;
+    return library == null ? type : library.typeSystem.resolveToBound(type);
+  }
 }
 
 /// One reference to the job.

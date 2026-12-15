@@ -17,24 +17,36 @@ base class PluginOnTop {
   /// Whether the core rules keep quiet on the wait for [waited] in a job
   /// body.
   ///
-  /// `bare_await` asks about each awaited expression. Of a group written
-  /// where it is awaited, `Future.wait([a, b])` or `[a, b].wait`, it asks
-  /// about the futures one by one, until an answer is `true`. A group or a
-  /// list held in a variable, and a `Future.wait` whose `eagerError` is
-  /// anything but the literal `false`, it asks about as the expression that
-  /// stands there. It does not ask about an element `?a` of a list.
+  /// `bare_await` asks about each awaited expression. Of a group,
+  /// `Future.wait([a, b])` or `[a, b].wait`, written where it is awaited or
+  /// held in a final variable of the body as `waitedTogether` takes it, it
+  /// asks about the futures one by one, until an answer is `true`; of an
+  /// element `?a` of a list it asks about `a`. A `Future.wait` whose
+  /// `eagerError` is anything but `false`, the literal or a constant, and a
+  /// group `waitedTogether` does not take apart, it asks about as the
+  /// expression that stands there.
   ///
-  /// `discarded_outcome` asks about a `done` that is a statement of its own,
-  /// with [awaited] `false` when nothing awaits it. It does not ask about a
-  /// `done` the function returns, `async => await job.done` included, nor in
-  /// a body whose context is named `_`: those it reports.
+  /// `discarded_outcome` asks about a `done` that is a statement of its own
+  /// in a body that names its context, with [awaited] `false` when nothing
+  /// awaits it; elsewhere it asks [silencesOutcome].
   bool silencesWait(Expression waited, {required bool awaited}) => false;
+
+  /// Whether `discarded_outcome` keeps quiet on the `done` [waited] that a
+  /// job body drops where the body does not name its context, or that a body
+  /// returns, because the plugin reports the wait itself.
+  ///
+  /// The rule asks about a `done` that is a statement of its own in a body
+  /// whose context is `_`, with [awaited] `false` when nothing awaits it, and
+  /// about a `done` a body returns, `async => job.done` or
+  /// `async => await job.done`, with [awaited] `true`: the job awaits what
+  /// its body returns. A function that is not a body itself, a local one in a
+  /// body included, does not ask. By default the answer is [silencesWait]'s.
+  bool silencesOutcome(Expression waited, {required bool awaited}) =>
+      silencesWait(waited, awaited: awaited);
 
   /// Whether [member] of a context typed [context] throws the job's
   /// `Cancelled` once the job has accepted one, as `check` and `join` of
-  /// `JobContext` do.
-  ///
-  /// Those of `JobContext` itself the rules know.
+  /// `JobContext` do, which the rules know.
   ///
   /// `ctx_in_cleanup` and `catch_without_check` ask about a method called on
   /// the name of a context and about a getter read on it. The member comes
@@ -45,18 +57,21 @@ base class PluginOnTop {
   /// of an extension is not.
   ///
   /// In a `try` block `catch_without_check` asks about a getter read as
-  /// `ctx.level` alone, not as `ctx..level` or `ctx?.level`. Of the statement
-  /// a catch begins with it asks about a getter that is the whole expression
-  /// or the value of a variable, not about one inside `ctx.level++` or
-  /// `ctx.level = 1`.
+  /// `ctx.level`, `ctx..level` or `ctx?.level`, but not about a property a
+  /// cascade or `?.` only writes, `ctx..level = 1`. Of the statement a catch
+  /// begins with it asks about a getter that is the whole expression or the
+  /// value of a variable, and one the statement reads to write it,
+  /// `ctx.level++` or `ctx.level += 1`; not about one only written,
+  /// `ctx.level = 1`, nor about a read to write in the value of a `late`
+  /// variable.
   ///
   /// [context] is the type the context has where the member is named,
   /// narrowed by an `is` before it. For a method `catch_without_check` gives
   /// the type the context is declared with instead.
   ///
-  /// The answer adds checkpoints, not cleanups: in a function passed to an
-  /// `onDispose` that neither async_job nor solo declares, `ctx_in_cleanup`
-  /// asks about nothing.
+  /// The answer adds checkpoints, not cleanups: a cleanup is a function
+  /// passed to a cleanup member of `JobContext`, such as `onDispose`, also
+  /// one a context of the user's own declares again, and nothing else.
   bool isCheckpoint(Element member, DartType context) => false;
 
   /// Whether the job that [made] makes runs only once something starts it,
@@ -64,7 +79,8 @@ base class PluginOnTop {
   /// [made], where a `ChildJob` of async_job does.
   ///
   /// `outcome_after_await` asks about the call that makes the job, when the
-  /// type of the call is a `Job` or a subtype. A type parameter bounded by
-  /// `Job` is not asked about.
+  /// type of the call is a `Job` or a subtype, or a type parameter whose
+  /// bound is one: the static type of [made] is then the parameter, and the
+  /// answer reads its bound.
   bool? startsLater(Expression made) => null;
 }

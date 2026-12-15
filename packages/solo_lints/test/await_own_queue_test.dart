@@ -94,6 +94,58 @@ $_syncer
     ],
   );
 
+  // A wait told eagerError: false through a constant ends only when every
+  // future does, as one told the literal; an element `?future` of a list is
+  // waited for when it is there. Task 23 of the tracker.
+  Future<void> test_together_through_a_constant_and_a_null_aware_element() {
+    newFile('$testPackageLibPath/flags.dart', '''
+const early = false;
+const eager = true;
+
+abstract final class Flags {
+  static const early = false;
+}
+''');
+    return assertAt(
+      '''
+import 'dart:async';
+import 'flags.dart' as cfg;
+$_syncer
+  static const early = false;
+  static const eager = true;
+
+  Job<void> run(bool flag) => enqueue<int, void>((ctx) async {
+    const local = false;
+    await Future.wait([sync(1).value], eagerError: local);
+    await Future.wait([sync(2).value], eagerError: early);
+    await Future.wait([sync(3).value], eagerError: Syncer.early);
+    await Future.wait([sync(4).value], eagerError: cfg.early);
+    await Future.wait([sync(5).value], eagerError: cfg.Flags.early);
+    await Future.wait([sync(6).value], eagerError: eager);
+    await Future.wait([sync(7).value], eagerError: cfg.eager);
+    await Future.wait([sync(8).value], eagerError: flag);
+    final Future<String>? ninth = sync(9).value;
+    await Future.wait([?ninth]);
+    final Future<String>? tenth = sync(10).value;
+    await Future.wait([if (flag) ?tenth]);
+    final Future<String>? eleventh = sync(11).value;
+    await Future.wait([for (final _ in [0]) ?eleventh]);
+  });
+}
+''',
+      [
+        'sync(1)',
+        'sync(2)',
+        'sync(3)',
+        'sync(4)',
+        'sync(5)',
+        '?[[ninth]]',
+        '?[[tenth]]',
+        '?[[eleventh]]',
+      ],
+    );
+  }
+
   // A body written as a method and given by its name: the rule takes it
   // where every place it is given to queues it on this controller, and
   // leaves it where one of them queues it elsewhere.
@@ -172,6 +224,84 @@ $_syncer
     await [Future.value(''), sync(2).value].wait;
     await Future.wait([for (final item in <int>[]) sync(item).value]);
   });
+}
+
+extension<T> on List<Future<T>> {
+  Future<T> get wait => first;
+}
+''', []);
+
+  // Futures waited for together through final variables of the body: a
+  // group, a list, a record and a group of groups. The rule reports each
+  // wait once, at the wait. Task 23 of the tracker.
+  Future<void> test_together_through_variables() => assertAt(
+    '''
+import 'dart:async';
+$_syncer
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    final both = Future.wait([sync(1).value, sync(2).value]);
+    await both;
+    final items = [sync(3).value];
+    await Future.wait(items);
+    final more = [sync(4).value];
+    await more.wait;
+    final pair = (sync(5).value, sync(6).done);
+    await pair.wait;
+    final inner = Future.wait([sync(7).value]);
+    final outer = Future.wait([inner]);
+    await outer;
+    await Future.wait([inner, inner, sync(8).value]);
+    final mixed = Future.wait([sync(9).value, cancelAll()]);
+    await mixed;
+  });
+}
+''',
+    [
+      'await [[both]]',
+      'await [[Future.wait(items)]]',
+      'await [[more.wait]]',
+      'await [[pair.wait]]',
+      'await [[outer]]',
+      'await [[Future.wait([inner, inner, sync(8).value])]]',
+      'sync(8)',
+      'await [[mixed]]',
+    ],
+  );
+
+  // A future started outside the body waits for work queued before the job,
+  // a group declared outside the body is not taken apart, and a list read
+  // anywhere else, changed or captured, may hold other futures. A wait of
+  // another extension is its own. Task 23 of the tracker.
+  Future<void> test_together_through_variables_left() => assertAt('''
+import 'dart:async';
+$_syncer
+  late final Syncer other;
+
+  Job<void> run() {
+    final early = sync(1).value;
+    return enqueue<int, void>((ctx) async {
+      final both = Future.wait([early]);
+      await both;
+      final changed = [sync(2).value];
+      changed.clear();
+      await Future.wait(changed);
+      final captured = [sync(3).value];
+      void reset() => captured.clear();
+      reset();
+      await Future.wait(captured);
+      final theirs = Future.wait([other.sync(4).value]);
+      await theirs;
+      final mine = [sync(5).value];
+      await mine.wait;
+    });
+  }
+
+  Job<void> outside() {
+    final group = Future.wait([sync(6).value]);
+    return enqueue<int, void>((ctx) async {
+      await group;
+    });
+  }
 }
 
 extension<T> on List<Future<T>> {
@@ -472,6 +602,39 @@ mixin Steps on Solo<int> {
     '''
 $_feed
   Job<void> likeTwice() => _likes.enqueue<int, void>((ctx) async {
+    await _likes.enqueue<int, void>((ctx) async {}).done;
+  });
+}
+''',
+    '_likes.enqueue<int, void>((ctx) async {})',
+    'enqueue',
+  );
+
+  // A body that does not name its context waits for its own queue and its
+  // own lane all the same. Task 23 of the tracker.
+  Future<void> test_body_without_a_name_for_its_context() => assertAt(
+    '''
+$_syncer
+  Job<void> run() => enqueue<int, void>((_) async {
+    await sync(1).value;
+  });
+
+  Future<void> _record(SoloContext<int, int> _) async {
+    await sync(2).value;
+  }
+
+  Job<void> record() => enqueue<int, void>(_record);
+
+  Job<String> answer() => enqueue<int, String>((_) async => sync(3).value);
+}
+''',
+    ['await [[sync(1)]]', 'await [[sync(2)]]', '=> [[sync(3)]]'],
+  );
+
+  Future<void> test_lane_body_without_a_name_for_its_context() => _assertLane(
+    '''
+$_feed
+  Job<void> likeTwice() => _likes.enqueue<int, void>((_) async {
     await _likes.enqueue<int, void>((ctx) async {}).done;
   });
 }

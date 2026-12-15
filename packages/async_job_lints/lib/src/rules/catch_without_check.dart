@@ -2,6 +2,7 @@ import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/error/error.dart';
@@ -152,5 +153,18 @@ class _Cancellation extends RecursiveAstVisitor<void> {
   void visitPrefixedIdentifier(PrefixedIdentifier node) {
     if (checkpointRead(node, ctx, onTop) != null) found = true;
     super.visitPrefixedIdentifier(node);
+  }
+
+  /// A getter read in a cascade, `ctx..level`, or with `?.`. A property only
+  /// written there, `ctx..level = 1`, reads no getter.
+  @override
+  void visitPropertyAccess(PropertyAccess node) {
+    final parent = node.parent;
+    final written =
+        parent is AssignmentExpression &&
+        identical(parent.leftHandSide, node) &&
+        parent.operator.type == TokenType.EQ;
+    if (!written && checkpointRead(node, ctx, onTop) != null) found = true;
+    super.visitPropertyAccess(node);
   }
 }

@@ -172,4 +172,68 @@ final job = Job<void>((ctx) async {
   }
 });
 ''', 'on [[Object]] {');
+
+  // A context that may be `null` is checked with `?.`, and the fix says so.
+  // Task 23 of the tracker.
+  Future<void> test_nullable_context() => assertFix(
+    '''
+$_hardware
+Future<void> body(JobContext? ctx) async {
+  try {
+    await ctx?.join(hw.open);
+  } on Object {
+    await hw.reset();
+  }
+}
+''',
+    'on [[Object]] {',
+    '''
+$_hardware
+Future<void> body(JobContext? ctx) async {
+  try {
+    await ctx?.join(hw.open);
+  } on Object {
+    ctx?.check();
+    await hw.reset();
+  }
+}
+''',
+    arguments: ['ctx?'],
+  );
+
+  // Between the body and the catch the name of the context may stand for
+  // something else: a parameter or a local of a function declared in the
+  // body. Task 23 of the tracker.
+  Future<void> test_parameter_of_a_local_function_named_as_the_context() =>
+      assertNoFix('''
+$_hardware
+final job = Job<void>((ctx) async {
+  final own = ctx;
+  Future<void> step(String ctx) async {
+    try {
+      await own.join(hw.open);
+    } on Object {
+      print(ctx);
+    }
+  }
+  await step('open');
+});
+''', 'on [[Object]] {');
+
+  Future<void> test_local_of_a_local_function_named_as_the_context() =>
+      assertNoFix('''
+$_hardware
+final job = Job<void>((ctx) async {
+  final own = ctx;
+  Future<void> step() async {
+    const ctx = 'open';
+    try {
+      await own.join(hw.open);
+    } on Object {
+      print(ctx);
+    }
+  }
+  await step();
+});
+''', 'on [[Object]] {');
 }

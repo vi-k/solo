@@ -69,10 +69,11 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
     if (!_isOutcomeFuture(dropped.staticType)) return;
     // A plugin on top may name the wait itself, where the job waits for
-    // its own queue.
-    if (bodyContextAround(node) != null &&
-        rule.onTop.silencesWait(dropped, awaited: awaited)) {
-      return;
+    // its own queue. A body that does not name its context is asked apart.
+    if (bodyContextAround(node) != null) {
+      if (rule.onTop.silencesWait(dropped, awaited: awaited)) return;
+    } else if (bodyContextAround(node, wildcard: true) != null) {
+      if (rule.onTop.silencesOutcome(dropped, awaited: awaited)) return;
     }
     _check(dropped);
   }
@@ -100,8 +101,23 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
     if (!_isOutcomeFuture(returned.staticType)) return;
     if (!_returnTypesOf(body).any(_isVoid)) return;
+    // The job awaits what its body returns, and a plugin on top may name
+    // that wait itself.
+    if (_isBody(body) && rule.onTop.silencesOutcome(returned, awaited: true)) {
+      return;
+    }
     _check(returned);
   }
+
+  /// Whether [body] is the body of a job body itself, a literal or a
+  /// function or method declared with a context.
+  static bool _isBody(FunctionBody body) => switch (body.parent) {
+    final FunctionExpression function =>
+      jobContextOf(function, wildcard: true) != null,
+    final MethodDeclaration method =>
+      jobContextOfMethod(method, wildcard: true) != null,
+    _ => false,
+  };
 
   /// Reports [dropped] unless its job is read later or told to drop its
   /// failure earlier.

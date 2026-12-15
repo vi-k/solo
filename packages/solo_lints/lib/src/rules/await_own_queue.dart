@@ -88,7 +88,7 @@ class _Visitor extends SimpleAstVisitor<void> {
   @override
   void visitFunctionExpression(FunctionExpression node) {
     if (waitingContext(node) == null &&
-        !isSoloContext(jobContextOf(node)?.type)) {
+        !isSoloContext(jobContextOf(node, wildcard: true)?.type)) {
       return;
     }
     returnedValues(node.body).forEach(_check);
@@ -97,28 +97,54 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// A job body written as a method too.
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
-    if (!isSoloContext(jobContextOfMethod(node)?.type)) return;
+    if (!isSoloContext(jobContextOfMethod(node, wildcard: true)?.type)) {
+      return;
+    }
     returnedValues(node.body).forEach(_check);
   }
 
   void _check(Expression waited) {
     final node = waited.unParenthesized;
-    // Futures waited for together: each of them is waited for.
-    waitedTogether(node).forEach(_check);
+    _checkIn(_Wait(node), node, held: false);
+  }
+
+  /// Checks [node], waited for at [wait] directly or, [held], as a part of a
+  /// group held in a variable.
+  void _checkIn(_Wait wait, Expression node, {required bool held}) {
+    // Futures waited for together: each of them is waited for. A group held
+    // in a variable gives futures outside [node], reported at the wait once.
+    for (final part in waitedTogether(node)) {
+      final inside = part.offset >= node.offset && part.end <= node.end;
+      _checkIn(wait, part.unParenthesized, held: held || !inside);
+    }
+    if (held && wait.reported) return;
+    _report(wait, node, held: held);
+  }
+
+  void _report(_Wait wait, Expression node, {required bool held}) {
     if (queueLaneOf(node) != QueueLane.own) return;
     // The same body that bare_await and discarded_outcome ask about before
     // they leave the wait to this rule.
-    final wait = queueWaitOf(node);
+    final queued = queueWaitOf(node);
     final body = queuedBodyOf(node);
-    if (wait == null || body == null) return;
-    final call = wait.call;
+    if (queued == null || body == null) return;
+    final call = queued.call;
+    // A future of a group held in a variable that the job did not start
+    // itself was started before it was queued: it waits for no job of its
+    // own body.
+    if (held &&
+        call.thisOrAncestorOfType<FunctionBody>() !=
+            wait.at.thisOrAncestorOfType<FunctionBody>()) {
+      return;
+    }
     final name = call.methodName.name;
     final lane = body.lane;
     // A job held in a variable is reported at the wait, not at the call
-    // that made it lines before.
-    final at = wait.held ? node : call;
+    // that made it lines before; so is a group held in one, once.
+    final at = held ? wait.at : (queued.held ? node : call);
+    if (held) wait.reported = true;
     // close and cancelAll wait for every lane, not only for this one.
-    if (lane == null || !wait.job) {
+    if (lane == null || !queued.job) {
       rule.reportAtNode(
         at,
         diagnosticCode: AwaitOwnQueue.code,
@@ -136,4 +162,15 @@ class _Visitor extends SimpleAstVisitor<void> {
       );
     }
   }
+}
+
+/// One wait the rule checks: the expression waited for, where a group held in
+/// a variable is reported.
+class _Wait {
+  final Expression at;
+
+  /// Whether a future of such a group has been reported at [at].
+  bool reported = false;
+
+  _Wait(this.at);
 }

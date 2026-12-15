@@ -24,6 +24,15 @@ final class SoloAnswers extends PluginOnTop {
           queuedBodyOf(waited) != null &&
           queueLaneOf(waited) == QueueLane.own);
 
+  /// Where the body does not name its context or returns the `done`, only a
+  /// wait `await_own_queue` reports: awaited, for the own queue, the own
+  /// lane or the own pool, in a body queued there.
+  @override
+  bool silencesOutcome(Expression waited, {required bool awaited}) =>
+      awaited &&
+      queuedBodyOf(waited) != null &&
+      queueLaneOf(waited) == QueueLane.own;
+
   /// `emit`, `state` and `stateAs` of a `SoloContext`; a `state` declared
   /// again by a subtype of `SoloContext` counts too.
   @override
@@ -35,13 +44,23 @@ final class SoloAnswers extends PluginOnTop {
   }
 
   /// `job(...)` of a controller, a lane or a pool makes a job that is not
-  /// queued yet; any other `SoloJob` is taken for one the queue starts.
+  /// queued yet; any other `SoloJob` is taken for one the queue starts, a
+  /// type parameter bounded by `SoloJob` too.
   @override
   bool? startsLater(Expression made) {
     if (made is MethodInvocation &&
         isSoloMember(made.methodName.element, 'Solo', 'job')) {
       return true;
     }
-    return isSoloJob(made.staticType) ? false : null;
+    return isSoloJob(_boundOf(made)) ? false : null;
+  }
+
+  /// The type of [made], a type parameter taken to its bound.
+  static DartType? _boundOf(Expression made) {
+    final type = made.staticType;
+    final unit = made.root;
+    if (type == null || unit is! CompilationUnit) return type;
+    final library = unit.declaredFragment?.element;
+    return library == null ? type : library.typeSystem.resolveToBound(type);
   }
 }

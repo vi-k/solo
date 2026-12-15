@@ -12,6 +12,7 @@ void main() {
   defineReflectiveSuite(() {
     defineReflectiveTests(DiscardedOutcomeTest);
     defineReflectiveTests(DiscardedOutcomeOnTopTest);
+    defineReflectiveTests(DiscardedOutcomeNamedOnlyTest);
   });
 }
 
@@ -636,18 +637,37 @@ Future<void> body(DeskContext ctx) async {
     ['other().[[done]]', 'own().[[done]]'],
   );
 
-  // A done the function returns is reported without asking, and so is any in
-  // a body that does not name its context.
-  Future<void> test_what_is_not_asked() => assertAt(
+  // A done a body returns, and one in a body that does not name its context,
+  // are asked about too, as awaited when returned; a function that is no
+  // body, a local one inside a body included, does not ask. Task 23 of the
+  // tracker.
+  Future<void> test_returned_and_unnamed() => assertAt(
     '''
 $deskApi
 Future<void> arrow(DeskContext ctx) async => await own().done;
 
+Future<void> plain(DeskContext ctx) async => own().done;
+
+Future<void> theirs(DeskContext ctx) async => await other().done;
+
+Future<void> helper() async => await own().done;
+
+Future<void> body(DeskContext ctx) async {
+  Future<void> local() async => await own().done;
+  await ctx.join(local);
+}
+
 final job = Job<void>((_) async {
   await own().done;
+  own().done;
 });
 ''',
-    ['=> await own().[[done]]', '  await own().[[done]]'],
+    [
+      'await other().[[done]]',
+      'helper() async => await own().[[done]]',
+      'local() async => await own().[[done]]',
+      '  own().[[done]];\n});',
+    ],
   );
 
   // Outside a job body no job waits, and the plugin is not asked.
@@ -659,5 +679,31 @@ Future<void> run() async {
 }
 ''',
     ['await own().[[done]]'],
+  );
+}
+
+/// `discarded_outcome` with a plugin on top that silences the wait in a named
+/// body alone: where the context is `_` and where the body returns the done,
+/// it is asked its own question. Task 23 of the tracker.
+@reflectiveTest
+class DiscardedOutcomeNamedOnlyTest extends RuleTest {
+  @override
+  AbstractAnalysisRule get underTest =>
+      DiscardedOutcome(onTop: const NamedOnlyOnTop());
+
+  Future<void> test_asked_apart() => assertAt(
+    '''
+$deskApi
+Future<void> named(DeskContext ctx) async {
+  await own().done;
+}
+
+Future<void> arrow(DeskContext ctx) async => await own().done;
+
+final job = Job<void>((_) async {
+  await own().done;
+});
+''',
+    ['=> await own().[[done]]', '  await own().[[done]];\n});'],
   );
 }

@@ -1,5 +1,15 @@
 ## Unreleased
 
+- `await_own_queue` sees a wait in a body that names its context `_`, and
+  `discarded_outcome` there, and on a `done` a body returns, is quiet only
+  where `await_own_queue` reports the wait.
+- `await_own_queue` sees the futures of a group, a list or a record held in a
+  final local variable of the body, and reports the wait for it once, at the
+  wait; a future of such a group started outside the body is left alone. It
+  sees `.wait` on a name, an element `?future`, and an `eagerError` given by a
+  constant `false`.
+- `outcome_after_await` takes a call typed by a type parameter bounded by
+  `SoloJob` for a job the queue starts.
 - `lane_outside_constructor` and `await_own_queue` take the body of a primary
   constructor as a constructor body.
 - `await_own_queue` takes a method for one that queues on this controller only
