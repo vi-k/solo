@@ -23,6 +23,7 @@ import 'src/rules/sync_fake_async.dart';
 
 export 'src/context.dart'
     show
+        actionContext,
         callsOn,
         cleanupContext,
         contextNamed,

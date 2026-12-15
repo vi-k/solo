@@ -7,20 +7,27 @@
   final local variable of the body, and reports the wait for it once, at the
   wait, also under a second name, `final b = a;`. It sees `.wait` on a name, an
   element `?future`, and an `eagerError` given by a constant `false`.
-- `await_own_queue` leaves alone a job or a future held in a variable and made
-  before the body is queued, outside the text of the body given to `enqueue`:
-  it runs first. It reported a deadlock there, also in a body that names its
-  context. A `late` variable counts where it is first read.
-- `await_own_queue` takes a body kept in a local variable or declared as a
-  local function for one that runs where its name is given: to `enqueue`, to a
-  child, or called with the context of a body queued here. It leaves alone a
-  body given to another controller, and one whose queue the file does not show,
-  stored in a field or read in any other way.
+- `await_own_queue` takes a job or a future held in a variable only when the
+  file shows it is made within the waiting job: in the text of the waiting body
+  or of a body that runs it as a child or calls it with its context; a `late`
+  one when every read is there. It reported a deadlock on one made before the
+  body was queued, also in a body that names its context.
+- `await_own_queue` takes a body for one of this controller only when it is
+  given to a member of solo there or on a lane, a member the controller
+  declares again with `@override` included, or to a child of a body queued
+  here; a body kept in a local variable or declared as a local function where
+  its name is given so or called with the context of such a body. It leaves
+  alone a body given to another controller or to a method of your own, and one
+  stored in a field or read in any other way. A body that gives itself to its
+  own child or calls itself runs where its other places queue it: such a body
+  was not seen as queued, or lost its lane.
+- `await_own_queue` sees what an action given to `join` by its name returns,
+  and `discarded_outcome` asks the plugin on top about a `done` there.
 - `stale_emit` sees a body kept under a local name and given to a lane or a
-  pool.
+  pool, also one assigned in a nested function.
 - `bare_await` reports a group with a job of the own queue in a body that
   `await_own_queue` does not see queued there, as in a body of another
-  controller.
+  controller, an element under `if` or `for` included.
 - `outcome_after_await` takes a call typed by a type parameter bounded by
   `SoloJob` for a job the queue starts.
 - `lane_outside_constructor` and `await_own_queue` take the body of a primary

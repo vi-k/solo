@@ -29,16 +29,24 @@ final class SoloAnswers extends PluginOnTop {
     return ownQueueCall(waited) != null || strict;
   }
 
-  /// Whether [waited] is an element of a list or a record, `?waited`
-  /// included.
+  /// Whether [waited] is an element of a list or a record: `?waited`, a
+  /// branch of an `if` and the body of a `for` included.
   static bool _inGroup(Expression waited) {
     AstNode at = waited;
-    var parent = at.parent;
-    while (parent is ParenthesizedExpression || parent is NullAwareElement) {
-      at = parent!;
-      parent = at.parent;
+    while (true) {
+      final parent = at.parent;
+      switch (parent) {
+        case ParenthesizedExpression() || NullAwareElement():
+          at = parent!;
+        case IfElement(:final thenElement, :final elseElement)
+            when identical(thenElement, at) || identical(elseElement, at):
+          at = parent;
+        case ForElement(:final body) when identical(body, at):
+          at = parent;
+        default:
+          return parent is ListLiteral || parent is RecordLiteral;
+      }
     }
-    return parent is ListLiteral || parent is RecordLiteral;
   }
 
   /// Where the body does not name its context or returns the `done`, only a

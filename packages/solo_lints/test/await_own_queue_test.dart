@@ -198,9 +198,11 @@ $_syncer
   );
 
   // A method torn off another instance runs with that instance for `this`,
-  // and a body that gives itself to a child of its own is not followed
-  // round: neither is taken for a body of this queue.
-  Future<void> test_tear_off_of_another_instance_and_recursion() => assertAt('''
+  // and is not taken for a body of this queue; a body that gives itself to
+  // a child of its own runs where its other places queue it. Task 23 of the
+  // tracker, round 3 of its review.
+  Future<void> test_tear_off_of_another_instance_and_recursion() => assertAt(
+    '''
 $_syncer
   int remaining = 2;
 
@@ -216,7 +218,9 @@ $_syncer
 
   Job<String> walk() => enqueue<int, String>(_walk);
 }
-''', []);
+''',
+    ['return [[sync(2)]]'],
+  );
 
   // A `wait` of another extension waits as it says, not for every element,
   // and an element of a loop over an empty literal is never there.
@@ -433,6 +437,201 @@ $_syncer
       'await [[done]];\n    });\n  }\n\n  Job<void> readFirst',
     ],
   );
+
+  // A wait is the running job's own only where the file proves it: the
+  // call is made in the text of the waiting body, or of a body it runs as a
+  // child or calls with its context; a body is in this queue only where it
+  // is given to `enqueue`, `job` or a child of a body queued here. Anything
+  // else, a body handed to a method of the user's own included, is not known
+  // and keeps the rule quiet. Task 23 of the tracker, round 3 of its review.
+  Future<void> test_origin_proven() => assertAt(
+    '''
+import 'dart:async';
+$_syncer
+  late final Syncer other;
+  int remaining = 2;
+
+  Job<void> early() {
+    final f1 = sync(1).done;
+    return enqueueJob(job<int, void>((_) async {
+      await f1;
+    }));
+  }
+
+  Job<void> earlyKept() {
+    final f2 = sync(2).done;
+    final made = job<int, void>((_) async {
+      await f2;
+    });
+    return enqueueJob(made);
+  }
+
+  Job<void> earlyChild() {
+    final f3 = sync(3).done;
+    Future<void> child(SoloContext<int, int> c) async {
+      await f3;
+    }
+
+    return enqueue<int, void>((ctx) async {
+      await ctx.run(ctx.child<void>(child));
+    });
+  }
+
+  Job<void> madeInside() => enqueueJob(job<int, void>((_) async {
+    final f4 = sync(4).done;
+    await f4;
+  }));
+
+  Job<void> lateBeforeStep() {
+    late final d5 = sync(5).done;
+    Future<void> step(SoloContext<int, int> _) async {
+      await d5;
+    }
+
+    unawaited(d5);
+    return enqueue<int, void>(step);
+  }
+
+  Job<void> sendTo(
+    Syncer to,
+    Future<void> Function(SoloContext<int, int>) body,
+  ) => to.enqueue<int, void>(body);
+
+  Job<void> helped() {
+    Future<void> step(SoloContext<int, int> _) async {
+      await sync(6).done;
+    }
+
+    return sendTo(other, step);
+  }
+
+  Job<void> mutual() {
+    Future<void> a(SoloContext<int, int> ctx) async {
+      await sync(7).value;
+
+      Future<void> b(SoloContext<int, int> inner) async {
+        if (remaining-- > 0) await inner.run(inner.child<void>(a));
+        await sync(8).value;
+      }
+
+      await ctx.run(ctx.child<void>(b));
+    }
+
+    return other.enqueue<int, void>(a);
+  }
+
+  Job<void> stepVar() => enqueue<int, void>((ctx) async {
+    final step = (SoloContext<int, int> child) async {
+      await sync(9).value;
+    };
+    await step(ctx);
+  });
+
+  Job<void> stepAlias() => enqueue<int, void>((ctx) async {
+    Future<void> step(SoloContext<int, int> child) async {
+      await sync(10).value;
+    }
+
+    final alias = ctx;
+    await step(alias);
+    await step((ctx));
+  });
+
+  Job<void> joinReturns() => enqueue<int, void>((ctx) async {
+    Future<String> finish() => sync(11).value;
+    await ctx.join(finish);
+  });
+
+  Job<void> joinGroup() => enqueue<int, void>((ctx) async {
+    Future<List<String>> finish() {
+      final group = Future.wait([sync(12).value]);
+      return group;
+    }
+
+    await ctx.join(finish);
+  });
+
+  Job<void> prepared() {
+    late final Future<void> Function(SoloContext<int, int>) step;
+    void prepare() {
+      step = (_) async {
+        await sync(13).done;
+      };
+    }
+
+    prepare();
+    return enqueue<int, void>(step);
+  }
+
+  Job<void> mixed() {
+    Future<void> a(SoloContext<int, int> ctx) async {
+      await sync(20).value;
+
+      Future<void> b(SoloContext<int, int> inner) async {
+        if (remaining-- > 0) await inner.run(inner.child<void>(a));
+        await sync(21).value;
+      }
+
+      unawaited(enqueue<int, void>(b).done);
+      await ctx.run(ctx.child<void>(b));
+    }
+
+    return other.enqueue<int, void>(a);
+  }
+}
+''',
+    [
+      'await [[f4]]',
+      'await [[sync(9)]]',
+      'await [[sync(10)]]',
+      '=> [[sync(11)]]',
+      'return [[group]]',
+      'await [[sync(13)]]',
+    ],
+  );
+
+  // A body that runs itself again with its own context stays in the lane it
+  // is queued in. Task 23 of the tracker, round 3 of its review.
+  Future<void> test_recursion_keeps_the_lane() => _assertLane(
+    '''
+$_feed
+  int remaining = 2;
+
+  Job<void> walk() {
+    Future<void> walk(SoloContext<int, int> ctx) async {
+      if (remaining-- > 0) await walk(ctx);
+      await like().done;
+    }
+
+    return _likes.enqueue<int, void>(walk);
+  }
+}
+''',
+    'like()',
+    'like',
+  );
+
+  // A body that gives itself to its own child is read once for all the
+  // waits in it. Task 23 of the tracker, round 3 of its review.
+  Future<void> test_self_given_body_read_once() async {
+    namedBodyVisits = 0;
+    await assertAt(
+      '''
+$_syncer
+  Job<void> walk(int depth) {
+    Future<void> walk(SoloContext<int, int> ctx) async {
+      if (depth-- > 0) await ctx.run(ctx.child<void>(walk));
+${[for (var i = 0; i < 30; i++) '      await sync($i).done;'].join('\n')}
+    }
+
+    return enqueue<int, void>(walk);
+  }
+}
+''',
+      [for (var i = 0; i < 30; i++) 'await [[sync($i)]].done;'],
+    );
+    expect(namedBodyVisits, lessThan(3));
+  }
 
   // A body that gives itself to its own child is read once, and so is a body
   // given twice at each level of children; one in parentheses or assigned
@@ -786,6 +985,40 @@ $_syncer
 }
 ''',
     ['cancelAll()', 'this.close()'],
+  );
+
+  // A member of solo declared again by the user's controller is still that
+  // member: Dart has no overloads, and the body it takes runs on this queue.
+  // Task 23 of the tracker, round 3 of its review.
+  Future<void> test_member_declared_again() => assertAt(
+    '''
+import 'dart:async';
+import 'package:solo/solo.dart';
+
+final class Logged extends Solo<int> {
+  Logged() : super(0);
+
+  @override
+  SoloJob<T> enqueue<W extends int, T>(
+    Future<T> Function(SoloContext<int, W> ctx) body, {
+    Object? key,
+    bool Function(W state)? canStart,
+    bool Function(W state)? keepWhile,
+    bool cancellable = true,
+    Duration? timeout,
+    String Function()? describe,
+    Policy policy = Policy.sequential,
+    int Function(int state, Object error, StackTrace stackTrace)? ifFailed,
+    bool Function(Object error)? isExpectedError,
+    int Function(int state, Cancelled cancelled)? ifCancelled,
+  }) => super.enqueue<W, T>(body, key: key);
+
+  Job<void> stop() => enqueue<int, void>((ctx) async {
+    await close();
+  });
+}
+''',
+    ['close()'],
   );
 
   // `super` calls the same controller as `this`.

@@ -1105,14 +1105,18 @@ false report of a rule that is on by default. The owner's decision.
 (2026-12-15; review of the lints, round 2, finding 2, and round 3, finding 6;
 task 7.)
 
-**198. A job body whose queue the file does not show waits for no own queue.**
-A body kept under a local name runs where the name is given: to `enqueue` here,
-to a child of a body queued here, or called with the context of such a body. A
-name stored in a field, returned or read in any other way leaves the queue
-unknown, and `await_own_queue` keeps quiet on the waits in that body. Taking
-such a body for one of the own queue reported a deadlock on a body queued later
-on another controller. The owner's decision. (2026-12-16; review of task 23,
-round 2.)
+**198. A wait counts for the own queue only where the file proves it.** A body
+runs on the controller where it is given to `enqueue`, `job` or another member
+of solo there or on a lane, or to a child of a body queued here; a body kept
+under a local name runs where the name is given so, or called with the context
+of such a body. A body given to a method of the user's own, stored in a field,
+returned or read in any other way has no known queue. A held job or future
+counts only when it is made in the text of the waiting body or of a body that
+runs it as a child or calls it with its context; a `late` one, when every read
+of it is there. Anything else keeps `await_own_queue` quiet: taking such a body
+or call for one of the own queue reported deadlocks on jobs that end. A place
+that gives a body again while it is read counts for neither. The owner's
+decision. (2026-12-16; review of task 23, rounds 2 and 3.)
 
 ## Dependencies and SDK
 

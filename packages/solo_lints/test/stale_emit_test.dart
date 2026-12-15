@@ -124,6 +124,29 @@ $_feed
     ['ctx.emit(feed.confirm(post))'],
   );
 
+  // A body assigned in a nested function and given to a lane where the
+  // variable is declared. Task 23 of the tracker, round 3 of its review.
+  Future<void> test_body_assigned_in_a_nested_function() => assertAt(
+    '''
+$_feed
+  Job<void> prepared(SoloLane<Feed> dest, String post) {
+    late final Future<void> Function(SoloContext<Feed, Feed>) step;
+    void prepare() {
+      step = (ctx) async {
+        final feed = ctx.state;
+        await ctx.join(() => send(post));
+        ctx.emit(feed.confirm(post));
+      };
+    }
+
+    prepare();
+    return dest.enqueue<Feed, void>(step);
+  }
+}
+''',
+    ['ctx.emit(feed.confirm(post))'],
+  );
+
   // The first attempt of "A write that keeps the other lane's work" on the
   // lanes page of solo: the write before the wait keeps the copy fresh.
   Future<void> test_lanes_page_first_attempt() => assertAt(

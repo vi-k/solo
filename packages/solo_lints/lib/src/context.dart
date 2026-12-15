@@ -199,39 +199,162 @@ QueueLane _laneAgainst(Element lane, AstNode waited) {
 /// declared earlier holds the job or the future, `final job = sync(1);` and
 /// then `job.value`, or `final outcome = sync(1).done;` and then `outcome`.
 ///
-/// A held call is taken only when it runs within the job that waits: in the
-/// text of the body given to `enqueue` that waits, its children, local
-/// functions and actions included, or, for a `late` variable, where the
-/// variable is first read. A call made before the job was queued runs
-/// first, and its wait is no deadlock.
+/// A held call is taken only when the file proves it is made within the job
+/// that waits: in the text of the body that waits, or of a body that runs it
+/// as a child, `ctx.child(step)` or `ctx.run(job(step))`, or calls it with
+/// its context, `step(ctx)`. A `late` variable is made where it is first
+/// read, so every read must be there. A call made anywhere else may run
+/// before the job is queued, and its wait is left alone.
 ({MethodInvocation call, bool job, bool held})? queueWaitOf(Expression waited) {
   final wait = _queueWaitOf(waited);
   if (wait == null || !wait.held) return wait;
-  final body = _enqueuedBodyAround(waited);
-  if (body == null) return wait;
-  return _encloses(body, _runsAt(wait.call)) ? wait : null;
+  final runs = _runPoints(wait.call);
+  for (final body in _bodiesOfTheJob(waited)) {
+    if (runs.every((at) => _encloses(body, at))) return wait;
+  }
+  return null;
 }
 
-/// Where [call] runs: in place, or where the `late` variable it initializes
-/// is first read, when that read is seen in the same function.
-AstNode _runsAt(MethodInvocation call) {
+/// Where [call] runs: in place, or, when it initializes a `late` variable,
+/// at each read of the variable, any of which may run it first.
+List<AstNode> _runPoints(MethodInvocation call) {
   final declaration = call.thisOrAncestorOfType<VariableDeclaration>();
   final list = declaration?.parent;
   if (declaration == null ||
       list is! VariableDeclarationList ||
       list.lateKeyword == null) {
-    return call;
+    return [call];
   }
   final variable = declaration.declaredFragment?.element;
-  final scope = declaration.thisOrAncestorOfType<FunctionBody>();
-  if (variable == null || scope == null) return call;
-  final reads = _References(variable);
-  scope.accept(reads);
-  final first = reads.found.fold<SimpleIdentifier?>(
-    null,
-    (first, read) => first == null || read.offset < first.offset ? read : first,
-  );
-  return first ?? call;
+  if (variable == null) return [call];
+  final reads = _readsOf(variable, declaration);
+  return reads.isEmpty ? [call] : reads;
+}
+
+/// The job bodies whose job runs [node]: the nearest function or method with
+/// a job context around it and, while a body is run as a child of the body
+/// around its starts or called with that body's context, the body around.
+/// A body given to `enqueue`, to anything else or to starts in two bodies is
+/// a job of its own, and the walk ends there.
+Iterable<AstNode> _bodiesOfTheJob(AstNode node) sync* {
+  var body = _jobBodyAround(node);
+  while (body != null) {
+    yield body;
+    if (body is! FunctionExpression) return;
+    body = _bodyRunning(body);
+  }
+}
+
+/// The nearest function or method with a job context around [node]; a
+/// method without one ends the search.
+AstNode? _jobBodyAround(AstNode node) {
+  for (var at = node.parent; at != null; at = at.parent) {
+    if (at is MethodDeclaration) {
+      return jobContextOfMethod(at, wildcard: true) == null ? null : at;
+    }
+    if (at is FunctionExpression && jobContextOf(at, wildcard: true) != null) {
+      return at;
+    }
+  }
+  return null;
+}
+
+/// The context of [body], a function or a method.
+Element? _contextOfBody(AstNode body) => switch (body) {
+  final FunctionExpression function => jobContextOf(function, wildcard: true),
+  final MethodDeclaration method => jobContextOfMethod(method, wildcard: true),
+  _ => null,
+};
+
+/// The body that runs [body] within its own job: every place [body] or its
+/// local name is started runs it as a child of that body's context, or calls
+/// it with that context, inside that body.
+AstNode? _bodyRunning(FunctionExpression body) {
+  final kept = _keptName(body);
+  final starts = kept == null ? [_outerParentheses(body)] : _uses(kept, body);
+  AstNode? running;
+  for (final start in starts) {
+    final ctx = _contextStarting(start);
+    final around = _jobBodyAround(start);
+    if (ctx == null || around == null || _contextOfBody(around) != ctx) {
+      return null;
+    }
+    if (running != null && !identical(running, around)) return null;
+    running = around;
+  }
+  return running;
+}
+
+/// The context that starts [start] within its job: `ctx.child(start)`,
+/// `ctx.run(job(start))` with `job` of solo, or `start(ctx)`.
+Element? _contextStarting(Expression start) {
+  final call = _callTaking(start);
+  if (call != null) {
+    final list = call.argumentList;
+    if (firstPositional(list) != start || !_callsJobMember(call)) {
+      return null;
+    }
+    final target = call.realTarget?.unParenthesized;
+    if (call.methodName.name == 'child') return contextNamed(target);
+    if (call.methodName.name != 'job' || !_onThisController(call)) {
+      return null;
+    }
+    final made = _outerParentheses(call);
+    final run = _callTaking(made);
+    return run != null &&
+            run.methodName.name == 'run' &&
+            firstPositional(run.argumentList) == made
+        ? contextNamed(run.realTarget?.unParenthesized)
+        : null;
+  }
+  return contextNamed(_directCallContext(start)?.unParenthesized);
+}
+
+/// The first argument of the call of [use] by its name, `step(ctx)`, when
+/// [use] is called.
+Expression? _directCallContext(Expression use) {
+  final parent = use.parent;
+  final arguments = switch (parent) {
+    MethodInvocation(:final methodName, :final argumentList)
+        when identical(methodName, use) =>
+      argumentList,
+    FunctionExpressionInvocation(:final function, :final argumentList)
+        when identical(function, use) =>
+      argumentList,
+    _ => null,
+  };
+  return arguments == null ? null : firstPositional(arguments);
+}
+
+/// Whether [call] calls a member of solo or async_job that takes a job
+/// body, or a member of a controller, a lane or a context of the user's own
+/// that declares one again: Dart has no overloads, so `enqueue` of a `Solo`
+/// is that member wherever it is declared.
+bool _callsJobMember(MethodInvocation call) {
+  final member = call.methodName.element;
+  if (isFromJobPackages(member)) return true;
+  final owner = member?.enclosingElement;
+  if (owner is! InterfaceElement) return false;
+  final type = owner.thisType;
+  return (isSoloController(type) ||
+          isSoloQueueOwner(type) ||
+          isJobContext(type)) &&
+      const {
+        'enqueue',
+        'enqueueJob',
+        'job',
+        'collect',
+        'accumulate',
+        'child',
+      }.contains(call.methodName.name);
+}
+
+/// Whether [call] is on this controller: on `this`, `super` or no target.
+bool _onThisController(MethodInvocation call) {
+  final target = call.realTarget;
+  return target == null ||
+      target is ThisExpression ||
+      target is SuperExpression;
 }
 
 /// Whether [outer] is [node] or one of its parents.
@@ -242,44 +365,10 @@ bool _encloses(AstNode outer, AstNode node) {
   return false;
 }
 
-/// The job body [node] is written in: the nearest method with a context, or
-/// the nearest function with a context given to `enqueue` or `enqueueJob`,
-/// by itself or by its local name; children, local functions and actions
-/// inside it run within its job. `null` when there is none.
-AstNode? _enqueuedBodyAround(AstNode node) {
-  for (var at = node.parent; at != null; at = at.parent) {
-    if (at is MethodDeclaration) {
-      return jobContextOfMethod(at, wildcard: true) == null ? null : at;
-    }
-    if (at is FunctionExpression &&
-        jobContextOf(at, wildcard: true) != null &&
-        _givenToEnqueue(at)) {
-      return at;
-    }
-  }
-  return null;
-}
-
-/// Whether [body], or the local name it is kept under, is an argument of
-/// `enqueue` or `enqueueJob`.
-bool _givenToEnqueue(FunctionExpression body) {
-  final kept = _keptName(body);
-  if (kept == null) return _argumentOfEnqueue(_outerParentheses(body));
-  return _uses(kept, body).any(_argumentOfEnqueue);
-}
-
-bool _argumentOfEnqueue(Expression argument) => switch (_callTaking(argument)) {
-  final MethodInvocation call => const {
-    'enqueue',
-    'enqueueJob',
-  }.contains(call.methodName.name),
-  _ => false,
-};
-
-/// The call [argument] is given to, positionally or by name.
+/// The call [argument] is given to as a positional argument: no member of
+/// solo or async_job takes a job body by name.
 MethodInvocation? _callTaking(Expression argument) {
-  final parent = argument.parent;
-  final list = parent is ArgumentList ? parent : parent?.parent;
+  final list = argument.parent;
   final call = list?.parent;
   return list is ArgumentList && call is MethodInvocation ? call : null;
 }
@@ -312,18 +401,30 @@ Element? _keptName(Expression body) {
   };
 }
 
-/// The places the local name [kept] of [body] is read in the function that
-/// declares it.
-List<SimpleIdentifier> _uses(Element kept, AstNode body) {
-  final uses = _References(kept);
-  (body.thisOrAncestorOfType<FunctionBody>()?.parent ?? body.root).accept(uses);
-  return [
-    for (final use in uses.found)
-      if (!(use.parent is AssignmentExpression &&
-          identical((use.parent! as AssignmentExpression).leftHandSide, use)))
-        use,
-  ];
-}
+/// The places the name [kept] of [body] is read, writes to it left out.
+List<SimpleIdentifier> _uses(Element kept, AstNode body) => [
+  for (final use in _readsOf(kept, body))
+    if (!(use.parent is AssignmentExpression &&
+        identical((use.parent! as AssignmentExpression).leftHandSide, use)))
+      use,
+];
+
+/// The simple identifiers that name [element] where it is in scope from
+/// [at]: the declaration of the class or the function around for a local
+/// one, a variable assigned in a function nested in the one that declares it
+/// included, and the whole unit for any other.
+List<SimpleIdentifier> _readsOf(Element element, AstNode at) =>
+    _readsMemo[element] ??= () {
+      final local =
+          element is LocalVariableElement || element is LocalFunctionElement;
+      final scope = local ? _declarationInUnit(at) ?? at.root : at.root;
+      final reads = _References(element);
+      scope.accept(reads);
+      return reads.found;
+    }();
+
+/// What [_readsOf] found for an element, for the time it lives.
+final _readsMemo = Expando<List<SimpleIdentifier>>();
 
 ({MethodInvocation call, bool job, bool held})? _queueWaitOf(
   Expression waited,
@@ -584,15 +685,18 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
   return lanes.length == 1 ? lanes.single : null;
 }
 
-/// The job body of this controller that waits for [node], when there is
-/// one: its context, and the lane field whose `enqueue` takes the body.
+/// The job body of this controller that waits for [node], when the file
+/// proves there is one: its context, and the lane field whose `enqueue`
+/// takes the body.
 ///
 /// [node] is in the body itself, in the actions of waiting calls on its
 /// context or in its cleanup, which the queue waits for as well. The body
-/// takes a `SoloContext` and is given to a call on this controller, on the
-/// context of a body queued here or on a lane field, or to no call; the
-/// class or the mixin around is a controller. A child runs where its parent
-/// does: the child of a job of another controller runs there.
+/// takes a `SoloContext` and is given to `enqueue`, `job` or another member
+/// of solo on this controller or on a lane field, or to `child` of the
+/// context of a body queued here; the class or the mixin around is a
+/// controller. A child runs where its parent does: the child of a job of
+/// another controller runs there. A body given to anything else, a method
+/// of the user's own included, or to no call, is not known to run here.
 ///
 /// The lane is `null` for a body given to anything but `enqueue` of a lane:
 /// a body given to `job` may run as a child in another lane, and a handler
@@ -604,30 +708,83 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
 ///
 /// A pool is a lane here: a body given to `enqueue` of a pool field has
 /// that field for its lane, and [isPoolField] tells the pool apart.
-({Element ctx, Element? lane})? queuedBodyOf(AstNode node) {
+({Element ctx, Element? lane})? queuedBodyOf(AstNode node) =>
+    _queuedBodyAt(node).body;
+
+_Where _queuedBodyAt(AstNode node) {
   final around = controllerAround(node);
-  if (!isSolo(around) && !isSoloController(around)) return null;
+  if (!isSolo(around) && !isSoloController(around)) return _none;
   final crossed = <Element>[];
   for (var at = node.parent; at != null; at = at.parent) {
     if (at is MethodDeclaration) {
       final ctx = jobContextOfMethod(at, wildcard: true);
-      if (ctx == null || !isSoloContext(ctx.type)) return null;
-      if (!crossed.every((c) => c == ctx)) return null;
+      if (ctx == null || !isSoloContext(ctx.type)) return _none;
+      if (!crossed.every((c) => c == ctx)) return _none;
       return _queuedByName(at, ctx);
     }
     if (at is! FunctionExpression) continue;
     final ctx = jobContextOf(at, wildcard: true);
     if (ctx != null) {
-      if (!isSoloContext(ctx.type)) return null;
-      if (!crossed.every((c) => c == ctx)) return null;
+      if (!isSoloContext(ctx.type)) return _none;
+      if (!crossed.every((c) => c == ctx)) return _none;
       return _queuedHere(at, ctx);
     }
     final through =
         waitingContext(at) ?? cleanupContext(at) ?? _namedAction(at);
-    if (through == null) return null;
+    if (through == null) return _none;
     crossed.add(through);
   }
-  return null;
+  return _none;
+}
+
+/// A job body with its context and its lane.
+typedef _Body = ({Element ctx, Element? lane});
+
+/// What the file proves of where a job body runs: on this controller, with
+/// [body]; not here or not known, with none. A place that gives again a body
+/// still being read proves nothing yet: it is pending on that body, and
+/// [dependsOn] is the depth in [_reading] of the shallowest such body the
+/// answer leans on, [_resolved] for none.
+final class _Where {
+  final _Body? body;
+
+  final int dependsOn;
+
+  const _Where(this.body, [this.dependsOn = _resolved]);
+
+  const _Where.pendingOn(this.dependsOn) : body = null;
+
+  bool get pending => body == null && dependsOn != _resolved;
+}
+
+const _resolved = 1 << 30;
+
+const _none = _Where(null);
+
+/// The bodies being read, methods and local names alike, the deepest last.
+final _reading = <Element>[];
+
+/// Folds the places [wheres] of a body read at the depth [self] into one
+/// answer: every place must queue it here, a pending one counts for neither,
+/// and two lanes make the lane not known.
+_Where _fold(Iterable<_Where> wheres, Element ctx, int self) {
+  _Body? queued;
+  var dependsOn = _resolved;
+  for (final where in wheres) {
+    if (where.dependsOn < dependsOn) dependsOn = where.dependsOn;
+    if (where.pending) continue;
+    final here = where.body;
+    if (here == null) return _none;
+    queued = queued == null || queued.lane == here.lane
+        ? here
+        : (ctx: ctx, lane: null);
+  }
+  // A body that leans on itself only is answered by its other places.
+  if (dependsOn >= self) dependsOn = _resolved;
+  if (queued == null) {
+    return dependsOn == _resolved ? _none : _Where.pendingOn(dependsOn);
+  }
+  return _Where(queued, dependsOn);
 }
 
 /// The context a local function [action] without a context of its own is
@@ -652,59 +809,64 @@ Element? _namedAction(FunctionExpression action) {
 ///
 /// A method torn off another object or `super`, called by its name, kept in a
 /// variable, given to anything but a call, or not given at all is not seen as
-/// queued.
-({Element ctx, Element? lane})? _queuedByName(
-  MethodDeclaration method,
-  Element ctx,
-) {
+/// queued. A place inside the method that gives it again, `ctx.child(_walk)`
+/// in `_walk`, counts for neither.
+_Where _queuedByName(MethodDeclaration method, Element ctx) {
   final element = method.declaredFragment?.element.baseElement;
-  // A body that gives itself to a call of its own, `ctx.child(_walk)` in
-  // `_walk`, asks this again: such a place is not seen as queued.
-  if (element == null || !_namedBodies.add(element)) return null;
-  try {
-    final uses = _References(element);
-    method.root.accept(uses);
-    if (uses.found.isEmpty) return null;
-    ({Element ctx, Element? lane})? queued;
-    for (final use in uses.found) {
-      final parent = use.parent;
-      // `other._read` runs with `other` for `this`, and what `super.step`
-      // calls may be overridden. `Desk._write` of a static method is taken.
-      if (parent is PrefixedIdentifier &&
-          identical(parent.identifier, use) &&
-          parent.prefix.element is! InterfaceElement) {
-        return null;
-      }
-      if (parent is PropertyAccess &&
-          parent.realTarget is! ThisExpression &&
-          identical(parent.propertyName, use)) {
-        return null;
-      }
-      final list = parent is ArgumentList ? parent : parent?.parent;
-      if (list is! ArgumentList || list.parent is! MethodInvocation) {
-        return null;
-      }
-      // A static method given from another class is queued there.
-      if (method.isStatic &&
-          use.thisOrAncestorOfType<CompilationUnitMember>() !=
-              method.thisOrAncestorOfType<CompilationUnitMember>()) {
-        return null;
-      }
-      final here = _queuedHere(use, ctx);
-      if (here == null) return null;
-      // Queued in two lanes, it runs in either: which is not known.
-      queued = queued == null || queued.lane == here.lane
-          ? here
-          : (ctx: ctx, lane: null);
+  if (element == null) return _none;
+  final depth = _reading.indexOf(element);
+  if (depth >= 0) return _Where.pendingOn(depth);
+  final uses = _References(element);
+  method.root.accept(uses);
+  if (uses.found.isEmpty) return _none;
+  for (final use in uses.found) {
+    final parent = use.parent;
+    // `other._read` runs with `other` for `this`, and what `super.step`
+    // calls may be overridden. `Desk._write` of a static method is taken.
+    if (parent is PrefixedIdentifier &&
+        identical(parent.identifier, use) &&
+        parent.prefix.element is! InterfaceElement) {
+      return _none;
     }
-    return queued;
+    if (parent is PropertyAccess &&
+        parent.realTarget is! ThisExpression &&
+        identical(parent.propertyName, use)) {
+      return _none;
+    }
+    final list = parent is ArgumentList ? parent : parent?.parent;
+    if (list is! ArgumentList || list.parent is! MethodInvocation) {
+      return _none;
+    }
+    // A static method given from another class is queued there.
+    if (method.isStatic &&
+        _declarationInUnit(use) != _declarationInUnit(method)) {
+      return _none;
+    }
+  }
+  _reading.add(element);
+  try {
+    return _fold(
+      [
+        for (final use in uses.found)
+          // `Desk._write` and `this._write` are given as a whole.
+          _queuedHere(switch (use.parent) {
+            final PrefixedIdentifier given => given,
+            final PropertyAccess given => given,
+            _ => use,
+          }, ctx),
+      ],
+      ctx,
+      _reading.length - 1,
+    );
   } finally {
-    _namedBodies.remove(element);
+    _reading.removeLast();
   }
 }
 
-/// The methods [_queuedByName] is reading.
-final _namedBodies = <Element>{};
+/// The declaration in the unit [node] is in: a local function is a
+/// declaration too.
+AstNode? _declarationInUnit(AstNode node) =>
+    node.thisOrAncestorMatching((at) => at.parent is CompilationUnit);
 
 /// The simple identifiers that name [element], other than its declaration.
 class _References extends RecursiveAstVisitor<void> {
@@ -720,36 +882,35 @@ class _References extends RecursiveAstVisitor<void> {
   }
 }
 
-/// [body] with its context [ctx] when it is given to a call on this
-/// controller, on the context of a body queued here or on a lane field, or
-/// to no call, rather than to another controller's `enqueue`; with the lane
-/// when it is given to `enqueue` of a lane field, a pool field included.
+/// [body] with its context [ctx] when it is given to a member of solo on this
+/// controller or on a lane field, or to `child` of the context of a body
+/// queued here; with the lane when it is given to `enqueue` of a lane field,
+/// a pool field included.
 ///
 /// A body kept in a local variable or declared as a local function is given
-/// where its name is: each place must be an argument of a call that queues
-/// it here.
-({Element ctx, Element? lane})? _queuedHere(Expression body, Element ctx) {
+/// where its name is: each place must queue it here.
+_Where _queuedHere(Expression body, Element ctx) {
   final kept = _keptName(body);
   if (kept != null) return _queuedWhereNamed(kept, body, ctx);
   final call = _callTaking(_outerParentheses(body));
-  if (call == null) return (ctx: ctx, lane: null);
-  final target = call.realTarget;
-  if (target == null || target is ThisExpression || target is SuperExpression) {
-    return (ctx: ctx, lane: null);
+  if (call == null || !_callsJobMember(call)) {
+    return _none;
   }
+  if (_onThisController(call)) return _Where((ctx: ctx, lane: null));
+  final target = call.realTarget!;
   if (isJobContext(target.staticType)) {
     // `outer.child(...)`: here when `outer` is the context of a body queued
     // here, not of a job of another controller.
-    final parent = target.unParenthesized;
-    final outer = queuedBodyOf(call);
-    return parent is SimpleIdentifier &&
-            outer != null &&
-            parent.element == outer.ctx
-        ? (ctx: ctx, lane: null)
-        : null;
+    final named = contextNamed(target.unParenthesized);
+    final outer = _queuedBodyAt(call);
+    final there = outer.body;
+    if (there == null) return outer;
+    return named != null && named == there.ctx
+        ? _Where((ctx: ctx, lane: null), outer.dependsOn)
+        : _none;
   }
-  if (_laneField(target) == null) return null;
-  return (ctx: ctx, lane: _laneQueuedBy(call));
+  if (_laneField(target) == null) return _none;
+  return _Where((ctx: ctx, lane: _laneQueuedBy(call)));
 }
 
 /// [body], kept under the local name [kept], with its context [ctx] when
@@ -759,70 +920,48 @@ class _References extends RecursiveAstVisitor<void> {
 ///
 /// A name read in any other way, stored or returned, leaves where the body
 /// runs unknown, and a body never named again runs nowhere: neither is seen
-/// as queued. A body that gives itself to a call of its own,
-/// `ctx.child(walk)` in `walk`, is taken there for queued where the other
-/// places queue it; each body is read once per unit.
-({Element ctx, Element? lane})? _queuedWhereNamed(
-  Element kept,
-  Expression body,
-  Element ctx,
-) {
+/// as queued. A place that gives the body again while it is read,
+/// `ctx.child(walk)` in `walk`, counts for neither; an answer that leans on
+/// a body read further out is not kept, and each other body is read once
+/// per unit.
+_Where _queuedWhereNamed(Element kept, Expression body, Element ctx) {
   final known = _queuedByKeptName[body];
-  if (known != null) return known.queued;
-  if (!_keptBodies.add(kept)) return (ctx: ctx, lane: null);
+  if (known != null) return known;
+  final depth = _reading.indexOf(kept);
+  if (depth >= 0) return _Where.pendingOn(depth);
+  _reading.add(kept);
   namedBodyVisits++;
   try {
-    ({Element ctx, Element? lane})? queued;
-    var given = false;
-    for (final use in _uses(kept, body)) {
-      final here = _queuedAt(use, ctx);
-      if (here == null) {
-        _queuedByKeptName[body] = const _Queued(null);
-        return null;
-      }
-      given = true;
-      queued = queued == null || queued.lane == here.lane
-          ? here
-          : (ctx: ctx, lane: null);
-    }
-    final result = given ? queued : null;
-    _queuedByKeptName[body] = _Queued(result);
+    final self = _reading.length - 1;
+    final uses = _uses(kept, body);
+    final result = _fold(uses.map((use) => _queuedAt(use, ctx)), ctx, self);
+    if (result.dependsOn == _resolved) _queuedByKeptName[body] = result;
     return result;
   } finally {
-    _keptBodies.remove(kept);
+    _reading.removeLast();
   }
 }
 
 /// Where [use], a read of the local name of a body with the context [ctx],
 /// queues it, as [_queuedWhereNamed] tells.
-({Element ctx, Element? lane})? _queuedAt(SimpleIdentifier use, Element ctx) {
-  final parent = use.parent;
-  if (parent is MethodInvocation && identical(parent.methodName, use)) {
+_Where _queuedAt(SimpleIdentifier use, Element ctx) {
+  final given = _directCallContext(use);
+  if (given != null) {
     // `step(ctx)`: the body runs in the job whose context it is given.
-    final arguments = parent.argumentList.arguments;
-    final given = arguments.isEmpty ? null : arguments.first;
-    if (given is! SimpleIdentifier) return null;
-    final outer = queuedBodyOf(parent);
-    return outer != null && given.element == outer.ctx
-        ? (ctx: ctx, lane: outer.lane)
-        : null;
+    final named = contextNamed(given.unParenthesized);
+    final outer = _queuedBodyAt(use.parent!);
+    final there = outer.body;
+    if (there == null) return outer;
+    return named != null && named == there.ctx
+        ? _Where((ctx: ctx, lane: there.lane), outer.dependsOn)
+        : _none;
   }
-  if (_callTaking(use) == null) return null;
+  if (_callTaking(use) == null) return _none;
   return _queuedHere(use, ctx);
 }
 
-/// The local names of bodies [_queuedWhereNamed] is reading.
-final _keptBodies = <Element>{};
-
 /// What [_queuedWhereNamed] found for a body, for the time its unit lives.
-final _queuedByKeptName = Expando<_Queued>();
-
-/// A result of [_queuedWhereNamed], `null` included.
-final class _Queued {
-  final ({Element ctx, Element? lane})? queued;
-
-  const _Queued(this.queued);
-}
+final _queuedByKeptName = Expando<_Where>();
 
 /// How many bodies kept under a local name [_queuedWhereNamed] has read; a
 /// test reads it.

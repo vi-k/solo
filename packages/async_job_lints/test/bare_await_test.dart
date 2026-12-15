@@ -1139,4 +1139,19 @@ Future<void> body(
   await Future.wait<void>([first, if (f is OwnFuture) f]);
 }
 ''', []);
+
+  // A final variable promoted by a check has another type at the read
+  // after it: the plugin is asked about that read as well. Task 23 of the
+  // tracker, round 3 of its review.
+  Future<void> test_final_variable_promoted_after_a_read() => assertAt('''
+import 'package:async_job/async_job.dart';
+
+abstract interface class OwnFuture implements Future<int> {}
+
+Future<void> body(JobContext ctx, Future<int> other) async {
+  final f = other;
+  final first = Future.wait([f]);
+  await Future.wait<void>([first, if (f is OwnFuture) f]);
+}
+''', []);
 }

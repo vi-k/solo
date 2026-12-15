@@ -68,18 +68,21 @@ class _Visitor extends SimpleAstVisitor<void> {
       dropped = dropped.expression.unParenthesized;
     }
     if (!_isOutcomeFuture(dropped.staticType)) return;
-    // A plugin on top may name the wait itself, where the job waits for
-    // its own queue. A body that does not name its context is asked apart:
-    // the nearest context around counts, a local function's own `_` too.
-    final ctx = bodyContextAround(node, wildcard: true);
-    if (ctx != null) {
-      final named = bodyContextAround(node) == ctx;
-      final silenced = named
-          ? rule.onTop.silencesWait(dropped, awaited: awaited)
-          : rule.onTop.silencesOutcome(dropped, awaited: awaited);
-      if (silenced) return;
-    }
+    if (_silencedIn(node, dropped, awaited: awaited)) return;
     _check(dropped);
+  }
+
+  /// Whether a plugin on top names the wait for [dropped] at [node] itself,
+  /// where the job waits for its own queue. A body that does not name its
+  /// context is asked apart: the nearest context around counts, a local
+  /// function's own `_` too.
+  bool _silencedIn(AstNode node, Expression dropped, {required bool awaited}) {
+    final ctx = bodyContextAround(node, wildcard: true);
+    if (ctx == null) return false;
+    final named = bodyContextAround(node) == ctx;
+    return named
+        ? rule.onTop.silencesWait(dropped, awaited: awaited)
+        : rule.onTop.silencesOutcome(dropped, awaited: awaited);
   }
 
   @override
@@ -105,9 +108,11 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
     if (!_isOutcomeFuture(returned.staticType)) return;
     if (!_returnTypesOf(body).any(_isVoid)) return;
-    // The job awaits what its body returns, and a plugin on top may name
-    // that wait itself.
-    if (_isBody(body) && rule.onTop.silencesOutcome(returned, awaited: true)) {
+    // The job awaits what its body returns, and a waiting call what its
+    // action returns: a plugin on top may name that wait itself.
+    if (_isBody(body)) {
+      if (rule.onTop.silencesOutcome(returned, awaited: true)) return;
+    } else if (_isAction(body) && _silencedIn(body, returned, awaited: true)) {
       return;
     }
     _check(returned);
@@ -120,6 +125,13 @@ class _Visitor extends SimpleAstVisitor<void> {
       jobContextOf(function, wildcard: true) != null,
     final MethodDeclaration method =>
       jobContextOfMethod(method, wildcard: true) != null,
+    _ => false,
+  };
+
+  /// Whether [body] is the body of the action of a waiting call, given to
+  /// it or by its local name.
+  static bool _isAction(FunctionBody body) => switch (body.parent) {
+    final FunctionExpression function => actionContext(function) != null,
     _ => false,
   };
 

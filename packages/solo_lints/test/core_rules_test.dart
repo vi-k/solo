@@ -86,6 +86,33 @@ final class Syncer extends Solo<int> {
     ['[[await]] b', '[[await]] Future.wait'],
   );
 
+  // An element of a group under `if` or `for` is an element too. Task 23 of
+  // the tracker, round 3 of its review.
+  Future<void> test_group_with_if_and_for_in_a_body_of_another_controller() =>
+      assertAt(
+        '''
+import 'package:solo/solo.dart';
+
+final class Syncer extends Solo<int> {
+  Syncer() : super(0);
+
+  late final Syncer other;
+
+  Job<String> sync(int item) =>
+      enqueueJob(job<int, String>((ctx) async => item.toString()));
+
+  Job<void> run(Future<int> remote, bool flag) =>
+      other.enqueue<int, void>((ctx) async {
+        final both = Future.wait([if (flag) sync(1).value, remote]);
+        final alias = both;
+        await alias;
+        await Future.wait([for (var i = 0; i < 2; i++) sync(i).value, remote]);
+      });
+}
+''',
+        ['[[await]] alias', '[[await]] Future.wait'],
+      );
+
   // A group held in a variable is taken apart only in the function that
   // declares it: the body of a child that waits for a group of its parent
   // waits bare, as it did before. Task 23 of the tracker.
@@ -566,6 +593,42 @@ final class Desk extends Solo<int> {
 class DiscardedOutcomeOnSoloTest extends RuleTest {
   @override
   AbstractAnalysisRule get underTest => _registered().rule('discarded_outcome');
+
+  // An action given to `join` by its name is waited for as a literal is:
+  // await_own_queue reports the wait for the own queue in it. A local
+  // function the job does not wait for drops the outcome as before. Task 23
+  // of the tracker, round 3 of its review.
+  Future<void> test_named_action_of_join() => assertAt(
+    '''
+import 'dart:async';
+import 'package:solo/solo.dart';
+
+final class Syncer extends Solo<int> {
+  Syncer() : super(0);
+
+  Job<String> sync(int item) =>
+      enqueueJob(job<int, String>((ctx) async => item.toString()));
+
+  Job<void> kept() => enqueue<int, void>((ctx) async {
+    final finish = () async {
+      await sync(1).done;
+    };
+    await ctx.join(finish);
+  });
+
+  Job<void> arrow() => enqueue<int, void>((ctx) async {
+    Future<void> finish() async => await sync(2).done;
+    await ctx.join(finish);
+  });
+
+  Job<void> later() => enqueue<int, void>((ctx) async {
+    Future<void> later() async => await sync(3).done;
+    unawaited(later());
+  });
+}
+''',
+    ['sync(3).[[done]]'],
+  );
 
   // The wait for the other lane is no deadlock, and its outcome is dropped.
   Future<void> test_lanes() =>
