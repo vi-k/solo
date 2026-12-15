@@ -5,12 +5,13 @@ import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:async_job_lints/src/rules/discarded_outcome.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
 
+import 'support/fake_on_top.dart';
 import 'support/rule_base.dart';
 
 void main() {
   defineReflectiveSuite(() {
     defineReflectiveTests(DiscardedOutcomeTest);
-    defineReflectiveTests(DiscardedOutcomeOwnLaneReportedElsewhereTest);
+    defineReflectiveTests(DiscardedOutcomeOnTopTest);
   });
 }
 
@@ -420,8 +421,10 @@ Future<void> run() async {
     ['await job.[[done]];'],
   );
 
-  // bare_await and await_own_queue name this wait already.
-  Future<void> test_own_queue_in_a_body() => assertAt('''
+  // The core alone does not know that the job waits for its own queue: the
+  // outcome is dropped, in a body as out of it.
+  Future<void> test_own_queue_in_a_body() => assertAt(
+    '''
 import 'package:solo/solo.dart';
 
 Future<int> commit() async => 1;
@@ -437,10 +440,13 @@ final class Desk extends Solo<int> {
     await save().done;
   });
 }
-''', []);
+''',
+    ['save().[[done]]'],
+  );
 
   // The same in a body written as a method.
-  Future<void> test_own_queue_in_a_method_body() => assertAt('''
+  Future<void> test_own_queue_in_a_method_body() => assertAt(
+    '''
 import 'package:solo/solo.dart';
 
 Future<int> commit() async => 1;
@@ -458,12 +464,12 @@ final class Desk extends Solo<int> {
 
   Job<void> logout() => enqueue<int, void>(_logout);
 }
-''', []);
+''',
+    ['save().[[done]]'],
+  );
 
-  // The answer of 0.2.0: a dropped outcome of the own queue of a Solo is
-  // not reported in a body, awaited or not. Reporting it would add
-  // diagnostics in a patch.
-  Future<void> test_own_queue_not_awaited() => assertAt('''
+  Future<void> test_own_queue_not_awaited() => assertAt(
+    '''
 import 'package:solo/solo.dart';
 
 Future<int> commit() async => 1;
@@ -479,11 +485,13 @@ final class Desk extends Solo<int> {
     save().done;
   });
 }
-''', []);
+''',
+    ['save().[[done]]'],
+  );
 
-  // The answer of 0.2.0 for bodies the Solo does not queue: one given to
-  // another controller, one of a core job and one that takes a JobContext.
-  Future<void> test_own_queue_from_bodies_not_queued_here() => assertAt('''
+  // Whoever queues the body, the outcome is dropped.
+  Future<void> test_own_queue_from_bodies_not_queued_here() => assertAt(
+    '''
 import 'package:solo/solo.dart';
 
 Future<int> commit() async => 1;
@@ -509,7 +517,9 @@ final class Desk extends Solo<int> {
     await save().done;
   });
 }
-''', []);
+''',
+    ['save().[[done]]', 'save().[[done]]', 'save().[[done]]'],
+  );
 
   Future<void> test_outcome_kept() => assertAt('''
 $_api
@@ -570,8 +580,7 @@ Future<void> run() async {
 }
 ''', []);
 
-  // A plugin of the old API leaves a wait for a lane to the core: its rule of
-  // the own queue does not see the lanes.
+  // Nor does it know the lanes.
   Future<void> test_lanes() => assertAt(_lanes, [
     'reload().[[done]]',
     'like().[[done]]',
@@ -605,83 +614,36 @@ final class Feed extends SoloLanes<int> {
 }
 ''';
 
-/// `discarded_outcome` as solo_lints registers it: `await_own_queue` reports
-/// a wait for the own lane.
+/// `discarded_outcome` with a plugin on top that names some of the waits
+/// itself.
 @reflectiveTest
-class DiscardedOutcomeOwnLaneReportedElsewhereTest extends RuleTest {
+class DiscardedOutcomeOnTopTest extends RuleTest {
   @override
   AbstractAnalysisRule get underTest =>
-      DiscardedOutcome(ownLaneReportedElsewhere: true);
+      DiscardedOutcome(onTop: const FakeOnTop());
 
-  // The wait for the other lane is no deadlock, and its outcome is dropped.
-  Future<void> test_lanes() => assertAt(_lanes, ['reload().[[done]]']);
-
-  // A lane the controller does not declare by lane(...) is not seen as its
-  // own: the outcome is dropped.
-  Future<void> test_injected_lane() => assertAt(
+  // The plugin is told whether the dropped done is awaited, and this one
+  // silences an awaited one alone.
+  Future<void> test_silenced_wait() => assertAt(
     '''
-import 'package:solo/solo.dart';
-
-final class Feed extends SoloLanes<int> {
-  Feed(this._audit) : super(0);
-
-  final SoloLane<int> _audit;
-
-  Job<void> record() => _audit.enqueue<int, void>((ctx) async {
-    await _audit.enqueue<int, void>((ctx) async {}).done;
-  });
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  await own().done;
+  await other().done;
+  own().done;
 }
 ''',
-    ['{}).[[done]]'],
+    ['other().[[done]]', 'own().[[done]]'],
   );
 
-  // A pool declared in the constructor body is the controller's own: an
-  // awaited done of the pool the body runs in is left to await_own_queue,
-  // one of another pool is a dropped outcome.
-  Future<void> test_pools() => assertAt(
+  // Outside a job body no job waits, and the plugin is not asked.
+  Future<void> test_outside_a_body() => assertAt(
     '''
-import 'package:solo/solo.dart';
-
-final class Feed extends SoloLanes<int> {
-  Feed() : super(0) {
-    _likes = pool('likes', concurrency: 4);
-    _saves = pool('saves', concurrency: 2);
-  }
-
-  late final SoloPool<int> _likes;
-  late final SoloPool<int> _saves;
-
-  SoloJob<void> like() => _likes.enqueue<int, void>((ctx) async {});
-
-  Job<void> likeTwice() => _likes.enqueue<int, void>((ctx) async {
-    await like().done;
-    await _likes.enqueue<int, void>((ctx) async {}).done;
-    await _saves.enqueue<int, void>((ctx) async {}).done;
-  });
+$deskApi
+Future<void> run() async {
+  await own().done;
 }
 ''',
-    ['_saves.enqueue<int, void>((ctx) async {}).[[done]]'],
-  );
-
-  // Not awaited, the outcome is dropped and nothing waits for itself.
-  Future<void> test_own_lane_not_awaited() => assertAt(
-    '''
-import 'package:solo/solo.dart';
-
-final class Feed extends SoloLanes<int> {
-  Feed() : super(0) {
-    _likes = lane('likes');
-  }
-
-  late final SoloLane<int> _likes;
-
-  SoloJob<void> like() => _likes.enqueue<int, void>((ctx) async {});
-
-  Job<void> likeTwice() => _likes.enqueue<int, void>((ctx) async {
-    like().done;
-  });
-}
-''',
-    ['like().[[done]]'],
+    ['await own().[[done]]'],
   );
 }

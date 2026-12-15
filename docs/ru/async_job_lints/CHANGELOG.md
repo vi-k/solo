@@ -25,19 +25,28 @@
 - `discarded_outcome` считает `done.then(...)`, чей колбэк читает свой исход,
   `(outcome) => kept = outcome`, чтением исхода. О колбэке, который только
   передаёт исход дальше, `(outcome) => outcome`, правило по-прежнему сообщает.
-- Метод `Solo` считается методом своей очереди для `ownQueueCall`
-  и `queueLaneOf`, только когда каждое значение, которое он возвращает, —
-  задача этого контроллера: `enqueue`, `enqueueJob` или `job` на нём, `add`
-  аккумулятора, который он создаёт, или вызов другого такого метода. Метод,
-  который отдаёт задачу другого контроллера, правило не трогает, и `bare_await`
-  с `discarded_outcome` больше не оставляют ожидание её плагину поверх, который
-  сообщал там о дедлоке.
-- `plugin_api.dart` экспортирует `queueWaitOf`, который видит задачу своей
-  очереди в `final`-переменной и её ранний future, `finalLocalValue`,
-  `waitedTogether` — future в `Future.wait([...])` и в литерале списка или
-  записи перед `.wait` — и `jobContextOfMethod`. `declaresLane`
-  и `declaresQueueOwner` считают тело первичного конструктора телом
-  конструктора.
+- Правила знают один async_job, а о своём пакете им рассказывает плагин поверх.
+  Для такого плагина это ломающее изменение: `registerAsyncJobLints` принимает
+  `onTop` типа `PluginOnTop` вместо `ownQueueReportedElsewhere`
+  и `ownLaneReportedElsewhere`. Плагин наследует этот класс и отвечает на три
+  вопроса: оставить ли ожидание в покое, контрольная ли точка этот член
+  контекста и ждёт ли задача запуска.
+- Ломающее для плагина поверх: `plugin_api.dart` больше не экспортирует
+  распознаватели solo — `isSolo` и остальные по именам его типов,
+  `isSoloMember`, `readsState`, `controllerAround`, `ownQueueCall`,
+  `queueCallOf`, `queueLaneOf`, `QueueLane`, `queuedBodyOf`, `isPoolField`,
+  `declaresLane` и `declaresQueueOwner`. solo_lints держит их у себя. Новые там
+  `PluginOnTop`, `contextNamed`, `isTypeFrom`, `jobContextOfMethod`,
+  `finalLocalValue` и `waitedTogether` — future в `Future.wait([...])`
+  и в литерале списка или записи перед `.wait`.
+- Когда этот плагин назван на коде solo, где README велит назвать solo_lints,
+  четыре правила отвечают иначе; под solo_lints они отвечают как прежде.
+  `discarded_outcome` сообщает и о выброшенном `done` своей очереди в теле
+  задачи. `emit`, `state` и `stateAs` у `SoloContext` — не контрольные точки:
+  `ctx_in_cleanup` не сообщает о них в уборке, а `catch_without_check` сообщает
+  о `catch`, который с них начинается, и не трогает блок `try`, который
+  не доходит ни до чего другого. `outcome_after_await` не трогает `SoloJob`,
+  который тоже `ChildJob`, до его `start()`.
 - README даёт `test/analysis_options.yaml`, который выключает
   `discarded_outcome` и `outcome_after_await` под `test/`, и говорит, что
   плагин, который сервер анализа не смог загрузить, выглядит как чистый код.

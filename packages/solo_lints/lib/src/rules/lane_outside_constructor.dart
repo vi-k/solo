@@ -4,7 +4,8 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
-import 'package:async_job_lints/plugin_api.dart';
+
+import '../context.dart';
 
 /// Reports `lane(...)` or `pool(...)` of `SoloLanes` called anywhere but
 /// right in a constructor body: a `late final` initializer, a method or a

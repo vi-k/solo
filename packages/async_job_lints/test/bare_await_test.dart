@@ -6,14 +6,13 @@ import 'package:analyzer/error/error.dart';
 import 'package:async_job_lints/src/rules/bare_await.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
 
+import 'support/fake_on_top.dart';
 import 'support/rule_base.dart';
 
 void main() {
   defineReflectiveSuite(() {
     defineReflectiveTests(BareAwaitTest);
-    defineReflectiveTests(BareAwaitOwnQueueReportedElsewhereTest);
-    defineReflectiveTests(BareAwaitOwnLaneReportedElsewhereTest);
-    defineReflectiveTests(BareAwaitOwnLaneAloneTest);
+    defineReflectiveTests(BareAwaitOnTopTest);
   });
 }
 
@@ -908,7 +907,8 @@ final job = Job<void>((ctx) async {
 });
 ''', []);
 
-  // Nothing else reports this deadlock unless a plugin on top says so.
+  // The core alone does not know whose queue a wait is for: a wait in a body
+  // of solo is a wait as any other.
   Future<void> test_own_queue() => assertAt(_ownQueue, ['[[await]] close()']);
 
   Future<void> test_lanes() => assertAt(_lanes, _lanesAwaits);
@@ -926,102 +926,6 @@ final class Desk extends Solo<int> {
   });
 }
 ''';
-
-@reflectiveTest
-class BareAwaitOwnQueueReportedElsewhereTest extends RuleTest {
-  @override
-  AbstractAnalysisRule get underTest =>
-      BareAwait(ownQueueReportedElsewhere: true);
-
-  Future<void> test_own_queue() => assertAt(_ownQueue, []);
-
-  // A plugin of the old API leaves a wait for a lane to bare_await: its rule
-  // of the own queue does not see the lanes.
-  Future<void> test_lanes() => assertAt(_lanes, _lanesAwaits);
-
-  // The close of a SoloStream mixed into a Solo is the controller's own.
-  Future<void> test_close_of_a_solo_stream() => assertAt(_soloStream, []);
-
-  // The answer of 0.2.0: a wait for the own queue of a Solo is left to the
-  // plugin on top from any body, though await_own_queue reports it only from
-  // a body queued here. Reporting it here would add diagnostics in a patch.
-  Future<void> test_own_queue_from_bodies_not_queued_here() =>
-      assertAt(_ownQueueElsewhere, []);
-
-  // A method of this controller that hands on a job of another controller
-  // brings no wait for this queue: the plugin on top does not report it, and
-  // a plain await of it stays this rule's.
-  Future<void> test_job_of_another_controller() => assertAt(
-    '''
-import 'package:solo/solo.dart';
-
-final class Storage extends Solo<int> {
-  Storage() : super(0);
-
-  SoloJob<void> save() => enqueue<int, void>((ctx) async {});
-}
-
-final class Syncer extends Solo<int> {
-  Syncer(this._storage) : super(0);
-
-  final Storage _storage;
-
-  SoloJob<void> saveThere() => _storage.save();
-
-  Job<void> run() => enqueue<int, void>((ctx) async {
-    await saveThere().value;
-  });
-}
-''',
-    ['[[await]] saveThere()'],
-  );
-}
-
-/// Waits for the own queue of a `Solo` from bodies it does not queue: one
-/// given to another controller, one of a core job and one that takes a
-/// `JobContext`.
-const _ownQueueElsewhere = '''
-import 'package:solo/solo.dart';
-
-final class Desk extends Solo<int> {
-  Desk() : super(0);
-
-  late final Desk other;
-
-  Job<void> relay() => other.enqueue<int, void>((ctx) async {
-    await close();
-  });
-
-  Job<void> later() => Job<void>((ctx) async {
-    await close();
-  });
-
-  Job<void> plain() => enqueue<int, void>((JobContext ctx) async {
-    await close();
-  });
-}
-''';
-
-/// Every wait of [_ownQueueElsewhere].
-const _ownQueueElsewhereAwaits = [
-  '[[await]] close()',
-  '[[await]] close()',
-  '[[await]] close()',
-];
-
-/// `bare_await` with only the lane left to another rule: the own queue of a
-/// `Solo` is still its own to report.
-@reflectiveTest
-class BareAwaitOwnLaneAloneTest extends RuleTest {
-  @override
-  AbstractAnalysisRule get underTest =>
-      BareAwait(ownLaneReportedElsewhere: true);
-
-  Future<void> test_own_queue() => assertAt(_ownQueue, ['[[await]] close()']);
-
-  Future<void> test_own_queue_from_bodies_not_queued_here() =>
-      assertAt(_ownQueueElsewhere, _ownQueueElsewhereAwaits);
-}
 
 /// Waits from a body of the lane `_likes`: for a job of the other lane, then
 /// for jobs of its own lane through a method and directly, then for `close`.
@@ -1058,336 +962,33 @@ const _lanesAwaits = [
   '[[await]] close()',
 ];
 
-/// A close of a `Solo` with `SoloStream` awaited from its body.
-const _soloStream = '''
-import 'package:solo/solo.dart';
-
-final class Desk extends Solo<int> with SoloStream<int> {
-  Desk() : super(0);
-
-  Job<void> logout() => enqueue<int, void>((ctx) async {
-    await close();
-  });
-}
-''';
-
-/// `bare_await` as solo_lints registers it: both the own queue and the own
-/// lane are reported by `await_own_queue`.
+/// `bare_await` with a plugin on top that names some of the waits itself.
 @reflectiveTest
-class BareAwaitOwnLaneReportedElsewhereTest extends RuleTest {
+class BareAwaitOnTopTest extends RuleTest {
   @override
-  AbstractAnalysisRule get underTest => BareAwait(
-    ownQueueReportedElsewhere: true,
-    ownLaneReportedElsewhere: true,
-  );
+  AbstractAnalysisRule get underTest => BareAwait(onTop: const FakeOnTop());
 
-  Future<void> test_own_queue() => assertAt(_ownQueue, []);
-
-  // Only the wait for the other lane is left: it is no deadlock, and the
-  // cancellation of the job does not reach it.
-  Future<void> test_lanes() => assertAt(_lanes, ['[[await]] reload()']);
-
-  // A body queued in a lane of another controller is not this one's:
-  // await_own_queue does not report it, so bare_await does.
-  Future<void> test_close_from_a_lane_of_another_controller() => assertAt(
+  Future<void> test_silenced_wait() => assertAt(
     '''
-import 'package:solo/solo.dart';
-
-final class Feed extends SoloLanes<int> {
-  Feed() : super(0) {
-    _likes = lane('likes');
-  }
-
-  late final SoloLane<int> _likes;
-
-  late final Feed other;
-
-  Job<void> relay() => other._likes.enqueue<int, void>((ctx) async {
-    await close();
-  });
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  await own().value;
+  await other().value;
 }
 ''',
-    ['[[await]] close()'],
+    ['[[await]] other().value'],
   );
 
-  // The answer of 0.2.0, as with bare_await alone.
-  Future<void> test_own_queue_from_bodies_not_queued_here() =>
-      assertAt(_ownQueueElsewhere, []);
-
-  // A lane the controller does not declare by lane(...) is not seen as its
-  // own, even waited from a body queued in it: bare_await reports both waits.
-  Future<void> test_injected_lane() =>
-      assertAt(_injectedLane, ['[[await]] close()', '[[await]] _audit']);
-
-  // In a Solo the close is the own queue's and left as 0.2.0 left it; the
-  // job of the injected lane is reported, as 0.2.0 reported it.
-  Future<void> test_injected_lane_of_a_solo() =>
-      assertAt(_injectedLaneOfASolo, ['[[await]] foreign']);
-
-  // A lane declared by super.lane(...) is the controller's own as one
-  // declared by lane(...): the wait for it is left to await_own_queue.
-  Future<void> test_lane_declared_on_super() => assertAt('''
-import 'package:solo/solo.dart';
-
-final class Feed extends SoloLanes<int> {
-  Feed() : super(0) {
-    _likes = super.lane('likes');
-  }
-
-  late final SoloLane<int> _likes;
-
-  Job<void> likeTwice() => _likes.enqueue<int, void>((ctx) async {
-    await _likes.enqueue<int, void>((ctx) async {}).done;
-  });
-}
-''', []);
-
-  // A field a second constructor takes from outside may hold another
-  // controller's lane, though one constructor declares it: bare_await reports
-  // the wait, as 0.2.0 does.
-  Future<void> test_lane_also_taken_by_a_constructor() => assertAt(
+  // One silenced future among those waited for together silences the wait:
+  // the plugin on top names it at the same await.
+  Future<void> test_silenced_wait_among_others() => assertAt(
     '''
-import 'package:solo/solo.dart';
-
-final class Feed extends SoloLanes<int> {
-  Feed() : super(0) {
-    _likes = lane('likes');
-  }
-
-  Feed.shared(this._likes) : super(0);
-
-  late SoloLane<int> _likes;
-
-  Job<void> likeTwice() => _likes.enqueue<int, void>((ctx) async {
-    await _likes.enqueue<int, void>((ctx) async {}).done;
-  });
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  await Future.wait([other().value, own().value]);
+  await Future.wait([other().value, other().value]);
 }
 ''',
-    ['[[await]] _likes'],
-  );
-
-  // A method that queues in one lane on one path and in another on a second
-  // has no lane that is seen: the wait is reported as any other.
-  Future<void> test_method_queueing_in_two_lanes() => assertAt(
-    '''
-import 'package:solo/solo.dart';
-
-final class Feed extends SoloLanes<int> {
-  Feed() : super(0) {
-    _reload = lane('reload');
-    _likes = lane('likes');
-  }
-
-  late final SoloLane<int> _reload;
-  late final SoloLane<int> _likes;
-
-  Job<void> pick(bool first) {
-    if (first) {
-      return _likes.enqueue<int, void>((ctx) async {});
-    }
-    return _reload.enqueue<int, void>((ctx) async {});
-  }
-
-  Job<void> likeTwice() => _likes.enqueue<int, void>((ctx) async {
-    await pick(true).done;
-  });
-}
-''',
-    ['[[await]] pick(true)'],
-  );
-
-  // A field with an initializer is written by it, so a declaration in a
-  // constructor does not make it the controller's own lane.
-  Future<void> test_lane_field_with_an_initializer() => assertAt(
-    '''
-import 'package:solo/solo.dart';
-
-final class Feed extends SoloLanes<int> {
-  Feed() : super(0) {
-    _likes = lane('likes');
-  }
-
-  static late final SoloLane<int> shared;
-
-  SoloLane<int> _likes = shared;
-
-  Job<void> likeTwice() => _likes.enqueue<int, void>((ctx) async {
-    await _likes.enqueue<int, void>((ctx) async {}).done;
-  });
-}
-''',
-    ['[[await]] _likes'],
-  );
-
-  // The same for a field a constructor sets in its initializer list.
-  Future<void> test_lane_also_set_by_an_initializer() => assertAt(
-    '''
-import 'package:solo/solo.dart';
-
-final class Feed extends SoloLanes<int> {
-  Feed() : super(0) {
-    _likes = lane('likes');
-  }
-
-  Feed.shared(SoloLane<int> lane) : _likes = lane, super(0);
-
-  late SoloLane<int> _likes;
-
-  Job<void> likeTwice() => _likes.enqueue<int, void>((ctx) async {
-    await _likes.enqueue<int, void>((ctx) async {}).done;
-  });
-}
-''',
-    ['[[await]] _likes'],
-  );
-
-  // The same for a field a setter writes.
-  Future<void> test_lane_also_set_by_a_setter() => assertAt(
-    '''
-import 'package:solo/solo.dart';
-
-final class Feed extends SoloLanes<int> {
-  Feed() : super(0) {
-    _likes = lane('likes');
-  }
-
-  late SoloLane<int> _likes;
-
-  set likes(SoloLane<int> value) {
-    _likes = value;
-  }
-
-  Job<void> likeTwice() => _likes.enqueue<int, void>((ctx) async {
-    await _likes.enqueue<int, void>((ctx) async {}).done;
-  });
-}
-''',
-    ['[[await]] _likes'],
-  );
-
-  // A getter is no lane field: which lane it gives is not seen.
-  Future<void> test_lane_from_a_getter() => assertAt(
-    '''
-import 'package:solo/solo.dart';
-
-final class Feed extends SoloLanes<int> {
-  Feed() : super(0) {
-    _likes = lane('likes');
-  }
-
-  late final SoloLane<int> _likes;
-
-  SoloLane<int> get current => _likes;
-
-  Job<void> likeTwice() => current.enqueue<int, void>((ctx) async {
-    await current.enqueue<int, void>((ctx) async {}).done;
-  });
-}
-''',
-    ['[[await]] current'],
-  );
-
-  // A pool declared by pool(...) in the constructor body is the controller's
-  // own as a lane is, typed SoloPool or SoloQueueOwner: the waits for the
-  // pool a body runs in are left to await_own_queue, the waits for another
-  // pool or a lane are reported.
-  Future<void> test_pools() => assertAt(_pools, [
-    '[[await]] _saves',
-    '[[await]] reload()',
-    '[[await]] _likes',
-  ]);
-
-  Future<void> test_lane_of_a_job_from_a_parameter() => assertAt(
-    '''
-import 'package:solo/solo.dart';
-
-final class Feed extends SoloLanes<int> {
-  Feed() : super(0) {
-    _likes = lane('likes');
-  }
-
-  late final SoloLane<int> _likes;
-
-  Job<void> after(SoloJob<void> job) => _likes.enqueue<int, void>((ctx) async {
-    await job.done;
-  });
-}
-''',
-    ['[[await]] job.done'],
+    ['[[await]] Future.wait([other().value, other()'],
   );
 }
-
-/// Waits from a body of the pool `_likes`, for jobs of its own pool, of the
-/// pool `_saves` and of the lane `_reload`, and from a body of the pool
-/// `_audit`, typed `SoloQueueOwner`, for its own pool and for `_likes`.
-const _pools = '''
-import 'package:solo/solo.dart';
-
-final class Feed extends SoloLanes<int> {
-  Feed() : super(0) {
-    _reload = lane('reload');
-    _likes = pool('likes', concurrency: 4);
-    _saves = pool('saves', concurrency: 2);
-    _audit = pool('audit', concurrency: 2);
-  }
-
-  late final SoloLane<int> _reload;
-  late final SoloPool<int> _likes;
-  late final SoloPool<int> _saves;
-  late final SoloQueueOwner<int> _audit;
-
-  Job<void> reload() => _reload.enqueue<int, void>((ctx) async {});
-
-  SoloJob<void> like() => _likes.enqueue<int, void>((ctx) async {});
-
-  Job<void> likeTwice() => _likes.enqueue<int, void>((ctx) async {
-    await like().done;
-    await _likes.enqueue<int, void>((ctx) async {}).done;
-    await _saves.enqueue<int, void>((ctx) async {}).done;
-    await reload().done;
-  });
-
-  Job<void> record() => _audit.enqueue<int, void>((ctx) async {
-    await _audit.enqueue<int, void>((ctx) async {}).done;
-    await _likes.enqueue<int, void>((ctx) async {}).done;
-  });
-}
-''';
-
-/// A `SoloLanes` with a lane it takes rather than declares, waited from a
-/// body queued in that lane.
-const _injectedLane = '''
-import 'package:solo/solo.dart';
-
-final class Feed extends SoloLanes<int> {
-  Feed(this._audit) : super(0) {
-    _likes = lane('likes');
-  }
-
-  final SoloLane<int> _audit;
-  late final SoloLane<int> _likes;
-
-  SoloJob<void> like() => _likes.enqueue<int, void>((ctx) async {});
-
-  Job<void> record() => _audit.enqueue<int, void>((ctx) async {
-    await close();
-    await _audit.enqueue<int, void>((ctx) async {}).done;
-  });
-}
-''';
-
-/// A `Solo` with an injected lane, waited from a body queued in it.
-const _injectedLaneOfASolo = '''
-import 'package:solo/solo.dart';
-
-final class Desk extends Solo<int> {
-  Desk(this.foreign) : super(0);
-
-  final SoloLane<int> foreign;
-
-  Job<void> record() => foreign.enqueue<int, void>((ctx) async {
-    await close();
-    await foreign.enqueue<int, void>((ctx) async {}).done;
-  });
-}
-''';

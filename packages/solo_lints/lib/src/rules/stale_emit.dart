@@ -8,6 +8,8 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:async_job_lints/plugin_api.dart';
 
+import '../context.dart';
+
 /// Reports `ctx.emit` in a job of a `SoloLanes` that writes a value built on
 /// the state as the job read it before an `await`.
 ///

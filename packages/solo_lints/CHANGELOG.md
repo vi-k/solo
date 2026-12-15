@@ -5,7 +5,8 @@
 - `await_own_queue` takes a method for one that queues on this controller only
   when every value it returns is a job of this controller, and leaves alone a
   method that hands on a job of another controller, where it reported a
-  deadlock.
+  deadlock. `bare_await` and `discarded_outcome` no longer leave a wait for
+  such a job to it.
 - `await_own_queue` sees a wait for a job of the own queue held in a final
   local variable, `final job = sync(item);` and later `job.value`, or its
   future, `final outcome = sync(item).done;` and later `await outcome`, and the
@@ -19,6 +20,8 @@
   such a method returns.
 - The rules of the core are those of the next `async_job_lints`, with the new
   lint `async_on_cancel`, turned on by name, and methods as job bodies.
+- The recognizers of solo moved here from `async_job_lints`, whose rules now
+  ask this plugin about solo. No diagnostic changes by that.
 - The README gives a `test/analysis_options.yaml` that turns
   `discarded_outcome` and `outcome_after_await` off under `test/`, and says
   that a plugin the analysis server cannot load looks like clean code.

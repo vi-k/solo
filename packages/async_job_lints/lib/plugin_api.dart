@@ -1,8 +1,9 @@
 /// The API for an analyzer plugin built on top of async_job_lints.
 ///
 /// A plugin that wants the rules of async_job_lints under its own name calls
-/// [registerAsyncJobLints] from its `register`, and may reuse the recognizers
-/// exported here for rules of its own. This library is not meant for the code
+/// [registerAsyncJobLints] from its `register`, tells the rules what it knows
+/// of its package by a [PluginOnTop], and may reuse the recognizers exported
+/// here for rules of its own. This library is not meant for the code
 /// a plugin checks. It follows semver with the package.
 library;
 
@@ -10,6 +11,7 @@ import 'package:analysis_server_plugin/registry.dart';
 
 import 'src/fixes/add_check.dart';
 import 'src/fixes/release_on_the_call.dart';
+import 'src/plugin_on_top.dart';
 import 'src/rules/async_on_cancel.dart';
 import 'src/rules/bare_await.dart';
 import 'src/rules/catch_without_check.dart';
@@ -21,72 +23,43 @@ import 'src/rules/sync_fake_async.dart';
 
 export 'src/context.dart'
     show
-        QueueLane,
         callsOn,
         cleanupContext,
-        controllerAround,
-        declaresLane,
-        declaresQueueOwner,
+        contextNamed,
         finalLocalValue,
         firstPositional,
         functionOf,
         isDartCoreClass,
         isFromJobPackages,
         isJobContext,
-        isPoolField,
-        isSolo,
-        isSoloContext,
-        isSoloController,
-        isSoloLane,
-        isSoloLanes,
-        isSoloMember,
-        isSoloPool,
-        isSoloQueueOwner,
+        isTypeFrom,
         jobContextOf,
         jobContextOfMethod,
         namedValue,
-        ownQueueCall,
-        queueCallOf,
-        queueLaneOf,
-        queueWaitOf,
-        queuedBodyOf,
-        readsState,
         returnedValues,
         waitedTogether,
         waitingContext;
+export 'src/plugin_on_top.dart' show PluginOnTop;
 
 /// Registers the rules of async_job_lints and their quick fixes in
 /// [registry].
 ///
-/// With [ownQueueReportedElsewhere], `bare_await` stays quiet on a wait for a
-/// job of the controller's own queue, because a rule of the calling plugin
-/// reports that wait. Without it `bare_await` reports the wait as any other.
-///
-/// With [ownLaneReportedElsewhere], `bare_await` and `discarded_outcome`
-/// stay quiet on a wait in a job body of a `SoloLanes` for a job of the
-/// lane or the pool that body runs in, for the same reason. A plugin that
-/// does not report such a wait leaves it to them.
+/// [onTop] answers the rules where an answer takes the knowledge of the
+/// package the calling plugin is written for; without it the rules know
+/// async_job alone.
 void registerAsyncJobLints(
   PluginRegistry registry, {
-  bool ownQueueReportedElsewhere = false,
-  bool ownLaneReportedElsewhere = false,
+  PluginOnTop onTop = const PluginOnTop(),
 }) {
   registry
-    ..registerWarningRule(CtxInCleanup())
-    ..registerWarningRule(
-      DiscardedOutcome(ownLaneReportedElsewhere: ownLaneReportedElsewhere),
-    )
-    ..registerWarningRule(OutcomeAfterAwait())
+    ..registerWarningRule(CtxInCleanup(onTop: onTop))
+    ..registerWarningRule(DiscardedOutcome(onTop: onTop))
+    ..registerWarningRule(OutcomeAfterAwait(onTop: onTop))
     ..registerWarningRule(ReleaseOnTheCall())
     ..registerFixForRule(ReleaseOnTheCall.code, PassReleaseToCall.new)
     ..registerWarningRule(SyncFakeAsync())
     ..registerLintRule(AsyncOnCancel())
-    ..registerLintRule(CatchWithoutCheck())
+    ..registerLintRule(CatchWithoutCheck(onTop: onTop))
     ..registerFixForRule(CatchWithoutCheck.code, AddCheck.new)
-    ..registerLintRule(
-      BareAwait(
-        ownQueueReportedElsewhere: ownQueueReportedElsewhere,
-        ownLaneReportedElsewhere: ownLaneReportedElsewhere,
-      ),
-    );
+    ..registerLintRule(BareAwait(onTop: onTop));
 }

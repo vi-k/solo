@@ -9,6 +9,7 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/error/error.dart';
 
 import '../context.dart';
+import '../plugin_on_top.dart';
 
 /// Reports an `await` in a job body that waits past the context, where a
 /// cancellation does not reach the wait.
@@ -57,27 +58,17 @@ class BareAwait extends MultiAnalysisRule {
 
   /// Creates the rule.
   ///
-  /// With [ownQueueReportedElsewhere], a wait for a job of the controller's
-  /// own queue is left to another rule, and with [ownLaneReportedElsewhere]
-  /// a wait for a job of the lane or the pool the waiting job runs in.
-  BareAwait({
-    this.ownQueueReportedElsewhere = false,
-    this.ownLaneReportedElsewhere = false,
-  }) : super(
-         name: 'bare_await',
-         description:
-             'A job body waits through its context, where a cancellation '
-             'reaches the wait.',
-       );
+  /// A wait [onTop] silences is left alone.
+  BareAwait({this.onTop = const PluginOnTop()})
+    : super(
+        name: 'bare_await',
+        description:
+            'A job body waits through its context, where a cancellation '
+            'reaches the wait.',
+      );
 
-  /// Whether a rule of another plugin reports a wait for a job of the
-  /// controller's own queue, so that this rule stays quiet on it.
-  final bool ownQueueReportedElsewhere;
-
-  /// Whether a rule of another plugin reports a wait for a job of the lane
-  /// of a `SoloLanes` the waiting job runs in, so that this rule stays quiet
-  /// on it.
-  final bool ownLaneReportedElsewhere;
+  /// What the plugin on top knows of the waits of its package.
+  final PluginOnTop onTop;
 
   @override
   List<DiagnosticCode> get diagnosticCodes => const [
@@ -138,26 +129,16 @@ class _Visitor extends SimpleAstVisitor<void> {
         !_parentKnown(waited, ctx)) {
       return;
     }
-    // A wait for the controller's own queue or own lane is a deadlock. A
-    // plugin on top that reports it at the same await asks this rule to stay
-    // quiet; a lane is asked for apart, since a plugin that knows no lanes
-    // does not report them.
-    if (_reportedElsewhere(node.expression.unParenthesized)) return;
+    if (_silenced(node.expression.unParenthesized)) return;
     _report(node.awaitKeyword, BareAwait.code, ctx);
   }
 
-  bool _reportedElsewhere(Expression waited) {
-    // Futures waited for together: the plugin reports the own one among
-    // them at the same await.
-    if (waitedTogether(waited).any(_reportedElsewhere)) return true;
-    // The own queue of a Solo is left to the plugin from any body, as 0.2.0
-    // left it; the own lane only from a body queued in it, where the plugin
-    // reports it.
-    if (ownQueueCall(waited) != null) return rule.ownQueueReportedElsewhere;
-    return rule.ownLaneReportedElsewhere &&
-        queuedBodyOf(waited) != null &&
-        queueLaneOf(waited) == QueueLane.own;
-  }
+  /// Whether the plugin on top silences the wait for [waited], or for one of
+  /// the futures it waits for together: it names such a future at the same
+  /// `await`.
+  bool _silenced(Expression waited) =>
+      waitedTogether(waited).any(_silenced) ||
+      rule.onTop.silencesWait(waited, awaited: true);
 
   @override
   void visitExpressionFunctionBody(ExpressionFunctionBody node) =>

@@ -483,16 +483,21 @@ A monorepo. The root holds only documents for the owner and agents
   `example/`. It re-exports `async_job` entirely, so `package:solo/solo.dart`
   remains the only import.
 - `packages/flutter_solo` — the Flutter integration.
-- `packages/async_job_lints` — an analyzer plugin for code on the core: seven
-  core rules and their quick fixes. It does not depend on the core and `solo`
-  and recognizes their types by name and library; it needs `async_job` and
-  `solo` only in tests. `lib/plugin_api.dart` holds the function
-  `registerAsyncJobLints` and recognizers for plugins on top.
+- `packages/async_job_lints` — an analyzer plugin for code on the core: eight
+  core rules and their quick fixes. It does not depend on the core and
+  recognizes its types by name and library; it needs `async_job` and `solo`
+  only in tests. It knows nothing of `solo` but the name of the package, whose
+  context declares members of `JobContext` again. `lib/plugin_api.dart` holds
+  the function `registerAsyncJobLints`, the class `PluginOnTop`, through which
+  the core rules ask a plugin on top about its package, and recognizers of the
+  language and the core.
 - `packages/solo_lints` — an analyzer plugin for code on `solo`: five
   controller rules, three for the mistakes of `packages/solo/doc/mistakes.md`
   and two for the lanes of `packages/solo/doc/lanes.md`, plus the core rules
-  that it registers under its own name through `registerAsyncJobLints`. It
-  depends on `async_job_lints`, and on the core and `solo` only in tests.
+  that it registers under its own name through `registerAsyncJobLints`. The
+  recognizers of `solo` are in `lib/src/context.dart`, and
+  `lib/src/solo_answers.dart` answers the core rules with them. It depends on
+  `async_job_lints`, and on the core and `solo` only in tests.
 
 Each package is self-sufficient for pub.dev: its own `pubspec.yaml`, `LICENSE`,
 `README.md`, `CHANGELOG.md`, `analysis_options.yaml`.

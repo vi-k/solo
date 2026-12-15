@@ -12,6 +12,7 @@ import 'src/rules/ignore_failure_hides_bugs.dart';
 import 'src/rules/key_per_request.dart';
 import 'src/rules/lane_outside_constructor.dart';
 import 'src/rules/stale_emit.dart';
+import 'src/solo_answers.dart';
 
 /// Registers the rules of async_job_lints and the five of solo_lints.
 ///
@@ -24,14 +25,7 @@ class SoloLintsPlugin extends Plugin {
 
   @override
   void register(PluginRegistry registry) {
-    // The rules of the core come from async_job_lints; await_own_queue says
-    // what bare_await would at a wait for the own queue or the own lane, and
-    // what discarded_outcome would at the own lane.
-    registerAsyncJobLints(
-      registry,
-      ownQueueReportedElsewhere: true,
-      ownLaneReportedElsewhere: true,
-    );
+    registerAsyncJobLints(registry, onTop: const SoloAnswers());
     registry
       ..registerWarningRule(AwaitOwnQueue())
       ..registerLintRule(KeyPerRequest())

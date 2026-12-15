@@ -8,6 +8,7 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/error/error.dart';
 
 import '../context.dart';
+import '../plugin_on_top.dart';
 
 /// Reports the first observation of a job made in a function when a wait
 /// stands between the job and the observation: the job can end during the
@@ -60,13 +61,18 @@ class OutcomeAfterAwait extends MultiAnalysisRule {
       "for before this line reads '{0}'.";
 
   /// Creates the rule.
-  OutcomeAfterAwait()
+  ///
+  /// [onTop] tells the jobs that run only once they are started.
+  OutcomeAfterAwait({this.onTop = const PluginOnTop()})
     : super(
         name: 'outcome_after_await',
         description:
             'A job is observed before the first wait after it is made: a '
             'failure during the wait is otherwise answered for twice.',
       );
+
+  /// What the plugin on top knows of the jobs of its package.
+  final PluginOnTop onTop;
 
   @override
   List<DiagnosticCode> get diagnosticCodes => const [
@@ -111,7 +117,7 @@ const _bystanders = {
 };
 
 class _Visitor extends SimpleAstVisitor<void> {
-  final MultiAnalysisRule rule;
+  final OutcomeAfterAwait rule;
 
   _Visitor(this.rule);
 
@@ -273,12 +279,10 @@ class _Visitor extends SimpleAstVisitor<void> {
           value is FunctionExpressionInvocation) &&
       isJob(value.staticType);
 
-  /// Whether the job [value] makes runs only once it is started: a
-  /// `ChildJob` of async_job, or the job of `Solo.job`.
-  static bool _isDeferred(Expression value) =>
-      isDeferredJob(value.staticType) ||
-      (value is MethodInvocation &&
-          isSoloMember(value.methodName.element, 'Solo', 'job'));
+  /// Whether the job [value] makes runs only once it is started: what the
+  /// plugin on top knows of it, or else whether it is a `ChildJob`.
+  bool _isDeferred(Expression value) =>
+      rule.onTop.startsLater(value) ?? isDeferredJob(value.staticType);
 }
 
 /// One reference to the job.

@@ -7,6 +7,7 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/error/error.dart';
 
 import '../context.dart';
+import '../plugin_on_top.dart';
 
 /// Reports a member of the context that throws `StateError` when called in
 /// the job's cleanup.
@@ -22,22 +23,21 @@ class CtxInCleanup extends AnalysisRule {
   );
 
   /// The members that throw while the engine runs the cleanup.
-  static const _throwing = {
-    ...coreCheckpoints,
-    'onCancel',
-    'start',
-    'each',
-    ...soloCheckpoints,
-  };
+  static const _throwing = {...coreCheckpoints, 'onCancel', 'start', 'each'};
 
   /// Creates the rule.
-  CtxInCleanup()
+  ///
+  /// The checkpoints [onTop] adds are reported as those of `JobContext` are.
+  CtxInCleanup({this.onTop = const PluginOnTop()})
     : super(
         name: 'ctx_in_cleanup',
         description:
             'Cleanup runs after the body, where the waiting members of the '
             'context throw.',
       );
+
+  /// What the plugin on top knows of the contexts of its package.
+  final PluginOnTop onTop;
 
   @override
   LintCode get diagnosticCode => code;
@@ -52,7 +52,7 @@ class CtxInCleanup extends AnalysisRule {
 }
 
 class _Visitor extends SimpleAstVisitor<void> {
-  final AnalysisRule rule;
+  final CtxInCleanup rule;
 
   _Visitor(this.rule);
 
@@ -68,7 +68,7 @@ class _Visitor extends SimpleAstVisitor<void> {
 }
 
 class _Cleanup extends RecursiveAstVisitor<void> {
-  final AnalysisRule rule;
+  final CtxInCleanup rule;
   final Element ctx;
 
   _Cleanup(this.rule, this.ctx);
@@ -82,7 +82,13 @@ class _Cleanup extends RecursiveAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    if (callsOn(node, ctx, CtxInCleanup._throwing)) {
+    if (callsOn(node, ctx, CtxInCleanup._throwing) ||
+        callsAddedCheckpoint(
+          node,
+          ctx,
+          node.realTarget?.staticType,
+          rule.onTop,
+        )) {
       _report(node, node.methodName.name);
     }
     super.visitMethodInvocation(node);
@@ -90,14 +96,19 @@ class _Cleanup extends RecursiveAstVisitor<void> {
 
   @override
   void visitPrefixedIdentifier(PrefixedIdentifier node) {
-    if (readsState(node, ctx)) _report(node, 'state');
+    _read(node);
     super.visitPrefixedIdentifier(node);
   }
 
   @override
   void visitPropertyAccess(PropertyAccess node) {
-    if (readsState(node, ctx)) _report(node, 'state');
+    _read(node);
     super.visitPropertyAccess(node);
+  }
+
+  void _read(Expression node) {
+    final member = checkpointRead(node, ctx, rule.onTop);
+    if (member != null) _report(node, member);
   }
 
   void _report(AstNode node, String member) =>

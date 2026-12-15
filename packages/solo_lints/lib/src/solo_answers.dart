@@ -1,0 +1,47 @@
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
+import 'package:async_job_lints/plugin_api.dart';
+
+import 'context.dart';
+
+/// What the rules of async_job_lints ask about solo.
+final class SoloAnswers extends PluginOnTop {
+  /// Creates the answers.
+  const SoloAnswers();
+
+  /// A wait for the own queue, the own lane or the own pool never ends:
+  /// `await_own_queue` says so where `bare_await` and `discarded_outcome`
+  /// would speak of the context and of the outcome.
+  ///
+  /// The own queue of a `Solo` is silenced in any body, awaited or not, also
+  /// where `await_own_queue` does not see the body queued; the own lane only
+  /// awaited in a body queued in it, where `await_own_queue` reports it.
+  @override
+  bool silencesWait(Expression waited, {required bool awaited}) =>
+      ownQueueCall(waited) != null ||
+      (awaited &&
+          queuedBodyOf(waited) != null &&
+          queueLaneOf(waited) == QueueLane.own);
+
+  /// `emit`, `state` and `stateAs` of a `SoloContext`; a `state` declared
+  /// again by a subtype of `SoloContext` counts too.
+  @override
+  bool isCheckpoint(Element member, DartType context) {
+    if (!isSoloContext(context)) return false;
+    if (member is GetterElement) return member.name == 'state';
+    return const {'emit', 'stateAs'}.contains(member.name) &&
+        isFromJobPackages(member);
+  }
+
+  /// `job(...)` of a controller, a lane or a pool makes a job that is not
+  /// queued yet; any other `SoloJob` is taken for one the queue starts.
+  @override
+  bool? startsLater(Expression made) {
+    if (made is MethodInvocation &&
+        isSoloMember(made.methodName.element, 'Solo', 'job')) {
+      return true;
+    }
+    return isSoloJob(made.staticType) ? false : null;
+  }
+}

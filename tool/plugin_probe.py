@@ -30,6 +30,10 @@ solo_lints as `await_own_queue` only. With both, the instances of both
 plugins run on Dart 3.13 and one on Dart 3.10, so `bare_await` there
 depends on the SDK and the order and is not compared.
 
+A line marked `rule by plugin` is reported by that plugin alone: the rules
+of the core know solo only under solo_lints. With both plugins it depends
+on the SDK and the order too, and is not compared.
+
 When the diagnostics differ from the marks, the probe prints the other
 lines `dart analyze` gave: a plugin that did not load says why there.
 
@@ -102,7 +106,7 @@ FIXES = {
         PACKAGES / 'solo_lints/lib/src/fixes/key_per_request.dart',
 }
 
-MARK = re.compile(r'\S.*\s// (\w+)(?: unless (\w+))?$')
+MARK = re.compile(r'\S.*\s// (\w+)(?: (unless|by) (\w+))?$')
 
 WAIT_FOR_DIAGNOSTICS = 120
 # How many other lines of `dart analyze` a mismatch prints.
@@ -110,29 +114,35 @@ REST = 40
 
 
 def marks():
-    """The marked lines of the fixture: (line, rule, unless) by number."""
+    """The marks of the fixture by line: (line, rule, unless or by, plugin)."""
     found = []
     for number, line in enumerate(FIXTURE.read_text().splitlines(), 1):
         match = MARK.search(line)
         if match and match.group(1) in RULES:
-            found.append((number, match.group(1), match.group(2)))
+            found.append((number, *match.groups()))
     return found
 
 
 def expected(plugins, marked):
-    """The (rule, line) pairs [plugins] report, and the own-queue line."""
+    """The (rule, line) pairs [plugins] report, and those not compared."""
     owner = plugins[0]
     rules = CORE if plugins == ('async_job_lints',) else RULES
     pairs = []
-    own_queue = None
-    for line, rule, unless in marked:
+    unknown = set()
+    for line, rule, how, plugin in marked:
         if rule == 'await_own_queue':
-            own_queue = line
+            if len(plugins) == 2:
+                unknown.add(('bare_await', line))
             pairs.append(
                 ('bare_await' if rules is CORE else 'await_own_queue', line))
-        elif rule in rules and unless != owner:
+        elif how == 'by':
+            if len(plugins) == 2:
+                unknown.add((rule, line))
+            elif plugin == owner:
+                pairs.append((rule, line))
+        elif rule in rules and not (how == 'unless' and plugin == owner):
             pairs.append((rule, line))
-    return sorted(pairs), own_queue
+    return sorted(pairs), unknown
 
 
 def options(plugins, solo_lints):
@@ -209,10 +219,8 @@ def analyze(user):
 
 def compare(plugins, got, marked):
     """Whether [got] is what [plugins] should report; prints a mismatch."""
-    want, own_queue = expected(plugins, marked)
-    if len(plugins) == 2:
-        got = [pair for pair in got if pair != ('bare_await', own_queue)]
-        want = [pair for pair in want if pair != ('bare_await', own_queue)]
+    want, unknown = expected(plugins, marked)
+    got = [pair for pair in got if pair not in unknown]
     if got == want:
         return True
     print(f'  expected: {want}')

@@ -8,6 +8,8 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:async_job_lints/plugin_api.dart';
 
+import '../context.dart';
+
 /// Reports `ignoreFailure()` on a job that names its expected errors with
 /// `isExpectedError`, when nothing else takes the job.
 class IgnoreFailureHidesBugs extends AnalysisRule {

@@ -7,6 +7,7 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/error/error.dart';
 
 import '../context.dart';
+import '../plugin_on_top.dart';
 
 /// Reports a catch in a job body that takes the job's `Cancelled` and acts
 /// before asking the job.
@@ -22,13 +23,18 @@ class CatchWithoutCheck extends AnalysisRule {
   );
 
   /// Creates the rule.
-  CatchWithoutCheck()
+  ///
+  /// The checkpoints [onTop] adds ask the job as those of `JobContext` do.
+  CatchWithoutCheck({this.onTop = const PluginOnTop()})
     : super(
         name: 'catch_without_check',
         description:
             'A broad catch in a job body takes Cancelled too; ask the job '
             'before handling the error.',
       );
+
+  /// What the plugin on top knows of the contexts of its package.
+  final PluginOnTop onTop;
 
   @override
   LintCode get diagnosticCode => code;
@@ -43,7 +49,7 @@ class CatchWithoutCheck extends AnalysisRule {
 }
 
 class _Visitor extends SimpleAstVisitor<void> {
-  final AnalysisRule rule;
+  final CatchWithoutCheck rule;
 
   _Visitor(this.rule);
 
@@ -65,25 +71,26 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 
   /// Whether [block] waits or reaches a checkpoint of [ctx].
-  static bool _waits(Block block, Element ctx) {
-    final finder = _Cancellation(ctx);
+  bool _waits(Block block, Element ctx) {
+    final finder = _Cancellation(ctx, rule.onTop);
     block.accept(finder);
     return finder.found;
   }
 
   /// Whether the catch [body] lets a cancellation out before it acts on it.
-  static bool _letsItThrough(Block body, Element ctx) {
+  bool _letsItThrough(Block body, Element ctx) {
     if (body.statements.isEmpty) return false;
-    return askingStatement(body, ctx) != null || _leavesAtOnce(body, ctx);
+    return askingStatement(body, ctx, rule.onTop) != null ||
+        _leavesAtOnce(body, ctx);
   }
 
   /// Whether the catch [body] ends in `rethrow;` with nothing on the way that
   /// waits, reaches a checkpoint of [ctx] or leaves the catch otherwise: a
   /// release or a log on the way out holds up nobody and must run for a
   /// cancellation too.
-  static bool _leavesAtOnce(Block body, Element ctx) {
+  bool _leavesAtOnce(Block body, Element ctx) {
     if (!isRethrow(body.statements.last)) return false;
-    final finder = _Cancellation(ctx, exits: true);
+    final finder = _Cancellation(ctx, rule.onTop, exits: true);
     body.accept(finder);
     return !finder.found;
   }
@@ -94,11 +101,12 @@ class _Visitor extends SimpleAstVisitor<void> {
 /// `continue` as well.
 class _Cancellation extends RecursiveAstVisitor<void> {
   final Element ctx;
+  final PluginOnTop onTop;
   final bool exits;
 
   bool found = false;
 
-  _Cancellation(this.ctx, {this.exits = false});
+  _Cancellation(this.ctx, this.onTop, {this.exits = false});
 
   @override
   void visitBreakStatement(BreakStatement node) {
@@ -136,13 +144,13 @@ class _Cancellation extends RecursiveAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    if (isCheckpoint(node, ctx)) found = true;
+    if (isCheckpoint(node, ctx, onTop)) found = true;
     super.visitMethodInvocation(node);
   }
 
   @override
   void visitPrefixedIdentifier(PrefixedIdentifier node) {
-    if (readsState(node, ctx)) found = true;
+    if (checkpointRead(node, ctx, onTop) != null) found = true;
     super.visitPrefixedIdentifier(node);
   }
 }

@@ -7,6 +7,8 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:async_job_lints/plugin_api.dart';
 
+import '../context.dart';
+
 /// Reports a `Policy.droppable` job whose key is the same for every call
 /// while its body reads the arguments of the call.
 class KeyPerRequest extends AnalysisRule {

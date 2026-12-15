@@ -1046,15 +1046,13 @@ together, and a disagreement brings all of them down. With two named,
 in their home plugin: on Dart 3.13 in both, and their diagnostics with the same
 code are merged, on Dart 3.10 in the one named last. That is why `bare_await`
 on an await of the own queue there depends on the SDK and the order. In
-`async_job_lints`, `bare_await` reports this await too; `solo_lints` passes
-`ownQueueReportedElsewhere: true`, and there the await is named by
-`await_own_queue`; `bare_await` and `discarded_outcome` likewise yield an await
-of the own `SoloLanes` lane to it by the flag `ownLaneReportedElsewhere: true`,
-which `solo_lints` 0.2.0 does not pass. The probe `tool/plugin_probe.py` on
-Dart 3.13 and 3.10 gave one quick fix per diagnostic, with two named plugins
-too. (2026-11-03; `2026-11-03-lints-split-design.md`,
-`2026-11-03-lints-split-plan.md`; the core rules became seven with
-`discarded_outcome` and `outcome_after_await`,
+`async_job_lints`, `bare_await` reports this await too; in `solo_lints` it is
+named by `await_own_queue`, and `bare_await` and `discarded_outcome` keep quiet
+there, on the own lane and pool of a `SoloLanes` too, by the answers of
+decision 194. The probe `tool/plugin_probe.py` on Dart 3.13 and 3.10 gave one
+quick fix per diagnostic, with two named plugins too. (2026-11-03;
+`2026-11-03-lints-split-design.md`, `2026-11-03-lints-split-plan.md`; the core
+rules became seven with `discarded_outcome` and `outcome_after_await`,
 `2026-11-09-done-lints-design.md`.)
 
 **154. `await_own_queue` is silent on `await close()` and `await cancelAll()`
@@ -1069,16 +1067,20 @@ candidate “`Solo` with an injected lane and `await close()`” for the next mi
 of `async_job_lints`. (2026-11-12;
 `2026-11-12-solo-lanes-branch-review-report.md`, finding Fable 5.)
 
-**194. The recognizers of `solo` stay in `async_job_lints` until its next
-breaking release.** `context.dart` of the core plugin knows the controller of
-`solo` — its lanes, pools, fields and constructors — so that the core rules
-yield a wait of the own queue to `await_own_queue`, and `plugin_api.dart`
-exports those recognizers. Moving them to `solo_lints` behind extension points
-of `registerAsyncJobLints` changes no diagnostic and drops exports from the API
-of `async_job_lints`, a minor 0.3.0 for a 0.x package; it fixes no error a user
-sees. The move rides on the next release of `async_job_lints` that breaks its
-API anyway. The owner's decision. (2026-12-14; `2026-12-12-project-review.md`,
-architecture N2; task 8.)
+**194. The recognizers of `solo` live in `solo_lints`, and the core rules ask
+for them through `PluginOnTop`.** Until 0.3.0 `context.dart` of the core plugin
+knew the controller of `solo`, its lanes, pools, fields and constructors, and
+`plugin_api.dart` exported that. Now a plugin on top answers three questions of
+the core rules: whether a wait is to be left alone, whether a member of a
+context is a checkpoint, whether a job runs only once something starts it. The
+move drops exports of a 0.x package, so it waited for a minor that breaks the
+API. `solo_lints` reports what it reported. `async_job_lints` named alone on
+code of `solo` answers otherwise in four rules, and the owner chose that over
+leaving the checkpoints and `SoloJob` in the core. The name of the package
+`solo` stays in `isFromJobPackages`: `SoloContext` declares `each`, `child` and
+other members of `JobContext` again, and without the name the core rules would
+not see them under `solo_lints` either. The owner's decisions. (2026-12-14,
+2026-12-15; `2026-12-12-project-review.md`, architecture N2; tasks 8 and 21.)
 
 **196. `await_own_queue` reports a wait under a check of `isClosed` too.** A
 closed queue refuses a new job at once, so

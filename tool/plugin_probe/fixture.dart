@@ -2,9 +2,10 @@
 //
 // Every line a rule reports ends with a comment naming the rule. A line
 // marked `rule unless plugin` is reported unless that plugin owns the rule,
-// because the `ignore` above it names the rule under that plugin. The wait
-// for the own queue is marked `await_own_queue`; what reports it depends on
-// the plugins named, and the probe knows it per set.
+// because the `ignore` above it names the rule under that plugin, and one
+// marked `rule by plugin` only by that plugin, named alone. The wait for the
+// own queue is marked `await_own_queue`; what reports it depends on the
+// plugins named, and the probe knows it per set.
 import 'package:fake_async/fake_async.dart';
 import 'package:solo/solo.dart';
 
@@ -114,7 +115,7 @@ final class Profiles extends Solo<State> {
 
   Job<void> reset() => enqueue<State, void>((ctx) async {
     ctx.onDispose(() {
-      ctx.emit(Ready()); // ctx_in_cleanup
+      ctx.emit(Ready()); // ctx_in_cleanup by solo_lints
     });
   });
 
@@ -124,6 +125,15 @@ final class Profiles extends Solo<State> {
     } on Object catch (error) {
       ctx.emit(Broken(error));
       rethrow;
+    }
+  });
+
+  // `emit` asks the job first, which the rules of the core alone do not know.
+  Job<void> refresh() => enqueue<State, void>((ctx) async {
+    try {
+      await ctx.join(() => api.load('a'));
+    } on Object catch (error) { // catch_without_check by async_job_lints
+      ctx.emit(Broken(error));
     }
   });
 

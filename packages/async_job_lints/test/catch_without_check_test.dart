@@ -5,11 +5,13 @@ import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:async_job_lints/src/rules/catch_without_check.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
 
+import 'support/fake_on_top.dart';
 import 'support/rule_base.dart';
 
 void main() {
   defineReflectiveSuite(() {
     defineReflectiveTests(CatchWithoutCheckTest);
+    defineReflectiveTests(CatchWithoutCheckOnTopTest);
   });
 }
 
@@ -174,7 +176,10 @@ final job = Job<void>((ctx) async {
     ['on [[Object]] {'],
   );
 
-  Future<void> test_first_statements_that_ask() => assertAt('''
+  // The core alone does not know that emit and state of a SoloContext ask
+  // the job.
+  Future<void> test_first_statements_that_ask() => assertAt(
+    '''
 $_solo
   Job<void> open() => enqueue<Object, void>((ctx) async {
     try {
@@ -207,7 +212,12 @@ $_solo
     }
   });
 }
-''', []);
+''',
+    [
+      'on [[Object]] catch (error) {\n      ctx.emit(error)',
+      'on [[Object]] {\n      final state = ctx.state',
+    ],
+  );
 
   Future<void> test_clause_for_cancelled_first_is_not_enough() => assertAt(
     '''
@@ -366,4 +376,100 @@ $_solo
   });
 }
 ''', []);
+}
+
+/// `catch_without_check` with a plugin on top that knows a context of its
+/// own.
+@reflectiveTest
+class CatchWithoutCheckOnTopTest extends RuleTest {
+  @override
+  AbstractAnalysisRule get underTest =>
+      CatchWithoutCheck(onTop: const FakeOnTop());
+
+  // A checkpoint the plugin adds asks the job as one of the core does.
+  Future<void> test_added_checkpoints_first() => assertAt('''
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  try {
+    await ctx.join(commit);
+  } on Object {
+    ctx.tick();
+    print('tick');
+  }
+  try {
+    await ctx.join(commit);
+  } on Object {
+    final level = ctx.level;
+    print(level);
+  }
+}
+''', []);
+
+  // Neither a method torn off nor a getter of the user's own asks it.
+  Future<void> test_members_that_do_not_ask() => assertAt(
+    '''
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  try {
+    await ctx.join(commit);
+  } on Object {
+    final tick = ctx.tick;
+    tick();
+  }
+  try {
+    await ctx.join(commit);
+  } on Object {
+    final wait = ctx.wait;
+    print(wait);
+  }
+}
+''',
+    ['on [[Object]] {\n    final tick', 'on [[Object]] {\n    final wait'],
+  );
+
+  // A checkpoint of another context asks another job.
+  Future<void> test_checkpoints_of_another_context() => assertAt(
+    '''
+$deskApi
+Future<void> body(DeskContext ctx, DeskContext other) async {
+  try {
+    await ctx.join(commit);
+  } on Object {
+    other.tick();
+  }
+  try {
+    await ctx.join(commit);
+  } on Object {
+    final level = other.level;
+    print(level);
+  }
+}
+''',
+    ['on [[Object]] {\n    other.tick', 'on [[Object]] {\n    final level'],
+  );
+
+  // A checkpoint the plugin adds throws the cancellation in the block too.
+  Future<void> test_added_checkpoint_in_the_block() => assertAt(
+    '''
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  try {
+    ctx.tick();
+  } on Object {
+    print('tick');
+  }
+  try {
+    print(ctx.level);
+  } on Object {
+    print('level');
+  }
+  try {
+    print(ctx.wait);
+  } on Object {
+    print('wait');
+  }
+}
+''',
+    ["on [[Object]] {\n    print('tick", "on [[Object]] {\n    print('level"],
+  );
 }

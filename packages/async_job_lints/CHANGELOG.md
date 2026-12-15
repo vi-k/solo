@@ -25,18 +25,28 @@
 - `discarded_outcome` takes `done.then(...)` whose callback reads its outcome,
   `(outcome) => kept = outcome`, as a read of it. A callback that only hands
   the outcome on, `(outcome) => outcome`, is still reported.
-- A method of a `Solo` counts as one of the own queue for `ownQueueCall` and
-  `queueLaneOf` only when every value it returns is a job of this controller:
-  `enqueue`, `enqueueJob` or `job` on it, `add` of an accumulator it makes, or
-  a call of another such method. A method that hands on a job of another
-  controller is left alone, and `bare_await` and `discarded_outcome` no longer
-  leave a wait for it to the plugin on top, which reported a deadlock there.
-- `plugin_api.dart` exports `queueWaitOf`, which sees a job of the own queue
-  held in a final local variable and its early future, `finalLocalValue`,
-  `waitedTogether`, the futures of `Future.wait([...])` and of a literal list
-  or record before `.wait`, and `jobContextOfMethod`. `declaresLane` and
-  `declaresQueueOwner` take the body of a primary constructor as a constructor
-  body.
+- The rules know async_job alone, and a plugin on top tells them about its
+  package. Breaking for such a plugin: `registerAsyncJobLints` takes `onTop`, a
+  `PluginOnTop`, in place of `ownQueueReportedElsewhere` and
+  `ownLaneReportedElsewhere`. The plugin extends the class and answers three
+  questions: whether a wait is to be left alone, whether a member of a context
+  is a checkpoint, and whether a job runs only once something starts it.
+- Breaking for a plugin on top: `plugin_api.dart` no longer exports the
+  recognizers of solo, `isSolo` and the others by the names of its types,
+  `isSoloMember`, `readsState`, `controllerAround`, `ownQueueCall`,
+  `queueCallOf`, `queueLaneOf`, `QueueLane`, `queuedBodyOf`, `isPoolField`,
+  `declaresLane` and `declaresQueueOwner`. solo_lints holds them for itself.
+  New there are `PluginOnTop`, `contextNamed`, `isTypeFrom`,
+  `jobContextOfMethod`, `finalLocalValue` and `waitedTogether`, the futures of
+  `Future.wait([...])` and of a literal list or record before `.wait`.
+- With this plugin named on code of solo, where the README has solo_lints named
+  instead, four rules answer otherwise; under solo_lints they answer as before.
+  `discarded_outcome` reports a dropped `done` of the own queue in a job body
+  too. `emit`, `state` and `stateAs` of a `SoloContext` are no checkpoints:
+  `ctx_in_cleanup` does not report them in cleanup, and `catch_without_check`
+  reports a catch that begins with one and leaves alone a try block that
+  reaches nothing else. `outcome_after_await` leaves alone a `SoloJob`, which
+  is a `ChildJob`, until a `start()`.
 - The README gives a `test/analysis_options.yaml` that turns
   `discarded_outcome` and `outcome_after_await` off under `test/`, and says
   that a plugin the analysis server cannot load looks like clean code.

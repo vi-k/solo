@@ -6,11 +6,13 @@ import 'package:async_job_lints/src/rules/outcome_after_await.dart';
 import 'package:test/test.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
 
+import 'support/fake_on_top.dart';
 import 'support/rule_base.dart';
 
 void main() {
   defineReflectiveSuite(() {
     defineReflectiveTests(OutcomeAfterAwaitTest);
+    defineReflectiveTests(OutcomeAfterAwaitOnTopTest);
   });
 }
 
@@ -322,8 +324,9 @@ final class Feed extends SoloLanes<int> {
 }
 ''', []);
 
-  Future<void> test_enqueued_job() => assertAt(
-    '''
+  // A SoloJob is a ChildJob, and the core alone does not know that the
+  // queue starts this one.
+  Future<void> test_enqueued_job() => assertAt('''
 import 'package:solo/solo.dart';
 
 Future<int> commit() async => 1;
@@ -337,9 +340,25 @@ final class Desk extends Solo<int> {
     print(await step.value);
   }
 }
-''',
-    ['step.[[value]])'],
-  );
+''', []);
+
+  // A child a SoloContext makes is not started yet, as any ChildJob.
+  Future<void> test_solo_child_not_started_yet() => assertAt('''
+import 'package:solo/solo.dart';
+
+Future<int> commit() async => 1;
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  Job<void> save() => enqueue<int, void>((ctx) async {
+    final child = ctx.child<int>((ctx) => ctx.join(commit));
+    await ctx.join(commit);
+    child.ignoreFailure();
+    ctx.start(child);
+  });
+}
+''', []);
 
   Future<void> test_late() => assertAt('''
 $_api
@@ -717,4 +736,36 @@ Future<void> run() async {
   print(await pending);
 }
 ''', []);
+}
+
+/// `outcome_after_await` with a plugin on top that knows when its jobs start.
+@reflectiveTest
+class OutcomeAfterAwaitOnTopTest extends RuleTest {
+  @override
+  AbstractAnalysisRule get underTest =>
+      OutcomeAfterAwait(onTop: const FakeOnTop());
+
+  // The plugin answers for a job the type would take for a running one and
+  // for a child somebody else starts; a job it does not know is left to the
+  // type.
+  Future<void> test_answers() => assertAt(
+    '''
+$deskApi
+Future<void> run() async {
+  final made = later();
+  await commit();
+  made.ignoreFailure();
+  final sent = queued();
+  await commit();
+  sent.ignoreFailure();
+  final started = other();
+  await commit();
+  started.ignoreFailure();
+  final child = Job.deferred<int>((ctx) => ctx.join(commit));
+  await commit();
+  child.ignoreFailure();
+}
+''',
+    ['sent.[[ignoreFailure]]', 'started.[[ignoreFailure]]'],
+  );
 }

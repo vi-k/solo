@@ -6,6 +6,8 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:async_job_lints/plugin_api.dart';
 
+import '../context.dart';
+
 /// Reports a job of a controller that waits for a job of the same
 /// controller's queue or of the lane or the pool the job runs in, or for its
 /// `close` or `cancelAll`.

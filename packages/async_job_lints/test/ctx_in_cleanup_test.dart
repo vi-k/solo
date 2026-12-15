@@ -5,11 +5,13 @@ import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:async_job_lints/src/rules/ctx_in_cleanup.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
 
+import 'support/fake_on_top.dart';
 import 'support/rule_base.dart';
 
 void main() {
   defineReflectiveSuite(() {
     defineReflectiveTests(CtxInCleanupTest);
+    defineReflectiveTests(CtxInCleanupOnTopTest);
   });
 }
 
@@ -157,8 +159,8 @@ final job = Job<void>((ctx) async {
 });
 ''', []);
 
-  Future<void> test_solo_members() => assertAt(
-    '''
+  // The core alone does not know the members a SoloContext adds.
+  Future<void> test_solo_members() => assertAt('''
 $_solo
   Job<void> count() => enqueue<int, void>((ctx) async {
     ctx.onDispose(() {
@@ -167,9 +169,7 @@ $_solo
     });
   });
 }
-''',
-    ['ctx.emit(ctx.state + 1)', 'ctx.state', 'ctx.stateAs<int>()'],
-  );
+''', []);
 
   Future<void> test_closure_in_a_final_variable() => assertAt(
     '''
@@ -180,5 +180,64 @@ final job = Job<void>((ctx) async {
 });
 ''',
     ['() => [[ctx.check()]]'],
+  );
+}
+
+/// `ctx_in_cleanup` with a plugin on top that knows a context of its own.
+@reflectiveTest
+class CtxInCleanupOnTopTest extends RuleTest {
+  @override
+  AbstractAnalysisRule get underTest => CtxInCleanup(onTop: const FakeOnTop());
+
+  // A method the plugin takes for a checkpoint is reported where it is
+  // called, and a getter where it is read; a method torn off is neither.
+  Future<void> test_added_checkpoints() => assertAt(
+    '''
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  ctx.onDispose(() {
+    ctx.tick();
+    print(ctx.level);
+    print(ctx..level);
+    print(ctx.tick);
+  });
+}
+''',
+    ['ctx.tick()', 'ctx.level', '..level'],
+  );
+
+  // A getter of the user's own by the name of a waiting member of old cores
+  // is no checkpoint of the core.
+  Future<void> test_getter_by_the_name_of_a_core_member() => assertAt('''
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  ctx.onDispose(() => print(ctx.wait));
+}
+''', []);
+
+  // The members of another context run in the cleanup of this one as they do
+  // anywhere.
+  Future<void> test_members_of_another_context() => assertAt('''
+$deskApi
+Future<void> body(DeskContext ctx, DeskContext other) async {
+  ctx.onDispose(() {
+    other.tick();
+    print(other.level);
+  });
+}
+''', []);
+
+  // The context asked about is the one the member is called on, narrowed by
+  // an `is` as it stands there.
+  Future<void> test_narrowed_context() => assertAt(
+    '''
+$deskApi
+Future<void> body(JobContext ctx) async {
+  if (ctx is DeskContext) {
+    ctx.onDispose(() => ctx.tick());
+  }
+}
+''',
+    ['ctx.tick()'],
   );
 }
