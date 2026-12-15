@@ -19,9 +19,10 @@ base class PluginOnTop {
   ///
   /// `bare_await` asks about each awaited expression. Of a group written
   /// where it is awaited, `Future.wait([a, b])` or `[a, b].wait`, it asks
-  /// about the futures one by one, until an answer is `true`; a group or a
-  /// list held in a variable it asks about as the expression that stands
-  /// there.
+  /// about the futures one by one, until an answer is `true`. A group or a
+  /// list held in a variable, and a `Future.wait` whose `eagerError` is
+  /// anything but the literal `false`, it asks about as the expression that
+  /// stands there.
   ///
   /// `discarded_outcome` asks about a `done` that is a statement of its own,
   /// with [awaited] `false` when nothing awaits it. It does not ask about a
@@ -36,12 +37,13 @@ base class PluginOnTop {
   /// Those of `JobContext` itself the rules know.
   ///
   /// `ctx_in_cleanup` and `catch_without_check` ask about a method called on
-  /// the name of a context and about a getter named on it, also where the
-  /// property is written, `ctx.level = 1`. The member comes from any package
-  /// or from an extension, but `Desk(ctx).level`, an extension applied by its
-  /// name, is not asked about, and neither is a method torn off. In a `try`
-  /// block `catch_without_check` does not ask about a getter of a cascade,
-  /// `ctx..level`.
+  /// the name of a context and about a getter read on it. The member comes
+  /// from any package or from an extension, but `Desk(ctx).level`, an
+  /// extension applied by its name, is not asked about, and neither is a
+  /// method torn off. A getter of the context's own class is asked about
+  /// where its property is written too, `ctx.level++` or `ctx.level = 1`; one
+  /// of an extension is not. In a `try` block `catch_without_check` asks about
+  /// a getter read as `ctx.level` alone, not as `ctx..level` or `ctx?.level`.
   ///
   /// [context] is the type the context has where the member is named,
   /// narrowed by an `is` before it. For a method `catch_without_check` gives

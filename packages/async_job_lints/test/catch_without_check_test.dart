@@ -428,8 +428,8 @@ Future<void> body(DeskContext ctx) async {
   );
 
   // A method is asked about with the type the context is declared with, a
-  // getter with the one an `is` narrowed it to; a getter of a cascade in the
-  // block is not asked about.
+  // getter with the one an `is` narrowed it to; a getter of a cascade or one
+  // read with `?.` in the block is not asked about.
   Future<void> test_what_is_asked() => assertAt(
     '''
 $deskApi
@@ -449,6 +449,14 @@ Future<void> body(JobContext ctx) async {
     ctx..level;
   } on Object {
     print('cascade');
+  }
+}
+
+Future<void> maybe(DeskContext? ctx) async {
+  try {
+    print(ctx?.level);
+  } on Object {
+    print('maybe');
   }
 }
 ''',

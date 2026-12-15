@@ -178,8 +178,8 @@ resource behind, and the catch keeps its lines under an `// ignore:`. See
 [Catching errors of the operation](https://github.com/vi-k/solo/blob/main/packages/async_job/doc/cancellation.md#catching-errors-of-the-operation).
 
 Under solo_lints `ctx.emit`, `ctx.state` and `ctx.stateAs` of a `SoloContext`
-are checkpoints as well, in the try block and in the catch. A getter of a
-cascade in the try block, `ctx..state`, the rule does not see.
+are checkpoints as well, in the try block and in the catch. In the try block
+the rule sees `ctx.state` and not `ctx..state` or `ctx?.state`.
 
 The quick fix inserts `ctx.check();` as the first line of the catch.
 

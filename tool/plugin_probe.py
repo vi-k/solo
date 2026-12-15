@@ -32,7 +32,8 @@ solo_lints.
 
 With both plugins named, the server runs the rules of the core of both, as
 on Dart 3.14, or only those of the plugin named last, as on Dart 3.10. The
-probe takes the diagnostics of either, whole, and no mixture of the two.
+probe takes the diagnostics of either, whole, no mixture of the two, and the
+same way in both orders.
 
 When the diagnostics differ from the marks, the probe prints the other
 lines `dart analyze` gave: a plugin that did not load says why there.
@@ -95,6 +96,13 @@ SETS = (
     ('async_job_lints', 'solo_lints'),
     ('solo_lints', 'async_job_lints'),
 )
+
+# The plugins of a set the rules of the core run in, by the two ways a
+# server has.
+WAYS = {
+    'both': lambda plugins: plugins,
+    'last': lambda plugins: plugins[-1:],
+}
 
 # The rules with a quick fix, and the class that declares its kind.
 FIXES = {
@@ -217,23 +225,27 @@ def analyze(user):
     return sorted(pairs), rest
 
 
-def compare(plugins, got, marked):
-    """Whether [got] is what [plugins] should report; prints a mismatch."""
-    ways = [expected(plugins, marked, plugins)]
-    if len(plugins) == 2:
-        ways.append(expected(plugins, marked, plugins[-1:]))
-    if got in ways:
-        return True
-    # The nearer of the two ways shows what is wrong.
-    want = min(ways, key=lambda way: sum(
-        ((Counter(way) - Counter(got)) + (Counter(got) - Counter(way)))
+def compare(plugins, got, marked, ways):
+    """Those of [ways] in which [plugins] report [got]; prints a mismatch.
+
+    A server has one way for every set, so the ways left after a set are
+    the ones to give for the next.
+    """
+    wanted = {way: expected(plugins, marked, WAYS[way](plugins))
+              for way in ways}
+    left = [way for way in ways if wanted[way] == got]
+    if left:
+        return left
+    # The nearest of the ways shows what is wrong.
+    want = min(wanted.values(), key=lambda pairs: sum(
+        ((Counter(pairs) - Counter(got)) + (Counter(got) - Counter(pairs)))
         .values()))
     print(f'  expected: {want}')
     print(f'  got:      {got}')
     # Counted, so that a pair reported twice shows as extra.
     print(f'  missing:  {sorted((Counter(want) - Counter(got)).elements())}')
     print(f'  extra:    {sorted((Counter(got) - Counter(want)).elements())}')
-    return False
+    return []
 
 
 class Server:
@@ -402,6 +414,7 @@ def main():
     titles = fix_titles() if args.fixes else None
     root = pathlib.Path(tempfile.mkdtemp(prefix='plugin_probe_'))
     failed = False
+    ways = list(WAYS)
     try:
         solo_lints, user = lay_out(root)
         for plugins in SETS:
@@ -409,7 +422,8 @@ def main():
                 options(plugins, solo_lints))
             name = ', '.join(plugins)
             pairs, rest = analyze(user)
-            if not compare(plugins, pairs, marked):
+            ways = compare(plugins, pairs, marked, ways)
+            if not ways:
                 print('  the rest of the output of dart analyze:')
                 for line in rest[:REST]:
                     print(f'    {line}')

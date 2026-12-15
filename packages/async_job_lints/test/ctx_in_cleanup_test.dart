@@ -215,8 +215,9 @@ Future<void> body(DeskContext ctx) async {
 }
 ''', []);
 
-  // A property is asked about by its getter where it is written too. The
-  // extension applied by its name hides the context.
+  // A property is asked about by its getter where it is written too, unless
+  // an extension declares it. The extension applied by its name hides the
+  // context.
   Future<void> test_forms_of_a_property() => assertAt(
     '''
 $deskApi
@@ -225,6 +226,8 @@ extension Desk on DeskContext {
     tick();
     return 1;
   }
+
+  set tock(int next) {}
 }
 
 Future<void> body(DeskContext ctx) async {
@@ -233,6 +236,8 @@ Future<void> body(DeskContext ctx) async {
     ctx.level = 1;
     ctx..level;
     print(ctx.tock);
+    ctx.tock++;
+    ctx.tock = 1;
     print(Desk(ctx).tock);
   });
 }

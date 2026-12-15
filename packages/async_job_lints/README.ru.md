@@ -181,8 +181,8 @@ try {
 [«Перехват ошибок операции»](https://github.com/vi-k/solo/blob/main/docs/ru/async_job/cancellation.md#перехват-ошибок-операции).
 
 Под solo_lints контрольные точки — и `ctx.emit`, `ctx.state` и `ctx.stateAs`
-у `SoloContext`, в блоке `try` и в `catch`. Геттера в каскаде внутри блока
-`try`, `ctx..state`, правило не видит.
+у `SoloContext`, в блоке `try` и в `catch`. В блоке `try` правило видит
+`ctx.state`, но не `ctx..state` и не `ctx?.state`.
 
 Быстрое исправление вставляет `ctx.check();` первой строкой `catch`.
 

@@ -979,7 +979,8 @@ Future<void> body(DeskContext ctx) async {
     ['[[await]] other().value'],
   );
 
-  // A group held in a variable is asked about as it stands, not taken apart.
+  // A group held in a variable is asked about as it stands, not taken apart,
+  // and so is one whose eagerError is not the literal false.
   Future<void> test_group_in_a_variable() => assertAt(
     '''
 $deskApi
@@ -988,9 +989,16 @@ Future<void> body(DeskContext ctx) async {
   await both;
   final list = [own().value];
   await Future.wait(list);
+  await Future.wait([own().value], eagerError: false);
+  const early = false;
+  await Future.wait([own().value], eagerError: early);
 }
 ''',
-    ['[[await]] both', '[[await]] Future.wait(list)'],
+    [
+      '[[await]] both',
+      '[[await]] Future.wait(list)',
+      '[[await]] Future.wait([own().value], eagerError: early)',
+    ],
   );
 
   // One silenced future among those waited for together silences the wait:

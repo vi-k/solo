@@ -9,7 +9,9 @@ import contextlib
 import io
 import pathlib
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 
@@ -31,10 +33,16 @@ OF_SOLO = [('ctx_in_cleanup', 2)]
 OWN_QUEUE = [('await_own_queue', 4)]
 
 
+def left(plugins, ways, *got):
+    """The ways of [ways] left after [plugins] reported the pairs of [got]."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        return plugin_probe.compare(
+            plugins, sorted(sum(got, [])), MARKED, ways)
+
+
 def taken(plugins, *got):
     """Whether the probe takes the pairs of [got] from [plugins]."""
-    with contextlib.redirect_stdout(io.StringIO()):
-        return plugin_probe.compare(plugins, sorted(sum(got, [])), MARKED)
+    return bool(left(plugins, list(plugin_probe.WAYS), *got))
 
 
 class OnePlugin(unittest.TestCase):
@@ -64,6 +72,29 @@ class TwoPlugins(unittest.TestCase):
         self.assertFalse(taken(first, ANYWHERE, OF_CORE, OWN_QUEUE))
         self.assertFalse(taken(second, ANYWHERE, OF_SOLO, OWN_QUEUE))
 
+    def run_both(self, first, second):
+        """Whether the probe takes [first] and then [second] of the pairs."""
+        ways = list(plugin_probe.WAYS)
+        for pair, got in zip(PAIRS, (first, second)):
+            ways = left(pair, ways, *got)
+        return bool(ways)
+
+    def test_one_way_in_both_orders(self):
+        both = (ANYWHERE, OF_CORE, OF_SOLO, OWN_QUEUE)
+        last_solo = (ANYWHERE, OF_SOLO, OWN_QUEUE)
+        last_core = (ANYWHERE, OF_CORE, OWN_QUEUE)
+        self.assertTrue(self.run_both(both, both))
+        self.assertTrue(self.run_both(last_solo, last_core))
+        # Each order alone is a way of some server, together of none.
+        self.assertFalse(self.run_both(both, last_core))
+        self.assertFalse(self.run_both(last_solo, both))
+
+    def test_one_plugin_tells_no_way(self):
+        ways = list(plugin_probe.WAYS)
+        self.assertEqual(left(CORE_ONLY, ways, ANYWHERE, OF_CORE), ways)
+        self.assertEqual(
+            left(SOLO_ONLY, ways, ANYWHERE, OF_SOLO, OWN_QUEUE), ways)
+
     def test_a_line_gone(self):
         for pair in PAIRS:
             self.assertFalse(taken(pair, ANYWHERE, OWN_QUEUE))
@@ -76,6 +107,34 @@ class TwoPlugins(unittest.TestCase):
         for pair in PAIRS:
             for one in whole:
                 self.assertFalse(taken(pair, whole, [one]))
+
+
+class TheWholeRun(unittest.TestCase):
+    def exit_code(self, *reports):
+        """The code of a run whose sets report [reports], in their order."""
+        outputs = [(sorted(sum(report, [])), []) for report in reports]
+        with tempfile.TemporaryDirectory() as user, \
+                mock.patch.object(plugin_probe, 'marks', lambda: MARKED), \
+                mock.patch.object(plugin_probe, 'lay_out', lambda root: (
+                    root, pathlib.Path(user))), \
+                mock.patch.object(plugin_probe, 'analyze',
+                                  side_effect=outputs), \
+                mock.patch.object(sys, 'argv', ['plugin_probe.py']), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                self.assertRaises(SystemExit) as done:
+            plugin_probe.main()
+        return done.exception.code
+
+    def test_a_line_gone_in_one_order(self):
+        core = (ANYWHERE, OF_CORE)
+        solo = (ANYWHERE, OF_SOLO, OWN_QUEUE)
+        both = (ANYWHERE, OF_CORE, OF_SOLO, OWN_QUEUE)
+        self.assertEqual(self.exit_code(core, solo, both, both), 0)
+        # Without the line of solo_lints the last set looks like a server
+        # that runs the plugin named last.
+        gone = (ANYWHERE, OF_CORE, OWN_QUEUE)
+        self.assertEqual(self.exit_code(core, solo, both, gone), 1)
+        self.assertEqual(self.exit_code(core, solo, solo, gone), 0)
 
 
 if __name__ == '__main__':
