@@ -303,8 +303,15 @@ stay silent until a release lifts the bound.
 
 A plugin the analysis server cannot build or load reports nothing, and
 `dart analyze` prints “No issues found!” as on clean code. After an update of
-Dart or Flutter, run `dart analyze` on a file with a line one of the warnings
-reports and see its diagnostic.
+Dart or Flutter, run it on a file a warning reports and see the diagnostic:
+
+```dart
+import 'package:solo/solo.dart';
+
+Future<void> lose(Job<void> job) async {
+  await job.done; // discarded_outcome
+}
+```
 
 The rules know the types of solo by their names and the library they come from,
 without depending on the package. On a version of solo where a name has

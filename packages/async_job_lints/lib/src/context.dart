@@ -149,9 +149,10 @@ FormalParameterElement? jobContextOf(FunctionExpression node) =>
     _contextIn(node.parameters);
 
 /// The context of [node] when it is a method that is a job body: its first
-/// parameter, if that is typed `JobContext` or a subtype. An instance
-/// method, a static one and one of an extension count alike, as a function
-/// declared at the top level does for [jobContextOf]. A method whose
+/// parameter, if that is typed `JobContext` or a subtype.
+///
+/// An instance method, a static one and one of an extension count alike, as a
+/// function declared at the top level does for [jobContextOf]. A method whose
 /// context may be `null` is not a body: a body is always handed one.
 FormalParameterElement? jobContextOfMethod(MethodDeclaration node) {
   final ctx = _contextIn(node.parameters);
@@ -562,9 +563,10 @@ Expression? finalLocalValue(SimpleIdentifier node) {
 
 /// The futures [waited] waits for together: the elements of the list given
 /// to `Future.wait`, or of a literal list or record before `.wait`; empty
-/// for anything else. A `Future.wait` told
-/// `eagerError: true` may end by the failure of another future, and its
-/// futures are not given.
+/// for anything else.
+///
+/// A `Future.wait` told `eagerError: true` may end by the failure of another
+/// future, and its futures are not given.
 List<Expression> waitedTogether(Expression waited) {
   final node = waited.unParenthesized;
   if (node is MethodInvocation &&
@@ -912,9 +914,11 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
 /// [method], a job body written as a method, with its context [ctx] when
 /// every place it is given by its name queues it here, as [_queuedHere]
 /// tells for a literal; with the lane when all of them queue it in the same
-/// one. A method torn off another object, called by its name,
-/// kept in a variable, given to anything but a call, or not given at all is
-/// not seen as queued.
+/// one.
+///
+/// A method torn off another object or `super`, called by its name, kept in a
+/// variable, given to anything but a call, or not given at all is not seen as
+/// queued.
 ({Element ctx, Element? lane})? _queuedByName(
   MethodDeclaration method,
   Element ctx,
