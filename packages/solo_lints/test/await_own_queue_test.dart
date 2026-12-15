@@ -179,49 +179,74 @@ extension<T> on List<Future<T>> {
 }
 ''', []);
 
-  // A method named `add` that queues here, and a body given through `super`,
-  // which keeps `this`.
-  Future<void> test_add_and_super() => assertAt(
+  // A method named `add` that queues here is read by its body.
+  Future<void> test_method_named_add() => assertAt(
     '''
 import 'package:solo/solo.dart';
 
-class Base extends Solo<int> {
-  Base() : super(0);
+class Counter extends Solo<int> {
+  Counter() : super(0);
 
   Job<int> add(int value) => enqueue<int, int>((ctx) async => value);
-
-  Future<int> step(SoloContext<int, int> ctx) async => add(1).value;
-}
-
-class Derived extends Base {
-  Job<int> start() => enqueue<int, int>(super.step);
 
   Job<void> other() => enqueue<int, void>((ctx) async {
     await add(2).value;
   });
 }
 ''',
-    ['=> [[add(1)]]', 'await [[add(2)]]'],
+    ['await [[add(2)]]'],
   );
 
-  // A closed queue refuses a job at once: a wait for it under a check of
-  // `isClosed` of this controller ends.
-  Future<void> test_wait_on_a_closed_queue() => assertAt(
+  // A body given through `super` is not followed: what it calls on `this` may
+  // be overridden, here by a method that queues on another controller.
+  Future<void> test_body_given_through_super() => assertAt('''
+import 'package:solo/solo.dart';
+
+class Base extends Solo<int> {
+  Base() : super(0);
+
+  Job<int> sync() => enqueue<int, int>((ctx) async => 1);
+
+  Future<int> step(SoloContext<int, int> ctx) async => sync().value;
+}
+
+class Derived extends Base {
+  final other = Base();
+
+  @override
+  Job<int> sync() => other.sync();
+
+  Job<int> start() => enqueue<int, int>(super.step);
+}
+''', []);
+
+  // A check of `isClosed` does not quiet the rule: while the queue drains, a
+  // job taken before, `close()` and `cancelAll()` still wait for the running
+  // job.
+  Future<void> test_wait_under_a_check_of_is_closed() => assertAt(
     '''
 $_syncer
   Job<void> start() => enqueue<int, void>((ctx) async {
+    final taken = sync(1);
     if (isClosed) {
+      await taken.done;
+      await cancelAll();
+      await close(mode: SoloCloseMode.drain);
       await enqueue<int, int>((child) async => 1).done;
     }
-    final late = isClosed ? await sync(1).done : null;
-    if (!isClosed) {
+    if (isClosed case false) {
       await sync(2).value;
     }
-    print(late);
   });
 }
 ''',
-    ['await [[sync(2)]]'],
+    [
+      'await [[taken.done]]',
+      'await [[cancelAll()]]',
+      'await [[close(mode: SoloCloseMode.drain)]]',
+      'await [[enqueue<int, int>((child) async => 1)]]',
+      'await [[sync(2)]]',
+    ],
   );
 
   Future<void> test_unstarted_job() => assertAt(

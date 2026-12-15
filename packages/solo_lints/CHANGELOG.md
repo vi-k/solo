@@ -13,8 +13,6 @@
   `.wait`. A held job is reported at the wait. A job made by `job(...)` and
   held is left alone, since the body may start it itself, and so is
   `Future.wait` with `eagerError: true`.
-- `await_own_queue` leaves alone a wait in the branch of an `if` or a `?:`
-  taken on `isClosed` of the controller: a closed queue refuses a job at once.
 - `await_own_queue` and `stale_emit` take a method whose first parameter is the
   context for a job body when every reference gives it by name to a call that
   queues it there, `_likes.enqueue(_like)`; `await_own_queue` also checks what

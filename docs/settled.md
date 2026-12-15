@@ -1080,6 +1080,28 @@ sees. The move rides on the next release of `async_job_lints` that breaks its
 API anyway. The owner's decision. (2026-12-14; `2026-12-12-project-review.md`,
 architecture N2; task 8.)
 
+**196. `await_own_queue` reports a wait under a check of `isClosed` too.** A
+closed queue refuses a new job at once, so
+`if (isClosed) await enqueue(...).done;` ends, and the report of a deadlock
+there is false. But `isClosed` says only that the closing has begun: while the
+queue drains, a job taken before, `close()`, `cancelAll()` and an `enqueue`
+that `Policy.droppable` answers with the running job still wait for the job
+that asks, and a job made by `job(...)` is never started. A rule that kept
+quiet under the check missed all of these. The false report is put out by
+`// ignore: solo_lints/await_own_queue` on its line. The owner's decision.
+(2026-12-15; review of the lints, round 2, finding 4, and round 3, findings
+1–4, 8 and 9; task 7.)
+
+**197. A job body given through `super` is not followed.**
+`enqueue(super.step)` runs `step` of the base class with the same `this`, so a
+wait of the own queue in it may be a deadlock that `await_own_queue` does not
+see. The methods that body calls may be overridden in the class that gives it,
+and the rule, which reads the ones of the base class, reported a deadlock on a
+job that an override queues on another controller. A miss is cheaper than a
+false report of a rule that is on by default. The owner's decision.
+(2026-12-15; review of the lints, round 2, finding 2, and round 3, finding 6;
+task 7.)
+
 ## Dependencies and SDK
 
 **65. SDK floor `^3.10.0` in all packages, Flutter 3.38.1 for `flutter_solo`;

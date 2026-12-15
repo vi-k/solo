@@ -414,7 +414,7 @@ class _FunctionFinder extends RecursiveAstVisitor<void> {
 /// it is for the lane the job runs in.
 MethodInvocation? ownQueueCall(Expression waited) {
   final wait = queueWaitOf(waited);
-  if (wait == null || _whenClosed(waited)) return null;
+  if (wait == null) return null;
   final call = wait.call;
   final own = _ownMethodOf(call);
   if (own == null) return null;
@@ -431,39 +431,6 @@ MethodInvocation? ownQueueCall(Expression waited) {
       isSolo(owner) ||
       (isSoloController(owner) && isSolo(controllerAround(call)));
   return ofSolo ? call : null;
-}
-
-/// Whether [node] runs only when this controller is closed: in the branch of
-/// an `if` or a `?:` taken on `isClosed`, within the same body. A closed
-/// queue refuses a job at once, and a wait for it ends.
-bool _whenClosed(AstNode node) {
-  var child = node;
-  for (var at = node.parent; at != null; child = at, at = at.parent) {
-    if (at is FunctionBody) return false;
-    final condition = switch (at) {
-      IfStatement(:final thenStatement) when identical(thenStatement, child) =>
-        at.expression,
-      ConditionalExpression(:final thenExpression)
-          when identical(thenExpression, child) =>
-        at.condition,
-      _ => null,
-    };
-    if (condition != null && _readsIsClosed(condition)) return true;
-  }
-  return false;
-}
-
-/// Whether [condition] is `isClosed` of solo on this controller.
-bool _readsIsClosed(Expression condition) {
-  final node = condition.unParenthesized;
-  final read = switch (node) {
-    SimpleIdentifier() => node,
-    PropertyAccess(target: ThisExpression()) => node.propertyName,
-    _ => null,
-  };
-  return read != null &&
-      read.name == 'isClosed' &&
-      isFromJobPackages(read.element);
 }
 
 /// Whose queue a wait is for, as [queueLaneOf] tells it.
@@ -497,7 +464,7 @@ enum QueueLane {
 /// field as one declared by `lane(...)` is.
 QueueLane queueLaneOf(Expression waited) {
   final wait = queueWaitOf(waited);
-  if (wait == null || _whenClosed(waited)) return QueueLane.unknown;
+  if (wait == null) return QueueLane.unknown;
   final call = wait.call;
   final jobOf = wait.job;
   final target = call.realTarget;
@@ -963,8 +930,8 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
     ({Element ctx, Element? lane})? queued;
     for (final use in uses.found) {
       final parent = use.parent;
-      // `other._read` runs with `other` for `this`; `Desk._write` of a
-      // static method and `super.step` have no other.
+      // `other._read` runs with `other` for `this`, and what `super.step`
+      // calls may be overridden. `Desk._write` of a static method is taken.
       if (parent is PrefixedIdentifier &&
           identical(parent.identifier, use) &&
           parent.prefix.element is! InterfaceElement) {
@@ -972,7 +939,6 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
       }
       if (parent is PropertyAccess &&
           parent.realTarget is! ThisExpression &&
-          parent.realTarget is! SuperExpression &&
           identical(parent.propertyName, use)) {
         return null;
       }
