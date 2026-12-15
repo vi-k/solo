@@ -993,11 +993,17 @@ Future<void> body(DeskContext ctx) async {
   const early = false;
   await Future.wait([own().value], eagerError: early);
 }
+
+Future<void> maybe(DeskContext ctx, Job<int>? Function() own) async {
+  await Future.wait([?own()?.value]);
+  await Future.wait([if (own() != null) own()!.value]);
+}
 ''',
     [
       '[[await]] both',
       '[[await]] Future.wait(list)',
       '[[await]] Future.wait([own().value], eagerError: early)',
+      '[[await]] Future.wait([?own()?.value])',
     ],
   );
 

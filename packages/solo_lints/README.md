@@ -170,8 +170,9 @@ reports such a wait at the wait. A job made by `job(...)` and held in a
 variable is left alone, since the body may start it itself, and so is
 `Future.wait` with `eagerError: true`, which a failure of another future may
 end. An `eagerError` given by a constant counts as `true` whatever its value:
-write `false` there or leave it out. `bare_await`, which reports the other
-plain waits of a body, is quiet on the waits this rule reports. See
+write `false` there or leave it out. An element `?future` of a list is not seen
+either: write `if (future != null) future`. `bare_await`, which reports the
+other plain waits of a body, is quiet on the waits this rule reports. See
 [Steps as children](https://github.com/vi-k/solo/blob/main/packages/solo/doc/mistakes.md#steps-as-children).
 
 ### key_per_request

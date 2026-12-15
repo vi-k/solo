@@ -182,7 +182,8 @@ try {
 
 Под solo_lints контрольные точки — и `ctx.emit`, `ctx.state` и `ctx.stateAs`
 у `SoloContext`, в блоке `try` и в `catch`. В блоке `try` правило видит
-`ctx.state`, но не `ctx..state` и не `ctx?.state`.
+`ctx.state`, но не `ctx..state` и не `ctx?.state`. О `catch`, который
+начинается с `ctx.state++` или другой записи свойства, правило сообщает.
 
 Быстрое исправление вставляет `ctx.check();` первой строкой `catch`.
 

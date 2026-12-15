@@ -399,7 +399,8 @@ Expression? finalLocalValue(SimpleIdentifier node) {
 /// A `Future.wait` told `eagerError: true` may end by the failure of another
 /// future, and its futures are not given. Neither are they for any other
 /// `eagerError` than the literal `false`: the value of a constant is not
-/// read.
+/// read. An element `?future` of a list is left out, while
+/// `if (future != null) future` is given.
 List<Expression> waitedTogether(Expression waited) {
   final node = waited.unParenthesized;
   if (node is MethodInvocation &&

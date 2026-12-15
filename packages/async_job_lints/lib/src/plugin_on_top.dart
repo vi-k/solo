@@ -22,7 +22,7 @@ base class PluginOnTop {
   /// about the futures one by one, until an answer is `true`. A group or a
   /// list held in a variable, and a `Future.wait` whose `eagerError` is
   /// anything but the literal `false`, it asks about as the expression that
-  /// stands there.
+  /// stands there. It does not ask about an element `?a` of a list.
   ///
   /// `discarded_outcome` asks about a `done` that is a statement of its own,
   /// with [awaited] `false` when nothing awaits it. It does not ask about a
@@ -42,8 +42,13 @@ base class PluginOnTop {
   /// extension applied by its name, is not asked about, and neither is a
   /// method torn off. A getter of the context's own class is asked about
   /// where its property is written too, `ctx.level++` or `ctx.level = 1`; one
-  /// of an extension is not. In a `try` block `catch_without_check` asks about
-  /// a getter read as `ctx.level` alone, not as `ctx..level` or `ctx?.level`.
+  /// of an extension is not.
+  ///
+  /// In a `try` block `catch_without_check` asks about a getter read as
+  /// `ctx.level` alone, not as `ctx..level` or `ctx?.level`. Of the statement
+  /// a catch begins with it asks about a getter that is the whole expression
+  /// or the value of a variable, not about one inside `ctx.level++` or
+  /// `ctx.level = 1`.
   ///
   /// [context] is the type the context has where the member is named,
   /// narrowed by an `is` before it. For a method `catch_without_check` gives

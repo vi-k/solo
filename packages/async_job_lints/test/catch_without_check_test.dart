@@ -463,6 +463,33 @@ Future<void> maybe(DeskContext? ctx) async {
     ["on [[Object]] {\n    print('getter"],
   );
 
+  // A getter asks at the head of the catch as the whole expression, not
+  // inside a write of its property.
+  Future<void> test_property_written_first() => assertAt(
+    '''
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  try {
+    await ctx.join(commit);
+  } on Object {
+    ctx.level;
+    print('read');
+  }
+  try {
+    await ctx.join(commit);
+  } on Object {
+    ctx.level++;
+  }
+  try {
+    await ctx.join(commit);
+  } on Object {
+    ctx.level = 1;
+  }
+}
+''',
+    ['on [[Object]] {\n    ctx.level++', 'on [[Object]] {\n    ctx.level = 1'],
+  );
+
   // A checkpoint of another context asks another job.
   Future<void> test_checkpoints_of_another_context() => assertAt(
     '''
