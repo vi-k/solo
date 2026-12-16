@@ -79,7 +79,28 @@ class _Visitor extends SimpleAstVisitor<void> {
           : rule.onTop.silencesOutcome(dropped, awaited: awaited);
       if (silenced) return;
     }
+    if (_handsBackSilenced(dropped)) return;
     _check(dropped);
+  }
+
+  /// Whether [dropped] is a waiting call that hands back what its action,
+  /// written right there, returns, `ctx.join(() => job.done)`, and a plugin
+  /// on top names the wait for each value the action returns.
+  bool _handsBackSilenced(Expression dropped) {
+    if (dropped is! MethodInvocation) return false;
+    final action = firstPositional(dropped.argumentList)?.unParenthesized;
+    if (action is! FunctionExpression || waitingContext(action) == null) {
+      return false;
+    }
+    final values = returnedValues(action.body);
+    return values.isNotEmpty &&
+        values.every((value) {
+          var returned = value.unParenthesized;
+          if (returned is AwaitExpression) {
+            returned = returned.expression.unParenthesized;
+          }
+          return rule.onTop.silencesOutcome(returned, awaited: true);
+        });
   }
 
   @override

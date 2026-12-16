@@ -1108,22 +1108,23 @@ task 7.)
 **198. A wait counts for the own queue only where one body shows it.** A body
 runs on the controller where it is written right there as the argument of
 `enqueue`, `job` or another member of solo there or on a lane, or of `child` or
-`each` of a body queued here; a method, where every place its name is given is
-such a call. A held job or future counts only when it is made in the text of
-the waiting body or of a body that runs the waiting one right there as a child.
-The rules do not follow the names of bodies: a body kept under a local name,
-called with a context or right where it is written, an action given to `join`
-by its name and a body given to a method of the user's own keep
-`await_own_queue` quiet, and `discarded_outcome` reports what such an action
-drops as anywhere else. The price is known: a deadlock in these forms goes
-unnamed. A false report is known too: `ctx.child(...)` is taken for a child
-started right there even where the file queues it later, `enqueueJob(next)`,
-and a wait in it for a call the parent made is reported. Following names,
-through recursion, bodies giving each other and direct calls, took four rounds
-of review and still reported deadlocks on jobs that end, lost them and looped;
-it needs a design of its own reviewed before code. A finding that asks for one
-of these forms is a repeat of this decision unless it brings that design. The
-owner's decision. (2026-12-16; review of task 23, rounds 2, 3, 4 and 5.)
+`each` of a body queued here; a method, where every place its name is given,
+`step` or `step<int>`, is such a call. A held job or future counts only when it
+is made in the text of the waiting body or of a body that runs the waiting one
+right there as a child. The rules do not follow the names of bodies: a body
+kept under a local name, called with a context or right where it is written, an
+action given to `join` by its name and a body given to a method of the user's
+own keep `await_own_queue` quiet, and `discarded_outcome` reports what such an
+action drops as anywhere else. The price is known: a deadlock in these forms
+goes unnamed. A false report is known too: `ctx.child(...)` is taken for a
+child started right there even where the file queues it later,
+`enqueueJob(next)`, and a wait in it for a call the parent made is reported.
+Following names, through recursion, bodies giving each other and direct calls,
+took four rounds of review and still reported deadlocks on jobs that end, lost
+them and looped; it needs a design of its own reviewed before code. A finding
+that asks for one of these forms is a repeat of this decision unless it brings
+that design. The owner's decision. (2026-12-16; review of task 23, rounds 2, 3,
+4 and 5.)
 
 ## Dependencies and SDK
 

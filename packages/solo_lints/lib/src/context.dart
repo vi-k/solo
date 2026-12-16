@@ -353,6 +353,17 @@ Expression _outerParentheses(Expression expression) {
   }
 }
 
+/// [name] as it is given: with the parentheses around it, and with the
+/// reference around the name of a generic function, `step<int>` or `step`
+/// given where a function of no type parameters is expected.
+Expression _asGiven(Expression name) {
+  final at = _outerParentheses(name);
+  final parent = at.parent;
+  return parent is FunctionReference && identical(parent.function, at)
+      ? _outerParentheses(parent)
+      : at;
+}
+
 /// The local name [body] is kept under: the variable it initializes or is
 /// assigned to, or the local function it declares; `null` for none.
 Element? _keptName(Expression body) {
@@ -747,13 +758,7 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
         _declarationInUnit(use) != _declarationInUnit(method)) {
       return null;
     }
-    // `Desk._write` and `this._write` are given as a whole.
-    final given = switch (parent) {
-      final PrefixedIdentifier given => given,
-      final PropertyAccess given => given,
-      _ => use,
-    };
-    final here = _queuedAt(given, ctx);
+    final here = _queuedAt(_wholeName(use), ctx);
     if (here == null) return null;
     // Queued in two lanes, it runs in either: which is not known.
     queued = queued == null || queued.lane == here.lane
@@ -761,6 +766,31 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
         : (ctx: ctx, lane: null);
   }
   return queued;
+}
+
+/// The name of a method [use] is part of: `Desk._write` and `this._write`
+/// are given as a whole.
+Expression _wholeName(SimpleIdentifier use) => switch (use.parent) {
+  final PrefixedIdentifier whole when identical(whole.identifier, use) => whole,
+  final PropertyAccess whole when identical(whole.propertyName, use) => whole,
+  _ => use,
+};
+
+/// The calls the name of [method] is given to in its file, `step`,
+/// `this.step` or `step<int>` of whatever object; `null` when a place names
+/// it otherwise, or when no place names it.
+List<MethodInvocation>? callsGivenTheMethod(MethodDeclaration method) {
+  final element = method.declaredFragment?.element.baseElement;
+  if (element == null) return null;
+  final uses = _References(element);
+  method.root.accept(uses);
+  final calls = <MethodInvocation>[];
+  for (final use in uses.found) {
+    final call = _callTaking(_asGiven(_wholeName(use)));
+    if (call == null) return null;
+    calls.add(call);
+  }
+  return calls.isEmpty ? null : calls;
 }
 
 /// What [_queuedByName] found for a method, for the time its unit lives.
@@ -796,7 +826,7 @@ class _References extends RecursiveAstVisitor<void> {
 /// is given right there to a member of solo on this controller or on a lane
 /// field, or to `child` or `each` of the context of a body queued here.
 ({Element ctx, Element? lane})? _queuedAt(Expression given, Element ctx) {
-  final call = _callTaking(_outerParentheses(given));
+  final call = _callTaking(_asGiven(given));
   if (call == null || !_takesBody(call)) return null;
   final target = call.realTarget;
   if (target != null && isJobContext(target.staticType)) {
@@ -817,7 +847,7 @@ class _References extends RecursiveAstVisitor<void> {
   Expression given,
   Element ctx,
 ) {
-  final call = _callTaking(_outerParentheses(given));
+  final call = _callTaking(_asGiven(given));
   if (call == null || !_takesBody(call)) return null;
   if (_onThisController(call)) return (ctx: ctx, lane: null);
   final target = call.realTarget;
@@ -836,10 +866,7 @@ Element? childStartedBy(MethodInvocation call) =>
 Iterable<MethodInvocation> callsGivenTheName(Expression body) {
   final kept = _keptName(body);
   if (kept == null) return const [];
-  return [
-    for (final use in _readsOf(kept, body))
-      ?_callTaking(_outerParentheses(use)),
-  ];
+  return [for (final use in _readsOf(kept, body)) ?_callTaking(_asGiven(use))];
 }
 
 /// Whether [call] brings a job of this controller: it is itself `enqueue`,

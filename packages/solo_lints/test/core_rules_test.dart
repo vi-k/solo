@@ -26,6 +26,13 @@ void main() {
   });
 }
 
+/// The wait of an action that returns the outcome of either queue.
+const _either =
+    'await [[ctx.join(() {\n'
+    '      if (mine) return sync(5).done;\n'
+    '      return other.sync(6).done;\n'
+    '    })]]';
+
 /// `bare_await`: `await_own_queue` reports the waits for the own queue and
 /// the own lane.
 @reflectiveTest
@@ -679,6 +686,48 @@ final class Syncer extends Solo<int> {
 }
 ''',
     ['sync(4).[[done]]'],
+  );
+
+  // The same with the type of the action inferred: the call gives the
+  // outcome of `done` back, and it is not reported either. Task 23 of the
+  // tracker, round 6 of its review.
+  Future<void> test_action_written_in_place_inferred() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+final class Syncer extends Solo<int> {
+  Syncer() : super(0);
+
+  Job<String> sync(int item) =>
+      enqueueJob(job<int, String>((ctx) async => item.toString()));
+
+  Job<void> joined() => enqueue<int, void>((ctx) async {
+    await ctx.join(() => sync(1).done);
+  });
+
+  Job<void> abandoned() => enqueue<int, void>((ctx) async {
+    await ctx.abandonable(() async => await sync(2).done);
+  });
+
+  Job<void> kept() => enqueue<int, void>((ctx) async {
+    ctx.uncancellable(() => sync(3).done);
+  });
+
+  late final Syncer other;
+
+  Job<void> theirs() => other.enqueue<int, void>((ctx) async {
+    await ctx.join(() => sync(4).done);
+  });
+
+  Job<void> either(bool mine) => enqueue<int, void>((ctx) async {
+    await ctx.join(() {
+      if (mine) return sync(5).done;
+      return other.sync(6).done;
+    });
+  });
+}
+''',
+    ['await [[ctx.join(() => sync(4).done)]]', _either],
   );
 
   // The wait for the other lane is no deadlock, and its outcome is dropped.

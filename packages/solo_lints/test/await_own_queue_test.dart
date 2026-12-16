@@ -705,6 +705,52 @@ $_syncer
     ['await [[sync(1)]]', 'await [[sync(2)]]'],
   );
 
+  // A generic method is given as a reference around its name, with the
+  // type argument written or inferred. Task 23 of the tracker, round 6 of
+  // its review.
+  Future<void> test_generic_method() => assertAt(
+    '''
+$_syncer
+  Future<void> onEvent<T>(SoloContext<int, int> c, T event) async {
+    await sync(1).done;
+  }
+
+  Job<void> heard(Stream<int> s) => enqueue<int, void>((ctx) async {
+    await ctx.each<int>(s, onEvent).value;
+  });
+
+  Future<void> onItem<T>(SoloContext<int, int> c, T event) async {
+    await sync(2).done;
+  }
+
+  Job<void> items(Stream<int> s) => enqueue<int, void>((ctx) async {
+    await ctx.each<int>(s, onItem<int>).value;
+  });
+
+  Future<T?> load<T>(SoloContext<int, int> c) async {
+    await sync(3).done;
+    return null;
+  }
+
+  Job<void> loads() => enqueue<int, void>((ctx) async {
+    await ctx.run(ctx.child<int?>(load<int>));
+  });
+
+  Future<void> body<T>(SoloContext<int, int> c) async {
+    await sync(4).done;
+  }
+
+  Job<void> start() => enqueue<int, void>(body<int>);
+}
+''',
+    [
+      'await [[sync(1)]]',
+      'await [[sync(2)]]',
+      'await [[sync(3)]]',
+      'await [[sync(4)]]',
+    ],
+  );
+
   // A call held by the parent counts in a child of the parent's job: one
   // `job(...)` of a lane field of this controller makes and `run` starts, or
   // a handler of `each`. Task 23 of the tracker, round 5 of its review.

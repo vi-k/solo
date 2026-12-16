@@ -116,19 +116,26 @@ FunctionBody _functionBodyOf(AstNode body) => switch (body) {
 /// a `SoloLanes`, whose other lanes write while it waits; in a `Solo` only a
 /// child of the job or `externalSetState` does.
 ///
-/// A body given to a member of a lane or a pool, in place or by its local
-/// name, runs in a `SoloLanes`, whichever it is; so does a child of such a
-/// body, a literal or a local function given to `child` or `each` of its
-/// context. Any other body runs there when it is queued on the controller
-/// around, a child's or a handler's included, and that is a `SoloLanes`.
+/// A body given to a member of a lane or a pool, in place or by its local name,
+/// runs in a `SoloLanes`, whichever it is; so does a child of such a body, a
+/// literal or a local function given to `child` or `each` of its context, and a
+/// method every place gives to one of these. Any other body runs there when it
+/// is queued on the controller around, a child's or a handler's included, and
+/// that is a `SoloLanes`.
 bool _runsInLanes(MethodInvocation emit, AstNode body, Element ctx) =>
     _bodyRunsInLanes(body, {});
 
-/// Whether [body] runs in a lane of a `SoloLanes`, as [_runsInLanes] says;
-/// [seen] holds the bodies asked about, so a body that gives itself to its
-/// own child is asked once.
-bool _bodyRunsInLanes(AstNode body, Set<AstNode> seen) {
-  if (!seen.add(body)) return false;
+/// Whether [body] runs in a lane of a `SoloLanes`, as [_runsInLanes] says.
+/// [asked] holds the answers for the bodies asked about, and `null` for one
+/// still being asked: a body that gives itself to its own child does not
+/// run in a lane by that path.
+bool _bodyRunsInLanes(AstNode body, Map<AstNode, bool?> asked) {
+  if (asked.containsKey(body)) return asked[body] ?? false;
+  asked[body] = null;
+  return asked[body] = _bodyRunsInLanesOnce(body, asked);
+}
+
+bool _bodyRunsInLanesOnce(AstNode body, Map<AstNode, bool?> asked) {
   // A body is a positional argument or, by its name, a named one.
   final parent = body.parent;
   final list = parent is ArgumentList ? parent : parent?.parent;
@@ -138,19 +145,26 @@ bool _bodyRunsInLanes(AstNode body, Set<AstNode> seen) {
       isSoloQueueOwner(call.realTarget?.staticType)) {
     return true;
   }
+  // A child runs where its parent does.
+  bool inLane(MethodInvocation call) {
+    if (isSoloQueueOwner(call.realTarget?.staticType)) return true;
+    final outer = childStartedBy(call);
+    final around = outer == null ? null : _bodyOf(call, outer);
+    return around != null && _bodyRunsInLanes(around, asked);
+  }
+
   if (body is Expression) {
-    // A body kept under a local name runs where the name is given; a child
-    // runs where its parent does.
+    // A body kept under a local name runs where the name is given.
     final given = [
       if (call is MethodInvocation && list is ArgumentList) call,
       ...callsGivenTheName(body),
     ];
-    for (final call in given) {
-      if (isSoloQueueOwner(call.realTarget?.staticType)) return true;
-      final outer = childStartedBy(call);
-      final around = outer == null ? null : _bodyOf(call, outer);
-      if (around != null && _bodyRunsInLanes(around, seen)) return true;
-    }
+    if (given.any(inLane)) return true;
+  }
+  // A method runs in a lane where every place gives it to one.
+  if (body is MethodDeclaration &&
+      (callsGivenTheMethod(body)?.every(inLane) ?? false)) {
+    return true;
   }
   return queuedBodyOf(_functionBodyOf(body)) != null &&
       isSoloLanes(controllerAround(body));

@@ -21,8 +21,9 @@
   controller wherever it went, and a body given to another controller or to a
   method of your own, one named `child` included.
 - `discarded_outcome` is quiet on a `done` that an action written right in
-  `join`, `abandonable` or `uncancellable` returns where `await_own_queue`
-  reports the wait; it reported the outcome too.
+  `join`, `abandonable` or `uncancellable` returns, and on the outcome such a
+  call hands back, where `await_own_queue` reports the wait; it reported the
+  outcome too.
 - `stale_emit` sees a body kept under a local name and given to a lane or a
   pool, also one assigned in a nested function or given in parentheses.
 - `bare_await` reports a group with a job of the own queue in a body that
@@ -45,9 +46,10 @@
   held is left alone, since the body may start it itself, and so is
   `Future.wait` with `eagerError: true`.
 - `await_own_queue` and `stale_emit` take a method whose first parameter is the
-  context for a job body when every reference gives it by name to a call that
-  queues it there, `_likes.enqueue(_like)`; `await_own_queue` also checks what
-  such a method returns.
+  context for a job body when every reference gives it by name, `_like` or
+  `_like<int>`, to a call that queues it there, `_likes.enqueue(_like)`, or to
+  `child` or `each` of a body that runs there; `await_own_queue` also checks
+  what such a method returns.
 - The rules of the core are those of the next `async_job_lints`, with the new
   lint `async_on_cancel`, turned on by name, and methods as job bodies.
 - The recognizers of solo moved here from `async_job_lints`, whose rules now

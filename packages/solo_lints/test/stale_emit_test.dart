@@ -190,6 +190,96 @@ $_feed
     ],
   );
 
+  // A method given to `child` or `each` of a body kept under its local name
+  // runs in the lane the name is given to, and so does a generic one. Task
+  // 23 of the tracker, round 6 of its review.
+  Future<void> test_method_children_of_a_named_body_in_a_lane() => assertAt(
+    '''
+$_feed
+  Future<void> step(SoloContext<Feed, Feed> c) async {
+    final kept = c.state;
+    await c.join(() => send('step'));
+    c.emit(kept.settled);
+  }
+
+  Future<void> onPost(SoloContext<Feed, Feed> c, String post) async {
+    final seen = c.state;
+    await c.join(() => send(post));
+    c.emit(seen.confirm(post));
+  }
+
+  Job<void> named(Stream<String> s) {
+    Future<void> body(SoloContext<Feed, Feed> ctx) async {
+      await ctx.run(ctx.child<void>(step));
+      await ctx.each<String>(s, onPost).value;
+    }
+
+    return _likes.enqueue<Feed, void>(body);
+  }
+
+  Future<void> generic<T>(SoloContext<Feed, Feed> c) async {
+    final old = c.state;
+    await c.join(() => send('generic'));
+    c.emit(old.settled);
+  }
+
+  Job<void> typed() => _likes.enqueue<Feed, void>((ctx) async {
+    await ctx.run(ctx.child<void>(generic<int>));
+  });
+}
+''',
+    [
+      'c.emit(kept.settled)',
+      'c.emit(seen.confirm(post))',
+      'c.emit(old.settled)',
+    ],
+  );
+
+  // A method runs in a lane by its name only where every place gives it to
+  // a lane or to a child of a body in one: given to a child of a body on a
+  // `Solo` too, held by a variable or given nowhere, it is left alone. Task
+  // 23 of the tracker, round 6 of its review.
+  Future<void> test_method_given_elsewhere_too() => assertAt('''
+$_feed
+  Future<void> twice(SoloContext<Feed, Feed> c) async {
+    final kept = c.state;
+    await c.join(() => send('twice'));
+    c.emit(kept.settled);
+  }
+
+  Future<void> held(SoloContext<Feed, Feed> c) async {
+    final copy = c.state;
+    await c.join(() => send('held'));
+    c.emit(copy.settled);
+  }
+
+  Job<void> here() => _likes.enqueue<Feed, void>((ctx) async {
+    await ctx.run(ctx.child<void>(twice));
+  });
+
+  Job<void> kept() {
+    final step = held;
+    return _likes.enqueue<Feed, void>(held);
+  }
+
+  Future<void> unused(SoloContext<Feed, Feed> c) async {
+    final old = c.state;
+    await c.join(() => send('unused'));
+    c.emit(old.settled);
+  }
+}
+
+final class Plain extends Solo<Feed> {
+  Plain() : super(const Feed());
+
+  late final Likes likes;
+
+  Job<void> there() => enqueue<Feed, void>((ctx) async {
+    await ctx.run(ctx.child<void>(likes.twice));
+  });
+}
+''', []);
+
   // A body assigned in a nested function and given to a lane where the
   // variable is declared. Task 23 of the tracker, round 3 of its review.
   Future<void> test_body_assigned_in_a_nested_function() => assertAt(

@@ -180,16 +180,16 @@ lane. One made anywhere else may be made before the body is queued, and the
 rule leaves its wait alone. A body runs on this controller where it is written
 right there as the argument of `enqueue`, `job` or another member of solo on it
 or on a lane, or of `child` or `each` of a body queued here; a method, where
-every place its name is given is such a call. Given to another controller, a
-body runs there. The rule does not follow the names of bodies: a body kept in a
-local variable or declared as a local function, one called with a context or
-right where it is written, an action given to `join` by its name and a body
-given to a method of your own: the rule keeps quiet in them, about a deadlock
-too. A job made by `job(...)` and held in a variable is left alone, since the
-body may start it itself, and so is `Future.wait` with an `eagerError` other
-than `false`, as the literal or a constant, which a failure of another future
-may end. `bare_await`, which reports the other plain waits of a body, is quiet
-on the waits this rule reports. See
+every place its name is given, `step` or `step<int>`, is such a call. Given to
+another controller, a body runs there. The rule does not follow the names of
+bodies: a body kept in a local variable or declared as a local function, one
+called with a context or right where it is written, an action given to `join`
+by its name and a body given to a method of your own: the rule keeps quiet in
+them, about a deadlock too. A job made by `job(...)` and held in a variable is
+left alone, since the body may start it itself, and so is `Future.wait` with an
+`eagerError` other than `false`, as the literal or a constant, which a failure
+of another future may end. `bare_await`, which reports the other plain waits of
+a body, is quiet on the waits this rule reports. See
 [Steps as children](https://github.com/vi-k/solo/blob/main/packages/solo/doc/mistakes.md#steps-as-children).
 
 ### key_per_request
