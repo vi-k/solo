@@ -54,3 +54,7 @@ decision N”.
   recognizer of the same thing — while the form it has harms neither
   compatibility nor behavior (2026-12-16). It is an improvement of the design,
   not a broken requirement; a useful simplification is taken anyway.
+- A false report of a rule enabled by default only on code that another rule
+  enabled by default already reports as an error at run time (2026-12-16). The
+  code does not run as written, and once the first error is fixed the report is
+  right.
