@@ -20,6 +20,9 @@ decision N”.
   promise, gives a false one, or offers a quick fix that does not compile, is a
   defect of the design (2026-12-16): the user loses a warning or gets a wrong
   one, as from the same fault in the code.
+- An example of code in a design decision that does not compile or does not
+  show the change it claims is a defect, Minor (2026-12-16): the project shows
+  the user's code and its output, and a wrong example misleads.
 
 ## Not a defect
 
