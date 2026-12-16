@@ -31,3 +31,7 @@ decision N”.
   but does not say how the code reaches it — the branch of the analysis, the
   place of the report (2026-12-16). The choice is left to the implementation,
   and the tests hold the result.
+- A design decision that could be simpler — less public API, no second
+  recognizer of the same thing — where the simpler form spares no harm to
+  compatibility or behavior (2026-12-16). It is an improvement of the design,
+  not a broken requirement; a useful simplification is taken anyway.
