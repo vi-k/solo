@@ -333,6 +333,8 @@ class RunsTiers(Fixture):
     def test_interrupted_tier_leaves_no_process(self):
         # The tier runs in a group of its own, out of reach of Ctrl-C: an
         # exception while its lines are read must take the group down.
+        # The sleep is forked before the first line: a child forked while
+        # the group is killed may miss the signal on macOS and outlive it.
         pidfile = self.root / "pid"
         def boom(*args, **kwargs):
             raise KeyboardInterrupt
@@ -341,7 +343,7 @@ class RunsTiers(Fixture):
         try:
             with self.assertRaises(KeyboardInterrupt):
                 invariants.run_streamed(
-                    ["sh", "-c", f"echo $$ > {pidfile}; echo start; sleep 30"],
+                    ["sh", "-c", f"sleep 30 & echo $$ > {pidfile}; echo start; wait"],
                     self.root,
                     60,
                 )
@@ -352,7 +354,8 @@ class RunsTiers(Fixture):
         for _ in range(20):
             try:
                 os.killpg(pid, 0)
-            except ProcessLookupError:
+            # macOS answers EPERM for a group whose last member is exiting.
+            except (ProcessLookupError, PermissionError):
                 return
             time.sleep(0.1)
         os.killpg(pid, signal.SIGKILL)
