@@ -35,6 +35,10 @@ decision N”.
   checks, while the code itself is right, is a defect of the test, Minor
   (2026-12-16): a regression of that branch would reach a release with the
   tests green.
+- The advice of a rule — its correction message — that offers a way which, at
+  that place in the code, is forbidden and reported by another rule, is a
+  defect, Minor (2026-12-16): the user follows the advice and trades one
+  warning for another, or for a deadlock.
 
 ## Not a defect
 
