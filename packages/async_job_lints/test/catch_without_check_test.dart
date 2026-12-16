@@ -308,6 +308,38 @@ final job = Job<void>((ctx) async {
     ['on [[Object]] {', 'on [[Exception]] {'],
   );
 
+  // An action a condition picks is the action all the same. Task 34 of the
+  // tracker.
+  Future<void> test_catch_in_an_action_picked_by_a_condition() => assertAt(
+    '''
+import 'package:async_job/async_job.dart';
+
+$_hardware
+var quick = false;
+
+final job = Job<void>((ctx) async {
+  await ctx.join(
+    quick
+        ? () async {
+            try {
+              await hw.open();
+            } on Object {
+              await hw.reset();
+            }
+          }
+        : () async {
+            try {
+              await hw.open();
+            } on Exception {
+              await hw.reset();
+            }
+          },
+  );
+});
+''',
+    ['on [[Object]] {', 'on [[Exception]] {'],
+  );
+
   // errors.md of solo, "A pause between attempts".
   Future<void> test_rethrow_if_before_a_checkpoint() => assertAt('''
 $_solo

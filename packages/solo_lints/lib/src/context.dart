@@ -686,6 +686,7 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
   final around = controllerAround(node);
   if (!isSolo(around) && !isSoloController(around)) return null;
   final crossed = <Element>[];
+  var fromCleanup = false;
   for (var at = node.parent; at != null; at = at.parent) {
     if (at is MethodDeclaration) {
       final ctx = jobContextOfMethod(at, wildcard: true);
@@ -699,11 +700,39 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
       if (!crossed.every((c) => c == ctx)) return null;
       return _queuedHere(at, ctx);
     }
-    final through = waitingContext(at) ?? cleanupContext(at);
-    if (through == null) return null;
-    crossed.add(through);
+    final cleanup = cleanupContext(at);
+    final through = cleanup ?? waitingContext(at);
+    if (through != null) {
+      crossed.add(through);
+      fromCleanup = cleanup != null;
+      continue;
+    }
+    // A cleanup registered from a cancellation callback, or from unattended
+    // work that runs right at the call, is the job's all the same: the job
+    // waits for it. Anything else in such a callback the job does not wait
+    // for.
+    final registering = fromCleanup ? _registeringCallback(at) : null;
+    if (registering == null) return null;
+    crossed.add(registering);
+    fromCleanup = false;
   }
   return null;
+}
+
+/// The context [callback] is given to as `onCancel(...)`, or as
+/// `unattended(...)` when it runs to its end at the call: not `async`.
+Element? _registeringCallback(FunctionExpression callback) {
+  final list = callback.unParenthesized.parent;
+  if (list is! ArgumentList || firstPositional(list) != callback) return null;
+  final call = list.parent;
+  if (call is! MethodInvocation) return null;
+  final ctx = contextNamed(call.realTarget);
+  if (ctx == null) return null;
+  if (callsOn(call, ctx, const {'onCancel'})) return ctx;
+  return callsOn(call, ctx, const {'unattended'}) &&
+          !callback.body.isAsynchronous
+      ? ctx
+      : null;
 }
 
 /// [method], a job body written as a method, with its context [ctx] when

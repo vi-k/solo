@@ -176,6 +176,24 @@ final job = Job<void>((ctx) async {
     ['(() => inner.[[value]]));', '((() => other.[[value]])));'],
   );
 
+  // An action a condition picks runs when the call is made all the same.
+  // Task 34 of the tracker.
+  Future<void> test_action_of_a_waiting_call_picked_by_a_condition() =>
+      assertAt(
+        '''
+$_api
+var quick = false;
+
+final job = Job<void>((ctx) async {
+  final inner = load();
+  final other = load();
+  await ctx.join(commit);
+  await ctx.abandonable(quick ? () => inner.value : () => other.value);
+});
+''',
+        ['? () => inner.[[value]] :', ': () => other.[[value]]);'],
+      );
+
   Future<void> test_started_later() => assertAt(
     '''
 $_api

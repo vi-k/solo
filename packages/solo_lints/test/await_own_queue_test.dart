@@ -60,6 +60,58 @@ $_syncer
 }
 ''', []);
 
+  // A condition waits for the branch it takes, and picks a cleanup or an
+  // action the job waits for all the same; a cleanup registered from a
+  // cancellation callback, or from unattended work that runs right at the
+  // call, is the job's too. Unattended work that goes on after the call, and
+  // the rest of such callbacks, the job does not wait for. Task 34 of the
+  // tracker.
+  Future<void> test_conditions_and_callbacks() => assertAt(
+    '''
+import 'dart:async';
+$_syncer
+  late final Syncer other;
+
+  Job<void> chosen(bool flag) => enqueue<int, void>((ctx) async {
+    await (flag ? sync(1).value : other.sync(2).value);
+    await ctx.join(flag ? () => sync(3).value : () => sync(4).value);
+    ctx.onDispose(() => flag ? sync(5).value : sync(6).value);
+    ctx.onDispose(flag ? () => sync(7).value : () => sync(8).value);
+    ctx.unattended(() {
+      ctx.onDispose(() => sync(9).value);
+    });
+    ctx.onCancel(() {
+      ctx.onDispose(() => sync(10).value);
+    });
+  });
+
+  Job<void> loose() => enqueue<int, void>((ctx) async {
+    ctx.unattended(() async {
+      await Future<void>.delayed(Duration.zero);
+      ctx.onDispose(() => sync(11).value);
+    });
+    ctx.onCancel(() {
+      unawaited(ctx.join(() => sync(12).value));
+    });
+    ctx.unattended(() {
+      unawaited(sync(13).value);
+    });
+  });
+}
+''',
+    [
+      '? [[sync(1)]]',
+      '? () => [[sync(3)]]',
+      ': () => [[sync(4)]]',
+      '? [[sync(5)]]',
+      ': [[sync(6)]]',
+      '? () => [[sync(7)]]',
+      ': () => [[sync(8)]]',
+      '=> [[sync(9)]]',
+      '=> [[sync(10)]]',
+    ],
+  );
+
   // A body that types its context as a JobContext runs where it is given:
   // given right there to enqueue here, to child of a body queued here, or as
   // a method given to enqueue, its wait for the own queue is a deadlock, and

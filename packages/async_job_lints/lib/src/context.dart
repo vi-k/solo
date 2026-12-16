@@ -306,9 +306,10 @@ Expression? namedValue(ArgumentList list, String name) {
 /// `ctx.wait` and `ctx.run`. A context of the user's own that declares one of
 /// these members of `JobContext` again, in its class or a class above, takes
 /// cleanup the same; `wait`, of async_job before 1.0, only as declared there.
-/// Parentheses around [node] change nothing.
+/// Parentheses around [node] change nothing, and neither does a condition
+/// that picks it, `ctx.onDispose(flag ? () => a() : () => b())`.
 Element? cleanupContext(Expression node) {
-  final written = _parenthesesAround(node);
+  final written = _writtenAround(node);
   final parent = written.parent;
   final argument = parent is ArgumentList ? written : parent;
   final list = argument?.parent;
@@ -335,11 +336,18 @@ Element? cleanupContext(Expression node) {
       : null;
 }
 
-/// [node] with the parentheses written around it, `((node))`.
-Expression _parenthesesAround(Expression node) {
+/// [node] with the parentheses written around it, `((node))`, and the
+/// conditions it is a branch of, `flag ? node : other`.
+Expression _writtenAround(Expression node) {
   var written = node;
-  for (var at = node.parent; at is ParenthesizedExpression; at = at.parent) {
-    written = at;
+  for (var at = node.parent; at != null; at = at.parent) {
+    if (at is ParenthesizedExpression) {
+      written = at;
+    } else if (at is ConditionalExpression && at.condition != written) {
+      written = at;
+    } else {
+      break;
+    }
   }
   return written;
 }
@@ -365,9 +373,9 @@ bool _declaredAgain(Element? member, String name) {
 ///
 /// [node] is the argument itself: a function literal or the name of a local
 /// function given as the action, `ctx.join(finish)`. Parentheses around it
-/// change nothing.
+/// change nothing, and neither does a condition that picks it.
 Element? waitingContext(Expression node) {
-  final written = _parenthesesAround(node);
+  final written = _writtenAround(node);
   final list = written.parent;
   if (list is! ArgumentList || firstPositional(list) != written) return null;
   final call = list.parent;
