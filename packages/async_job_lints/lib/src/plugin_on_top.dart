@@ -45,10 +45,11 @@ base class PluginOnTop {
   /// It asks too about a `done` a body returns, `async => job.done` or
   /// `async => await job.done`, with [awaited] `true`: the job awaits what its
   /// body returns, and so about a `done` the action of a waiting call written
-  /// right there returns, `ctx.join(() => job.done)`, also where the statement
-  /// drops the outcome the call hands back. A `done` that another function
-  /// returns, a local one in a body or an action given by its name included, is
-  /// not asked about. By default the answer is [silencesWait]'s.
+  /// right there returns, `ctx.join(() => job.done)`, also where the outcome
+  /// the call hands back is dropped or returned, through nested waiting calls
+  /// too. A `done` that another function returns, a local one in a body or an
+  /// action given by its name included, is not asked about. By default the
+  /// answer is [silencesWait]'s.
   bool silencesOutcome(Expression waited, {required bool awaited}) =>
       silencesWait(waited, awaited: awaited);
 

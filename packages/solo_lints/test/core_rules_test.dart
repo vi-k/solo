@@ -730,6 +730,39 @@ final class Syncer extends Solo<int> {
     ['await [[ctx.join(() => sync(4).done)]]', _either],
   );
 
+  // The outcome such a call hands back is not reported where a body returns
+  // it, nor where an action of another waiting call written right there
+  // returns it; on another controller it is. Task 23 of the tracker, round 7
+  // of its review.
+  Future<void> test_action_handed_back_returned_and_nested() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+final class Syncer extends Solo<int> {
+  Syncer() : super(0);
+
+  Job<String> sync(int item) =>
+      enqueueJob(job<int, String>((ctx) async => item.toString()));
+
+  Future<void> step(SoloContext<int, int> c) =>
+      c.join<Outcome<String>>(() => sync(1).done);
+
+  Job<void> run() => enqueue<int, void>(step);
+
+  Job<void> nested() => enqueue<int, void>((ctx) async {
+    await ctx.uncancellable(() => ctx.join(() => sync(2).done));
+  });
+
+  late final Syncer other;
+
+  Job<void> theirs() => other.enqueue<int, void>((ctx) async {
+    await ctx.uncancellable(() => ctx.join(() => sync(3).done));
+  });
+}
+''',
+    ['await [[ctx.uncancellable(() => ctx.join(() => sync(3).done))]]'],
+  );
+
   // The wait for the other lane is no deadlock, and its outcome is dropped.
   Future<void> test_lanes() =>
       assertAt(_outcomesOfLanes, ['reload().[[done]]']);

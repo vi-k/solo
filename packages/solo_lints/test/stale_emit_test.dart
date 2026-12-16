@@ -236,8 +236,8 @@ $_feed
   );
 
   // A method runs in a lane by its name only where every place gives it to
-  // a lane or to a child of a body in one: given to a child of a body on a
-  // `Solo` too, held by a variable or given nowhere, it is left alone. Task
+  // a lane or to a child of a body in one: given to a child of a body queued
+  // nowhere too, held by a variable or given nowhere, it is left alone. Task
   // 23 of the tracker, round 6 of its review.
   Future<void> test_method_given_elsewhere_too() => assertAt('''
 $_feed
@@ -257,6 +257,10 @@ $_feed
     await ctx.run(ctx.child<void>(twice));
   });
 
+  Future<void> Function(SoloContext<Feed, Feed>) loose() => (ctx) async {
+    await ctx.run(ctx.child<void>(twice));
+  };
+
   Job<void> kept() {
     final step = held;
     return _likes.enqueue<Feed, void>(held);
@@ -268,15 +272,50 @@ $_feed
     c.emit(old.settled);
   }
 }
+''', []);
 
-final class Plain extends Solo<Feed> {
-  Plain() : super(const Feed());
+  // A method torn off another object or given by `super` is not followed,
+  // as decisions 117 and 197 say. Task 23 of the tracker, round 7 of its
+  // review.
+  Future<void> test_method_of_another_object_or_super() => assertAt('''
+$_state
+base class Base extends SoloLanes<Feed> {
+  Base() : super(const Feed());
 
-  late final Likes likes;
+  Future<void> step(SoloContext<Feed, Feed> c) async {
+    final kept = c.state;
+    await c.join(() => send('step'));
+    c.emit(kept.settled);
+  }
+}
 
-  Job<void> there() => enqueue<Feed, void>((ctx) async {
-    await ctx.run(ctx.child<void>(likes.twice));
-  });
+final class Likes extends Base {
+  Likes() {
+    _likes = lane('likes');
+  }
+
+  late final SoloLane<Feed> _likes;
+
+  @override
+  Future<void> step(SoloContext<Feed, Feed> c) async {}
+
+  Job<void> inherited() => _likes.enqueue<Feed, void>(super.step);
+}
+
+final class Desk extends SoloLanes<Feed> {
+  Desk() : super(const Feed()) {
+    _a = lane('a');
+  }
+
+  late final SoloLane<Feed> _a;
+
+  Future<void> write(SoloContext<Feed, Feed> c) async {
+    final copy = c.state;
+    await c.join(() => send('write'));
+    c.emit(copy.settled);
+  }
+
+  Job<void> theirs(Desk other) => _a.enqueue<Feed, void>(other.write);
 }
 ''', []);
 

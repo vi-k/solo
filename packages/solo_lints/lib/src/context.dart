@@ -740,19 +740,7 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
   if (uses.found.isEmpty) return null;
   ({Element ctx, Element? lane})? queued;
   for (final use in uses.found) {
-    final parent = use.parent;
-    // `other._read` runs with `other` for `this`, and what `super.step`
-    // calls may be overridden. `Desk._write` of a static method is taken.
-    if (parent is PrefixedIdentifier &&
-        identical(parent.identifier, use) &&
-        parent.prefix.element is! InterfaceElement) {
-      return null;
-    }
-    if (parent is PropertyAccess &&
-        parent.realTarget is! ThisExpression &&
-        identical(parent.propertyName, use)) {
-      return null;
-    }
+    if (_ofAnotherObject(use)) return null;
     // A static method given from another class is queued there.
     if (method.isStatic &&
         _declarationInUnit(use) != _declarationInUnit(method)) {
@@ -768,6 +756,18 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
   return queued;
 }
 
+/// Whether [use] names the method on another object: `other._read` runs
+/// with `other` for `this`, and what `super.step` calls may be overridden.
+/// `Desk._write` of a static method is taken.
+bool _ofAnotherObject(SimpleIdentifier use) => switch (use.parent) {
+  final PrefixedIdentifier parent =>
+    identical(parent.identifier, use) &&
+        parent.prefix.element is! InterfaceElement,
+  final PropertyAccess parent =>
+    identical(parent.propertyName, use) && parent.realTarget is! ThisExpression,
+  _ => false,
+};
+
 /// The name of a method [use] is part of: `Desk._write` and `this._write`
 /// are given as a whole.
 Expression _wholeName(SimpleIdentifier use) => switch (use.parent) {
@@ -777,8 +777,8 @@ Expression _wholeName(SimpleIdentifier use) => switch (use.parent) {
 };
 
 /// The calls the name of [method] is given to in its file, `step`,
-/// `this.step` or `step<int>` of whatever object; `null` when a place names
-/// it otherwise, or when no place names it.
+/// `this.step` or `step<int>`; `null` when a place names it otherwise, on
+/// another object or by `super` included, or when no place names it.
 List<MethodInvocation>? callsGivenTheMethod(MethodDeclaration method) {
   final element = method.declaredFragment?.element.baseElement;
   if (element == null) return null;
@@ -786,6 +786,7 @@ List<MethodInvocation>? callsGivenTheMethod(MethodDeclaration method) {
   method.root.accept(uses);
   final calls = <MethodInvocation>[];
   for (final use in uses.found) {
+    if (_ofAnotherObject(use)) return null;
     final call = _callTaking(_asGiven(_wholeName(use)));
     if (call == null) return null;
     calls.add(call);
