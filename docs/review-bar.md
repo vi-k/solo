@@ -31,6 +31,10 @@ decision N”.
 - A public dartdoc that says wrongly when a rule asks the plugin on top, while
   the rule itself behaves right, is a defect, Minor (2026-12-16): the author of
   another plugin builds the answers on that text.
+- A test the requirements call for that does not catch a break of the branch it
+  checks, while the code itself is right, is a defect of the test, Minor
+  (2026-12-16): a regression of that branch would reach a release with the
+  tests green.
 
 ## Not a defect
 
