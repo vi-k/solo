@@ -23,6 +23,11 @@ decision N”.
 - An example of code in a design decision that does not compile or does not
   show the change it claims is a defect, Minor (2026-12-16): the project shows
   the user's code and its output, and a wrong example misleads.
+- An analysis whose work grows exponentially on short, valid source, while it
+  reports no more than it should, is a defect, Important, once the growth is
+  confirmed by a measure (2026-12-16): a count of steps or a time against the
+  depth of the code. A walk of the whole file without a measured harm stays as
+  decisions 118 and 125 leave it.
 
 ## Not a defect
 
