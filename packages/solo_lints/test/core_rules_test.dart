@@ -1611,6 +1611,28 @@ final class Desk extends Solo<int> {
 }
 ''', []);
 
+  // A child of a SoloContext handed to ctx.start starts there: the waits
+  // after the call count. Task 33 of the tracker.
+  Future<void> test_solo_child_started_by_the_context() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+Future<int> commit() async => 1;
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  Job<void> save() => enqueue<int, void>((ctx) async {
+    final child = ctx.child<int>((ctx) => ctx.join(commit));
+    ctx.start(child);
+    await ctx.join(commit);
+    child.ignoreFailure();
+  });
+}
+''',
+    ['child.[[ignoreFailure]]()'],
+  );
+
   // Only child of SoloContext is taken for a job not started yet: each of
   // the context starts its job at once. Task 22 of the tracker.
   Future<void> test_solo_each_started() => assertAt(

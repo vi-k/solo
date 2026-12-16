@@ -403,6 +403,13 @@ class _Events extends RecursiveAstVisitor<void> {
       uses.add(_Use(node, node.offset, node.end, escapes: true));
       return;
     }
+    // A child handed to `start` of a job context starts there, as a job of
+    // `Job.deferred` does at its own `start()`.
+    final started = _startedBy(node);
+    if (started != null) {
+      uses.add(_Use(node, node.offset, started.end, member: 'start'));
+      return;
+    }
     final name = _memberOn(node);
     uses.add(
       name == null
@@ -420,6 +427,21 @@ class _Events extends RecursiveAstVisitor<void> {
     }
     final target = call.target;
     return target is SimpleIdentifier && target.element == job;
+  }
+
+  /// The call `ctx.start(node)` of a job context that [node] is the child
+  /// given to, if it is one.
+  static MethodInvocation? _startedBy(SimpleIdentifier node) {
+    final list = node.parent;
+    if (list is! ArgumentList || firstPositional(list) != node) return null;
+    final call = list.parent;
+    if (call is! MethodInvocation ||
+        call.methodName.name != 'start' ||
+        !isFromJobPackages(call.methodName.element) ||
+        !isJobContext(call.realTarget?.staticType)) {
+      return null;
+    }
+    return call;
   }
 
   /// The name of the member read or called on [node], if [node] is the

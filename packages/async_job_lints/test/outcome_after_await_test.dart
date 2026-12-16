@@ -194,6 +194,34 @@ final job = Job<void>((ctx) async {
         ['? () => inner.[[value]] :', ': () => other.[[value]]);'],
       );
 
+  // A child handed to ctx.start starts there: the waits after the call
+  // count, and the ones before it do not. Task 33 of the tracker.
+  Future<void> test_child_started_by_the_context() => assertAt(
+    '''
+$_api
+final started = Job<void>((ctx) async {
+  final child = ctx.child<int>((c) => c.join(commit));
+  ctx.start(child);
+  await ctx.join(commit);
+  child.ignoreFailure();
+});
+
+final notYet = Job<void>((ctx) async {
+  final child = ctx.child<int>((c) => c.join(commit));
+  await ctx.join(commit);
+  ctx.start(child);
+  child.ignoreFailure();
+});
+
+final run = Job<void>((ctx) async {
+  final child = ctx.child<int>((c) => c.join(commit));
+  await ctx.run(child);
+  child.ignoreFailure();
+});
+''',
+    ['child.[[ignoreFailure]]();\n});\n\nfinal notYet'],
+  );
+
   Future<void> test_started_later() => assertAt(
     '''
 $_api
