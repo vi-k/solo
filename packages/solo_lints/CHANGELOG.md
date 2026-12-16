@@ -9,16 +9,20 @@
   element `?future`, and an `eagerError` given by a constant `false`.
 - `await_own_queue` takes a job or a future held in a variable only when it is
   made within the waiting job: in the text of the waiting body or of a body
-  that runs the waiting one right there as a child, `ctx.child(...)` or
-  `ctx.run(job(...))`. It reported a deadlock on one made before the body was
-  queued, also in a body that names its context.
+  that runs the waiting one right there as a child, `ctx.child(...)`,
+  `ctx.each(...)` or `ctx.run(job(...))` with `job` of this controller or of
+  its lane. It reported a deadlock on one made before the body was queued, also
+  in a body that names its context.
 - `await_own_queue` takes a body for one of this controller only when it is
   written right there as the argument of a member of solo on it or on a lane, a
   member the controller declares again with `@override` included, or of `child`
-  of a body queued here. It leaves alone a body kept in a local variable or
-  declared as a local function, which it took for one of this controller
-  wherever it went, and a body given to another controller or to a method of
-  your own, one named `child` included.
+  or `each` of a body queued here. It leaves alone a body kept in a local
+  variable or declared as a local function, which it took for one of this
+  controller wherever it went, and a body given to another controller or to a
+  method of your own, one named `child` included.
+- `discarded_outcome` is quiet on a `done` that an action written right in
+  `join`, `abandonable` or `uncancellable` returns where `await_own_queue`
+  reports the wait; it reported the outcome too.
 - `stale_emit` sees a body kept under a local name and given to a lane or a
   pool, also one assigned in a nested function or given in parentheses.
 - `bare_await` reports a group with a job of the own queue in a body that

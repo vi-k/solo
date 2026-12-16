@@ -105,9 +105,11 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
     if (!_isOutcomeFuture(returned.staticType)) return;
     if (!_returnTypesOf(body).any(_isVoid)) return;
-    // The job awaits what its body returns, and a plugin on top may name
-    // that wait itself.
-    if (_isBody(body) && rule.onTop.silencesOutcome(returned, awaited: true)) {
+    // The job awaits what its body returns, and a waiting call what its
+    // action written right there returns: a plugin on top may name that wait
+    // itself.
+    if ((_isBody(body) || _isAction(body)) &&
+        rule.onTop.silencesOutcome(returned, awaited: true)) {
       return;
     }
     _check(returned);
@@ -120,6 +122,14 @@ class _Visitor extends SimpleAstVisitor<void> {
       jobContextOf(function, wildcard: true) != null,
     final MethodDeclaration method =>
       jobContextOfMethod(method, wildcard: true) != null,
+    _ => false,
+  };
+
+  /// Whether [body] is the body of the action of a waiting call written
+  /// right there, `ctx.join(() => job.done)`; an action given by its name is
+  /// a function like any other.
+  static bool _isAction(FunctionBody body) => switch (body.parent) {
+    final FunctionExpression function => waitingContext(function) != null,
     _ => false,
   };
 

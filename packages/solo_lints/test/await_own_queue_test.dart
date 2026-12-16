@@ -653,6 +653,82 @@ $_syncer
     ['await [[f]]'],
   );
 
+  // A method given by its name to `child` of a body queued here runs on this
+  // controller, and so does a handler given right there to `each`; given to
+  // a child of another controller's job, or by a method that gives itself to
+  // its own child, it is not known to. Task 23 of the tracker, round 5 of its
+  // review.
+  Future<void> test_method_and_handler_of_children() => assertAt(
+    '''
+$_syncer
+  late final Syncer other;
+
+  Future<void> step(SoloContext<int, int> child) async {
+    await sync(1).done;
+  }
+
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> events(Stream<int> s) => enqueue<int, void>((ctx) async {
+    await ctx.each<int>(s, (child, event) async {
+      await sync(2).done;
+    }).value;
+  });
+
+  Future<void> theirs(SoloContext<int, int> child) async {
+    await sync(3).done;
+  }
+
+  Job<void> relay() => other.enqueue<int, void>((ctx) async {
+    await ctx.run(ctx.child<void>(theirs));
+  });
+
+  Job<void> heard(Stream<int> s) => other.enqueue<int, void>((ctx) async {
+    await ctx.each<int>(s, (child, event) async {
+      await sync(4).done;
+    }).value;
+  });
+
+  Future<void> walk(SoloContext<int, int> child) async {
+    await ctx(child);
+    await sync(5).done;
+  }
+
+  Future<void> ctx(SoloContext<int, int> c) =>
+      c.run(c.child<void>(walk));
+
+  Job<void> start() => enqueue<int, void>(walk);
+}
+''',
+    ['await [[sync(1)]]', 'await [[sync(2)]]'],
+  );
+
+  // A call held by the parent counts in a child of the parent's job: one
+  // `job(...)` of a lane field of this controller makes and `run` starts, or
+  // a handler of `each`. Task 23 of the tracker, round 5 of its review.
+  Future<void> test_held_in_a_child_of_a_lane_and_a_handler() => assertAt(
+    '''
+$_feed
+  Job<void> stop() => _likes.enqueue<int, void>((ctx) async {
+    late final f = close();
+    await ctx.run(_reload.job<int, void>((c) async {
+      await f;
+    }));
+  });
+
+  Job<void> heard(Stream<int> s) => _likes.enqueue<int, void>((ctx) async {
+    late final g = close();
+    await ctx.each<int>(s, (c, event) async {
+      await g;
+    }).value;
+  });
+}
+''',
+    ['await [[f]]', 'await [[g]]'],
+  );
+
   // A local body that gives itself to its own child is not followed: the
   // analysis ends at once, and the rule keeps quiet. Task 23 of the tracker,
   // rounds 3 and 4 of its review.

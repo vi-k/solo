@@ -199,12 +199,13 @@ QueueLane _laneAgainst(Element lane, AstNode waited) {
 /// declared earlier holds the job or the future, `final job = sync(1);` and
 /// then `job.value`, or `final outcome = sync(1).done;` and then `outcome`.
 ///
-/// A held call is taken only when it is made in the text of the job that
-/// waits: of the body that waits, or of a body that runs it as a child,
-/// `ctx.child(...)` or `ctx.run(job(...))`, with the child written right
-/// there. A call made anywhere else may run before the job is queued, and
-/// its wait is left alone. A `late` variable declared there is first read
-/// there as well, within the job.
+/// A held call is taken only when it is made in the text of the job that waits:
+/// of the body that waits, or of a body that runs it as a child,
+/// `ctx.child(...)`, `ctx.each(...)` or `ctx.run(job(...))` with `job` of this
+/// controller or of a lane field, with the child written right there. A call
+/// made anywhere else may run before the job is queued, and its wait is left
+/// alone. A `late` variable declared there is first read there as well, within
+/// the job.
 ({MethodInvocation call, bool job, bool held})? queueWaitOf(Expression waited) {
   final wait = _queueWaitOf(waited);
   if (wait == null || !wait.held) return wait;
@@ -250,8 +251,8 @@ Element? _contextOfBody(AstNode body) => switch (body) {
 };
 
 /// The body that runs the literal [body] within its own job: [body] is given
-/// right there to `child` of that body's context or to `job(...)` given to
-/// its `run`.
+/// right there to `child` or `each` of that body's context or to `job(...)`
+/// given to its `run`.
 AstNode? _parentRunning(FunctionExpression body) {
   final start = _outerParentheses(body);
   final ctx = _contextStarting(start);
@@ -262,18 +263,20 @@ AstNode? _parentRunning(FunctionExpression body) {
   return around;
 }
 
-/// The context that starts [start] as a child: `ctx.child(start)` or
-/// `ctx.run(job(start))` with `job` of this controller.
+/// The context that starts [start] as a child: `ctx.child(start)`,
+/// `ctx.each(stream, start)` or `ctx.run(job(start))` with `job` of this
+/// controller or of a lane field of it.
 Element? _contextStarting(Expression start) {
   final call = _callTaking(start);
-  if (call == null ||
+  if (call == null || !_takesBody(call)) return null;
+  final target = call.realTarget?.unParenthesized;
+  final name = call.methodName.name;
+  if (_startingChildren.contains(name)) return contextNamed(target);
+  if (name != 'job' ||
       firstPositional(call.argumentList) != start ||
-      !_takesBody(call)) {
+      (!_onThisController(call) && _laneField(target) == null)) {
     return null;
   }
-  final target = call.realTarget?.unParenthesized;
-  if (call.methodName.name == 'child') return contextNamed(target);
-  if (call.methodName.name != 'job' || !_onThisController(call)) return null;
   final made = _outerParentheses(call);
   final run = _callTaking(made);
   return run != null &&
@@ -283,10 +286,11 @@ Element? _contextStarting(Expression start) {
       : null;
 }
 
-/// Whether [call] calls a member of solo that takes a job body: `child` of a
-/// context, or `enqueue`, `job` and the other members of a controller, a lane
-/// or a pool. A member a class of the user's own declares counts only when it
-/// declares again one of solo of the same name: Dart has no overloads.
+/// Whether [call] calls a member of solo that takes a job body: `child` or
+/// `each` of a context, or `enqueue`, `job` and the other members of a
+/// controller, a lane or a pool. A member a class of the user's own declares
+/// counts only when it declares again one of solo of the same name: Dart has no
+/// overloads.
 bool _takesBody(MethodInvocation call) {
   final member = call.methodName.element;
   final owner = member?.enclosingElement;
@@ -301,9 +305,13 @@ bool _takesBody(MethodInvocation call) {
   );
 }
 
+/// The members of a context that start a child with the body given to them.
+const _startingChildren = {'child', 'each'};
+
 /// The members of solo that take a job body.
 const _takingBodies = {
   'child',
+  'each',
   'enqueue',
   'enqueueJob',
   'job',
@@ -640,16 +648,16 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
 /// shows there is one: its context, and the lane field whose `enqueue` takes
 /// the body.
 ///
-/// [node] is in the body itself, in the actions of waiting calls on its
-/// context or in its cleanup, which the queue waits for as well. The body
-/// takes a `SoloContext` and is given right there to `enqueue`, `job` or
-/// another member of solo on this controller or on a lane field, or to
-/// `child` of the context of a body queued here; the class or the mixin
-/// around is a controller. A child runs where its parent does: the child of a
-/// job of another controller runs there. A body kept under a local name,
-/// given to anything else, a method of the user's own included, or to no
-/// call is not known to run here. A method is a body where every place its
-/// name is given queues it on this controller or on a lane field.
+/// [node] is in the body itself, in the actions of waiting calls on its context
+/// or in its cleanup, which the queue waits for as well. The body takes a
+/// `SoloContext` and is given right there to `enqueue`, `job` or another member
+/// of solo on this controller or on a lane field, or to `child` or `each` of
+/// the context of a body queued here; the class or the mixin around is a
+/// controller. A child runs where its parent does: the child of a job of
+/// another controller runs there. A body kept under a local name, given to
+/// anything else, a method of the user's own included, or to no call is not
+/// known to run here. A method is a body where every place its name is given is
+/// such a call.
 ///
 /// The lane is `null` for a body given to anything but `enqueue` of a lane:
 /// a body given to `job` may run as a child in another lane, and a handler
@@ -690,56 +698,70 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
 /// every place it is given by its name queues it on this controller or on a
 /// lane field; with the lane when all of them queue it in the same one.
 ///
-/// A method torn off another object or `super`, called by its name, kept in a
-/// variable, given to `child` of a context or to anything else, or not given
-/// at all is not seen as queued: where a child runs is the question of its
-/// parent, which a name does not answer.
+/// A method given to `child` or `each` of the context of a body queued here
+/// is queued here too. A method torn off another object or `super`, called by
+/// its name, kept in a variable, given to anything else, or not given at all
+/// is not seen as queued; neither is one whose child gives it again, at any
+/// depth: the walk of such a cycle ends, and the rule keeps quiet.
 ({Element ctx, Element? lane})? _queuedByName(
   MethodDeclaration method,
   Element ctx,
-) => (_queuedMethods[method] ??= (
-  queued: () {
-    final element = method.declaredFragment?.element.baseElement;
-    if (element == null) return null;
-    final uses = _References(element);
-    method.root.accept(uses);
-    if (uses.found.isEmpty) return null;
-    ({Element ctx, Element? lane})? queued;
-    for (final use in uses.found) {
-      final parent = use.parent;
-      // `other._read` runs with `other` for `this`, and what `super.step`
-      // calls may be overridden. `Desk._write` of a static method is taken.
-      if (parent is PrefixedIdentifier &&
-          identical(parent.identifier, use) &&
-          parent.prefix.element is! InterfaceElement) {
-        return null;
-      }
-      if (parent is PropertyAccess &&
-          parent.realTarget is! ThisExpression &&
-          identical(parent.propertyName, use)) {
-        return null;
-      }
-      // A static method given from another class is queued there.
-      if (method.isStatic &&
-          _declarationInUnit(use) != _declarationInUnit(method)) {
-        return null;
-      }
-      // `Desk._write` and `this._write` are given as a whole.
-      final given = switch (parent) {
-        final PrefixedIdentifier given => given,
-        final PropertyAccess given => given,
-        _ => use,
-      };
-      final here = _queuedOnController(given, ctx);
-      if (here == null) return null;
-      // Queued in two lanes, it runs in either: which is not known.
-      queued = queued == null || queued.lane == here.lane
-          ? here
-          : (ctx: ctx, lane: null);
+) {
+  final known = _queuedMethods[method];
+  if (known != null) return known.queued;
+  // Read while it is being read: a cycle, which answers `null`. Every place
+  // must queue the method, so the answer of each method in the cycle is
+  // `null` whichever of them is read first.
+  _queuedMethods[method] = (queued: null);
+  final queued = _queuedByEveryPlace(method, ctx);
+  _queuedMethods[method] = (queued: queued);
+  return queued;
+}
+
+({Element ctx, Element? lane})? _queuedByEveryPlace(
+  MethodDeclaration method,
+  Element ctx,
+) {
+  final element = method.declaredFragment?.element.baseElement;
+  if (element == null) return null;
+  final uses = _References(element);
+  method.root.accept(uses);
+  if (uses.found.isEmpty) return null;
+  ({Element ctx, Element? lane})? queued;
+  for (final use in uses.found) {
+    final parent = use.parent;
+    // `other._read` runs with `other` for `this`, and what `super.step`
+    // calls may be overridden. `Desk._write` of a static method is taken.
+    if (parent is PrefixedIdentifier &&
+        identical(parent.identifier, use) &&
+        parent.prefix.element is! InterfaceElement) {
+      return null;
     }
-    return queued;
-  }(),
-)).queued;
+    if (parent is PropertyAccess &&
+        parent.realTarget is! ThisExpression &&
+        identical(parent.propertyName, use)) {
+      return null;
+    }
+    // A static method given from another class is queued there.
+    if (method.isStatic &&
+        _declarationInUnit(use) != _declarationInUnit(method)) {
+      return null;
+    }
+    // `Desk._write` and `this._write` are given as a whole.
+    final given = switch (parent) {
+      final PrefixedIdentifier given => given,
+      final PropertyAccess given => given,
+      _ => use,
+    };
+    final here = _queuedAt(given, ctx);
+    if (here == null) return null;
+    // Queued in two lanes, it runs in either: which is not known.
+    queued = queued == null || queued.lane == here.lane
+        ? here
+        : (ctx: ctx, lane: null);
+  }
+  return queued;
+}
 
 /// What [_queuedByName] found for a method, for the time its unit lives.
 final _queuedMethods = Expando<({({Element ctx, Element? lane})? queued})>();
@@ -764,12 +786,17 @@ class _References extends RecursiveAstVisitor<void> {
 }
 
 /// [body], a literal, with its context [ctx] when it is given right there to
-/// a member of solo on this controller or on a lane field, or to `child` of
-/// the context of a body queued here; with the lane when it is given to
-/// `enqueue` of a lane field, a pool field included.
-({Element ctx, Element? lane})? _queuedHere(Expression body, Element ctx) {
-  final given = _outerParentheses(body);
-  final call = _callTaking(given);
+/// a member of solo on this controller or on a lane field, or to `child` or
+/// `each` of the context of a body queued here; with the lane when it is
+/// given to `enqueue` of a lane field, a pool field included.
+({Element ctx, Element? lane})? _queuedHere(Expression body, Element ctx) =>
+    _queuedAt(body, ctx);
+
+/// [given], a body or the name of a method, with its context [ctx] when it
+/// is given right there to a member of solo on this controller or on a lane
+/// field, or to `child` or `each` of the context of a body queued here.
+({Element ctx, Element? lane})? _queuedAt(Expression given, Element ctx) {
+  final call = _callTaking(_outerParentheses(given));
   if (call == null || !_takesBody(call)) return null;
   final target = call.realTarget;
   if (target != null && isJobContext(target.staticType)) {
@@ -797,6 +824,12 @@ class _References extends RecursiveAstVisitor<void> {
   if (_laneField(target) == null) return null;
   return (ctx: ctx, lane: _laneQueuedBy(call));
 }
+
+/// The context whose child [call] starts with the body given to it: a
+/// member of solo on a context that takes a body, `child` or `each`; `null`
+/// for any other call.
+Element? childStartedBy(MethodInvocation call) =>
+    _takesBody(call) ? contextNamed(call.realTarget?.unParenthesized) : null;
 
 /// The calls the local name of [body] is given to right there, when it is
 /// kept under one.

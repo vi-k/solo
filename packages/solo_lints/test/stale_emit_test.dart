@@ -134,6 +134,62 @@ $_feed
     ['ctx.emit(feed.confirm(post))', 'ctx.emit(feed.confirm(post))'],
   );
 
+  // A child of a body that runs in a lane runs there too: a literal child
+  // of a body given under its local name, a method or a local function given
+  // to `child`, and a handler given to `each`. Task 23 of the tracker, round
+  // 5 of its review.
+  Future<void> test_children_of_a_body_in_a_lane() => assertAt(
+    '''
+$_feed
+  Job<void> named(String post) {
+    Future<void> body(SoloContext<Feed, Feed> ctx) async {
+      await ctx.run(ctx.child<void>((c) async {
+        final old = c.state;
+        await c.join(() => send(post));
+        c.emit(old.confirm(post));
+      }));
+    }
+
+    return _likes.enqueue<Feed, void>(body);
+  }
+
+  Future<void> step(SoloContext<Feed, Feed> c) async {
+    final kept = c.state;
+    await c.join(() => send('step'));
+    c.emit(kept.settled);
+  }
+
+  Job<void> method() => _likes.enqueue<Feed, void>((ctx) async {
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> local() => _likes.enqueue<Feed, void>((ctx) async {
+    Future<void> inner(SoloContext<Feed, Feed> c) async {
+      final copy = c.state;
+      await c.join(() => send('inner'));
+      c.emit(copy.settled);
+    }
+
+    await ctx.run(ctx.child<void>(inner));
+  });
+
+  Job<void> heard(Stream<String> s) => _likes.enqueue<Feed, void>((ctx) async {
+    await ctx.each<String>(s, (c, post) async {
+      final seen = c.state;
+      await c.join(() => send(post));
+      c.emit(seen.confirm(post));
+    }).value;
+  });
+}
+''',
+    [
+      'c.emit(old.confirm(post))',
+      'c.emit(kept.settled)',
+      'c.emit(copy.settled)',
+      'c.emit(seen.confirm(post))',
+    ],
+  );
+
   // A body assigned in a nested function and given to a lane where the
   // variable is declared. Task 23 of the tracker, round 3 of its review.
   Future<void> test_body_assigned_in_a_nested_function() => assertAt(

@@ -642,6 +642,45 @@ final class Syncer extends Solo<int> {
     ],
   );
 
+  // An action written right in `join`, `abandonable` or `uncancellable`
+  // that returns the done of the own queue: await_own_queue reports the
+  // deadlock, and the outcome is not reported again; on another controller it
+  // is. Task 23 of the tracker, round 5 of its review.
+  Future<void> test_action_written_in_place() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+final class Syncer extends Solo<int> {
+  Syncer() : super(0);
+
+  Job<String> sync(int item) =>
+      enqueueJob(job<int, String>((ctx) async => item.toString()));
+
+  Job<void> joined() => enqueue<int, void>((ctx) async {
+    await ctx.join<void>(() => sync(1).done);
+  });
+
+  Job<void> abandoned() => enqueue<int, void>((ctx) async {
+    await ctx.abandonable<void>(() async => await sync(2).done);
+  });
+
+  Job<void> kept() => enqueue<int, void>((ctx) async {
+    await ctx.uncancellable<void>(() {
+      final f = sync(3).done;
+      return f;
+    });
+  });
+
+  late final Syncer other;
+
+  Job<void> theirs() => other.enqueue<int, void>((ctx) async {
+    await ctx.join<void>(() => sync(4).done);
+  });
+}
+''',
+    ['sync(4).[[done]]'],
+  );
+
   // The wait for the other lane is no deadlock, and its outcome is dropped.
   Future<void> test_lanes() =>
       assertAt(_outcomesOfLanes, ['reload().[[done]]']);

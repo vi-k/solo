@@ -34,16 +34,19 @@ base class PluginOnTop {
 
   /// Whether `discarded_outcome` keeps quiet on the `done` [waited] that a
   /// job body drops where the body does not name its context, or that a body
-  /// returns, because the plugin reports the wait itself.
+  /// or an action written right in a waiting call returns, because the plugin
+  /// reports the wait itself.
   ///
   /// The rule asks about a `done` that is a statement of its own where the
   /// nearest context around is `_`, with [awaited] `false` when nothing
   /// awaits it: in a local function without a context of its own, the
   /// context of the body around counts. It asks too about a `done` a body
   /// returns, `async => job.done` or `async => await job.done`, with
-  /// [awaited] `true`: the job awaits what its body returns; a `done` that a
-  /// function which is not a body returns, a local one in a body included,
-  /// is not asked about. By default the answer is [silencesWait]'s.
+  /// [awaited] `true`: the job awaits what its body returns, and so about a
+  /// `done` the action of a waiting call written right there returns,
+  /// `ctx.join(() => job.done)`. A `done` that another function returns, a
+  /// local one in a body or an action given by its name included, is not
+  /// asked about. By default the answer is [silencesWait]'s.
   bool silencesOutcome(Expression waited, {required bool awaited}) =>
       silencesWait(waited, awaited: awaited);
 

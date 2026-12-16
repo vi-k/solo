@@ -117,10 +117,18 @@ FunctionBody _functionBodyOf(AstNode body) => switch (body) {
 /// child of the job or `externalSetState` does.
 ///
 /// A body given to a member of a lane or a pool, in place or by its local
-/// name, runs in a `SoloLanes`, whichever it is; any other body runs there
-/// when it is queued on the controller around, a child's or a handler's
-/// included, and that is a `SoloLanes`.
-bool _runsInLanes(MethodInvocation emit, AstNode body, Element ctx) {
+/// name, runs in a `SoloLanes`, whichever it is; so does a child of such a
+/// body, a literal or a local function given to `child` or `each` of its
+/// context. Any other body runs there when it is queued on the controller
+/// around, a child's or a handler's included, and that is a `SoloLanes`.
+bool _runsInLanes(MethodInvocation emit, AstNode body, Element ctx) =>
+    _bodyRunsInLanes(body, {});
+
+/// Whether [body] runs in a lane of a `SoloLanes`, as [_runsInLanes] says;
+/// [seen] holds the bodies asked about, so a body that gives itself to its
+/// own child is asked once.
+bool _bodyRunsInLanes(AstNode body, Set<AstNode> seen) {
+  if (!seen.add(body)) return false;
   // A body is a positional argument or, by its name, a named one.
   final parent = body.parent;
   final list = parent is ArgumentList ? parent : parent?.parent;
@@ -130,14 +138,22 @@ bool _runsInLanes(MethodInvocation emit, AstNode body, Element ctx) {
       isSoloQueueOwner(call.realTarget?.staticType)) {
     return true;
   }
-  // A body kept under a local name runs where the name is given.
-  if (body is Expression &&
-      callsGivenTheName(
-        body,
-      ).any((call) => isSoloQueueOwner(call.realTarget?.staticType))) {
-    return true;
+  if (body is Expression) {
+    // A body kept under a local name runs where the name is given; a child
+    // runs where its parent does.
+    final given = [
+      if (call is MethodInvocation && list is ArgumentList) call,
+      ...callsGivenTheName(body),
+    ];
+    for (final call in given) {
+      if (isSoloQueueOwner(call.realTarget?.staticType)) return true;
+      final outer = childStartedBy(call);
+      final around = outer == null ? null : _bodyOf(call, outer);
+      if (around != null && _bodyRunsInLanes(around, seen)) return true;
+    }
   }
-  return queuedBodyOf(emit)?.ctx == ctx && isSoloLanes(controllerAround(emit));
+  return queuedBodyOf(_functionBodyOf(body)) != null &&
+      isSoloLanes(controllerAround(body));
 }
 
 /// Whether [node] reads the state: `ctx.state` or `ctx.stateAs<T>()` of a

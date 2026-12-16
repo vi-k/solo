@@ -5,10 +5,10 @@
   does.
 - `discarded_outcome` asks the plugin on top a new question,
   `PluginOnTop.silencesOutcome`, about a `done` in a body that names its
-  context `_` and about a `done` a body returns, as awaited; it reported those
-  without asking. By default the answer is that of `silencesWait`.
-  `jobContextOf`, `jobContextOfMethod` take `wildcard:` to give a context named
-  `_`.
+  context `_` and about a `done` a body, or an action written right in a
+  waiting call, returns, as awaited; it reported those without asking. By
+  default the answer is that of `silencesWait`. `jobContextOf`,
+  `jobContextOfMethod` take `wildcard:` to give a context named `_`.
 - `waitingContext` takes any expression given as the action, the name of a
   local function included, `ctx.join(finish)`.
 - `waitedTogether` takes a group, a list or a record held in a final local
