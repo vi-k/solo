@@ -337,16 +337,14 @@ whose `outcome`, `value` or `done` is read later in the same function, and when
 its declaration. A test that waits for a job only to look at it afterwards
 reads `job.outcome` after `await job.done;` and keeps the rule quiet that way.
 
-Under solo_lints the rule is also quiet in a job body on a line that drops a
-`done` of a job of the own queue of a `Solo`, and on one that drops an awaited
-`done` of the own lane or pool of a `SoloLanes` from a body queued there. An
-awaited `done` there is a wait of the job for itself, a deadlock rather than a
-dropped failure, and solo_lints reports it as `await_own_queue` when the body
-is queued on the controller. A `done` of the own queue that is not awaited
-waits for nothing, and no rule reports it. In a body that names its context
-`_`, and for a `done` the body returns, `(ctx) async => await save().done`, the
-rule is quiet only where `await_own_queue` reports the wait: on an awaited or
-returned `done` of the own queue, lane or pool from a body queued there.
+Under solo_lints the rule is quiet only where `await_own_queue` reports the
+wait: on an awaited or returned `done` of the own queue, lane or pool from a
+body queued there, whatever the body names its context. A wait there is a wait
+of the job for itself, a deadlock rather than a dropped failure. Elsewhere the
+rule reports as it does without solo_lints, and a `done` of the own queue that
+is not awaited is reported too. In a body queued on the own queue only
+`ignoreFailure()` answers that report: waiting there for the job is the
+deadlock that `await_own_queue` reports.
 
 The failure is answered for without anybody reading the outcome when the job is
 continued with `then` or a handle of `shared()`, when it runs under `ctx.run`

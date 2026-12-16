@@ -183,6 +183,30 @@ final class Feed extends SoloLanes<int> {
     ['[[await]] close()', '[[await]] close()', '[[await]] close()'],
   );
 
+  // From a body of another controller a job of the own queue is reported
+  // however it is waited: through its value, and through a done held in a
+  // variable.
+  Future<void> test_own_job_waited_from_another_controller() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  late final Desk other;
+
+  Job<void> save() => enqueue<int, void>((ctx) async {});
+
+  Job<void> relay() => other.enqueue<int, void>((ctx) async {
+    await save().value;
+    final outcome = save().done;
+    await outcome;
+  });
+}
+''',
+    ['[[await]] save().value', '[[await]] outcome'],
+  );
+
   // A lane the controller does not declare by lane(...) is not seen as its
   // own, even waited from a body queued in it: bare_await reports both waits.
   Future<void> test_injected_lane() =>
@@ -783,6 +807,8 @@ final class Desk extends Solo<int> {
   Job<void> theirs() => other.enqueue<int, void>((ctx) async {
     final made = save();
     await made.done;
+    final outcome = save().done;
+    await outcome;
     await ctx.run(ctx.child((child) async {
       await save().done;
     }));
@@ -794,6 +820,8 @@ final class Desk extends Solo<int> {
   Job<void> mine() => enqueue<int, void>((ctx) async {
     final made = save();
     await made.done;
+    final outcome = save().done;
+    await outcome;
     await ctx.run(ctx.child((child) async {
       await save().done;
     }));
@@ -803,7 +831,12 @@ final class Desk extends Solo<int> {
   });
 }
 ''',
-    ['await made.[[done]]', 'await save().[[done]]', 'await save().[[done]]'],
+    [
+      'await made.[[done]]',
+      'await [[outcome]]',
+      'await save().[[done]]',
+      'await save().[[done]]',
+    ],
   );
 
   // An action in parentheses hands back the outcome the same: the wait is
