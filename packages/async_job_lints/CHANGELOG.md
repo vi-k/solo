@@ -86,6 +86,10 @@
   `catch_without_check` and `outcome_after_await` took such an action for a
   function that runs on its own, and `discarded_outcome` did not ask the plugin
   on top about the outcome it hands back.
+- `bare_await` follows each final variable of a wait through the context once.
+  A group named twice in the next one, `Future.wait([a, a])`, made it follow
+  the chain anew at every reading, twice as long at each level: twenty levels
+  took a minute of analysis.
 
 ## 0.2.4
 

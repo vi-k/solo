@@ -342,6 +342,11 @@ class _Waits {
   /// The `await` being judged, where a lookup of earlier statements starts.
   final AwaitExpression at;
 
+  /// What [through] found for the value of each final local variable it
+  /// followed: a group named twice, `Future.wait([group, group])`, is
+  /// followed once, and a chain of such groups costs no more than its length.
+  final _held = <Element, bool>{};
+
   _Waits(this.ctx, this.at);
 
   /// Whether [expression] waits through the context: a waiting member of
@@ -369,7 +374,10 @@ class _Waits {
         return _property(node.prefix, node.identifier.name);
       case SimpleIdentifier():
         final initializer = finalLocalValue(node);
-        return initializer != null && through(initializer);
+        final element = node.element;
+        if (initializer == null || element == null) return false;
+        if (_held[element] case final known?) return known;
+        return _held[element] = through(initializer);
       default:
         return false;
     }
