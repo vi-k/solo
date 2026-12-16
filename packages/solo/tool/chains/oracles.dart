@@ -194,8 +194,9 @@ extension WorldOracles on World {
     // [S16] Once the body has ended, a read through the context hears the
     // refusal of the rules and cancels nothing; the oracle itself is in
     // `watch`. Every job whose body has ended while it waits for a child is
-    // read here, so a window is read whenever a run opens one. `stateAs` has
-    // a check of its own: `Never` is no state, so it always refuses.
+    // read here unless it is already cancelled: a cancelled job has nothing
+    // left for its rules to take. `stateAs` has a check of its own: `Never`
+    // is no state, so it always refuses.
     for (final t in [...jobs]) {
       final ctx = t.ctx;
       // ignore: invalid_use_of_protected_member, the end the rules go by
