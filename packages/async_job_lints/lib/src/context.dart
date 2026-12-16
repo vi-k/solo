@@ -364,54 +364,6 @@ Element? waitingContext(Expression node) {
   return ctx;
 }
 
-/// The context of the waiting call that runs [action] and waits for it:
-/// [action] given to it, `ctx.join(() => ...)`, or a local function or a
-/// final local variable holding [action] whose every read is the action of a
-/// waiting call on that context, `ctx.join(finish)`; `null` otherwise.
-Element? actionContext(FunctionExpression action) {
-  final direct = waitingContext(action);
-  if (direct != null) return direct;
-  final parent = action.parent;
-  final element = switch (parent) {
-    FunctionDeclaration(:final declaredFragment) => declaredFragment?.element,
-    VariableDeclaration(:final initializer, :final declaredFragment)
-        when identical(initializer, action) &&
-            ((parent.parent as VariableDeclarationList?)?.isFinal ?? false) =>
-      declaredFragment?.element,
-    _ => null,
-  };
-  if (element is! LocalFunctionElement && element is! LocalVariableElement) {
-    return null;
-  }
-  final reads = _Reads(element!);
-  // The declaration in the unit around: a local function is a declaration
-  // too.
-  (action.thisOrAncestorMatching((n) => n.parent is CompilationUnit) ??
-          action.root)
-      .accept(reads);
-  Element? through;
-  for (final read in reads.found) {
-    final ctx = waitingContext(read);
-    if (ctx == null || (through != null && ctx != through)) return null;
-    through = ctx;
-  }
-  return through;
-}
-
-/// The simple identifiers that name [element].
-class _Reads extends RecursiveAstVisitor<void> {
-  final Element element;
-
-  final found = <SimpleIdentifier>[];
-
-  _Reads(this.element);
-
-  @override
-  void visitSimpleIdentifier(SimpleIdentifier node) {
-    if (node.element == element) found.add(node);
-  }
-}
-
 /// The context of the job body around [node], unless [node] is in a cleanup,
 /// where a checkpoint throws `StateError`, or in a function that runs on its
 /// own: unattended work, a listener, a timer.
@@ -427,8 +379,8 @@ Element? bodyContextAround(AstNode node, {bool wildcard = false}) {
     final ctx = jobContextOf(at, wildcard: wildcard);
     if (ctx != null) return ctx;
     // A local function runs when the body calls it, and the action of a
-    // waiting call while the body waits for it, also given by its name.
-    if (at.parent is! FunctionDeclaration && actionContext(at) == null) {
+    // waiting call while the body waits for it.
+    if (at.parent is! FunctionDeclaration && waitingContext(at) == null) {
       return null;
     }
   }

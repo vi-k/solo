@@ -640,9 +640,9 @@ Future<void> body(DeskContext ctx) async {
   );
 
   // A done a body returns, and one in a body that does not name its context,
-  // are asked about too, as awaited when returned; so is one an action of a
-  // waiting call returns, given by its name too. Another function that is no
-  // body does not ask. Task 23 of the tracker, round 3 of its review.
+  // are asked about too, as awaited when returned; a function that is no
+  // body, a local one inside a body included, does not ask. Task 23 of the
+  // tracker.
   Future<void> test_returned_and_unnamed() => assertAt(
     '''
 $deskApi
@@ -667,6 +667,7 @@ final job = Job<void>((_) async {
     [
       'await other().[[done]]',
       'helper() async => await own().[[done]]',
+      'local() async => await own().[[done]]',
       '  own().[[done]];\n});',
     ],
   );

@@ -1105,18 +1105,23 @@ false report of a rule that is on by default. The owner's decision.
 (2026-12-15; review of the lints, round 2, finding 2, and round 3, finding 6;
 task 7.)
 
-**198. A wait counts for the own queue only where the file proves it.** A body
-runs on the controller where it is given to `enqueue`, `job` or another member
-of solo there or on a lane, or to a child of a body queued here; a body kept
-under a local name runs where the name is given so, or called with the context
-of such a body. A body given to a method of the user's own, stored in a field,
-returned or read in any other way has no known queue. A held job or future
-counts only when it is made in the text of the waiting body or of a body that
-runs it as a child or calls it with its context; a `late` one, when every read
-of it is there. Anything else keeps `await_own_queue` quiet: taking such a body
-or call for one of the own queue reported deadlocks on jobs that end. A place
-that gives a body again while it is read counts for neither. The owner's
-decision. (2026-12-16; review of task 23, rounds 2 and 3.)
+**198. A wait counts for the own queue only where one body shows it.** A body
+runs on the controller where it is written right there as the argument of
+`enqueue`, `job` or another member of solo there or on a lane, or of `child` of
+a body queued here; a method, where every place its name is given is such a
+call. A held job or future counts only when it is made in the text of the
+waiting body or of a body that runs the waiting one right there as a child. The
+rules do not follow the names of bodies: a body kept under a local name, called
+with a context or right where it is written, an action given to `join` by its
+name and a body given to a method of the user's own keep `await_own_queue`
+quiet, and `discarded_outcome` reports what such an action drops as anywhere
+else. The price is known: a deadlock in these forms goes unnamed. Following
+names, through recursion, bodies giving each other and direct calls, took four
+rounds of review and still reported deadlocks on jobs that end, lost them and
+looped; it needs a design of its own reviewed before code. A finding that asks
+for one of these forms is a repeat of this decision unless it brings that
+design. The owner's decision. (2026-12-16; review of task 23, rounds 2, 3 and
+4.)
 
 ## Dependencies and SDK
 

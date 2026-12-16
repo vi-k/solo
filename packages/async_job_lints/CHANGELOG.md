@@ -10,11 +10,7 @@
   `jobContextOf`, `jobContextOfMethod` take `wildcard:` to give a context named
   `_`.
 - `waitingContext` takes any expression given as the action, the name of a
-  local function included, `ctx.join(finish)`. `actionContext` tells the
-  context of the waiting call that runs a function, given to it or by its local
-  name; `bodyContextAround` goes through such a function, and
-  `discarded_outcome` asks the plugin on top about a `done` it returns, as one
-  of a body.
+  local function included, `ctx.join(finish)`.
 - `waitedTogether` takes a group, a list or a record held in a final local
   variable of the same function, a list only where the wait is the one place
   its variable is named, `.wait` on a name, an element `?future`, and an

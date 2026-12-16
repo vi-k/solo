@@ -119,9 +119,19 @@ $_feed
 
     return _likes.enqueue<Feed, void>(walk);
   }
+
+  Job<void> wrapped(SoloLane<Feed> dest, String post) {
+    final step = (SoloContext<Feed, Feed> ctx) async {
+      final feed = ctx.state;
+      await ctx.join(() => send(post));
+      ctx.emit(feed.confirm(post));
+    };
+
+    return dest.enqueue<Feed, void>((step));
+  }
 }
 ''',
-    ['ctx.emit(feed.confirm(post))'],
+    ['ctx.emit(feed.confirm(post))', 'ctx.emit(feed.confirm(post))'],
   );
 
   // A body assigned in a nested function and given to a lane where the

@@ -594,10 +594,10 @@ class DiscardedOutcomeOnSoloTest extends RuleTest {
   @override
   AbstractAnalysisRule get underTest => _registered().rule('discarded_outcome');
 
-  // An action given to `join` by its name is waited for as a literal is:
-  // await_own_queue reports the wait for the own queue in it. A local
-  // function the job does not wait for drops the outcome as before. Task 23
-  // of the tracker, round 3 of its review.
+  // An action given to `join` by its name is a function the rules do not
+  // follow, on this controller or another one: await_own_queue keeps quiet
+  // in it, and the outcome it drops is reported as before, once. Task 23 of
+  // the tracker, round 4 of its review.
   Future<void> test_named_action_of_join() => assertAt(
     '''
 import 'dart:async';
@@ -625,9 +625,21 @@ final class Syncer extends Solo<int> {
     Future<void> later() async => await sync(3).done;
     unawaited(later());
   });
+
+  late final Syncer other;
+
+  Job<void> theirs() => other.enqueue<int, void>((ctx) async {
+    Future<void> finish() async => await sync(4).done;
+    await ctx.join(finish);
+  });
 }
 ''',
-    ['sync(3).[[done]]'],
+    [
+      'sync(1).[[done]]',
+      'sync(2).[[done]]',
+      'sync(3).[[done]]',
+      'sync(4).[[done]]',
+    ],
   );
 
   // The wait for the other lane is no deadlock, and its outcome is dropped.

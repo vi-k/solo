@@ -2,7 +2,6 @@
 // ignore_for_file: non_constant_identifier_names
 
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:solo_lints/src/context.dart';
 import 'package:solo_lints/src/rules/await_own_queue.dart';
 import 'package:test/test.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
@@ -198,11 +197,11 @@ $_syncer
   );
 
   // A method torn off another instance runs with that instance for `this`,
-  // and is not taken for a body of this queue; a body that gives itself to
-  // a child of its own runs where its other places queue it. Task 23 of the
-  // tracker, round 3 of its review.
-  Future<void> test_tear_off_of_another_instance_and_recursion() => assertAt(
-    '''
+  // and is not taken for a body of this queue; neither is a method that
+  // gives itself to a child of its own: where a child runs is a question of
+  // its parent, which a name does not answer. Task 23 of the tracker, round
+  // 4 of its review.
+  Future<void> test_tear_off_of_another_instance_and_recursion() => assertAt('''
 $_syncer
   int remaining = 2;
 
@@ -218,9 +217,7 @@ $_syncer
 
   Job<String> walk() => enqueue<int, String>(_walk);
 }
-''',
-    ['return [[sync(2)]]'],
-  );
+''', []);
 
   // A `wait` of another extension waits as it says, not for every element,
   // and an element of a loop over an empty literal is never there.
@@ -276,12 +273,11 @@ $_syncer
     ],
   );
 
-  // A body kept in a variable or declared as a local function is queued
-  // where it is given: to another controller, it runs there, whether it
-  // names its context or not; to this one, it waits for itself. Task 23 of
-  // the tracker.
-  Future<void> test_body_kept_before_it_is_given() => assertAt(
-    '''
+  // A body kept in a variable or declared as a local function is not known
+  // to run here, whether it names its context or not: given to another
+  // controller it runs there, and its name is not followed to this one
+  // either. Task 23 of the tracker, rounds 1 and 4 of its review.
+  Future<void> test_body_kept_before_it_is_given() => assertAt('''
 import 'dart:async';
 $_syncer
   late final Syncer other;
@@ -325,16 +321,15 @@ $_syncer
     handler = body;
   }
 }
-''',
-    ['[[sync(3)]]'],
-  );
+''', []);
 
   // The queued job a wait belongs to is the body given to `enqueue`, with
-  // everything written in it: a child by its name or made by `job(...)`, a
-  // local function called with the context, an action given to `join` by its
-  // name. A call held in a variable counts where it runs: in the text of that
-  // body, or for a `late` variable where it is first read. Task 23 of the
-  // tracker, round 2 of its review.
+  // the literals written in it and run right there as its children, by
+  // `ctx.child(...)` or `ctx.run(job(...))`, a `late` variable declared there
+  // included: it is first read there too. A child under a local name, a local
+  // function called with the context, an action given to `join` by its name
+  // and a variable declared outside the body keep the rule quiet. Task 23 of
+  // the tracker, rounds 2 and 4 of its review.
   Future<void> test_held_in_children_and_local_functions() => assertAt(
     '''
 import 'dart:async';
@@ -393,6 +388,11 @@ $_syncer
     });
   }
 
+  Job<void> lateInBody() => enqueue<int, void>((ctx) async {
+    late final lateInBody = sync(8).done;
+    await lateInBody;
+  });
+
   Job<void> readFirst() {
     late final done = sync(7).done;
     unawaited(done);
@@ -428,28 +428,38 @@ $_syncer
       });
 }
 ''',
-    [
-      'await [[f]];\n    }\n\n    await ctx.run(ctx.child<void>(step))',
-      'await [[both]];\n    };',
-      'await [[f]];\n    }));',
-      'await [[sync(4)]]',
-      'await [[both]];\n    }\n\n    await ctx.join',
-      'await [[done]];\n    });\n  }\n\n  Job<void> readFirst',
-    ],
+    ['await [[f]];\n    }));', 'await [[lateInBody]]'],
   );
 
-  // A wait is the running job's own only where the file proves it: the
-  // call is made in the text of the waiting body, or of a body it runs as a
-  // child or calls with its context; a body is in this queue only where it
-  // is given to `enqueue`, `job` or a child of a body queued here. Anything
-  // else, a body handed to a method of the user's own included, is not known
-  // and keeps the rule quiet. Task 23 of the tracker, round 3 of its review.
+  // A wait is the running job's own only where the file shows it without
+  // following names: the call is made in the text of the waiting body or of
+  // a literal it runs right there as a child, and a body is in this queue
+  // only where it is given right there to a member of solo here or to a
+  // child of a body queued here. A body under a local name, one called with
+  // a context or right where it is written, one given to a method of the
+  // user's own and an action given by its name keep the rule quiet. Task 23
+  // of the tracker, rounds 3 and 4 of its review.
   Future<void> test_origin_proven() => assertAt(
     '''
 import 'dart:async';
 $_syncer
   late final Syncer other;
   int remaining = 2;
+
+  Job<void> notAwaited() => enqueue<int, void>((ctx) async {
+    final alias = ctx;
+    Future<void> step(SoloContext<int, int> c) async {
+      await sync(20).value;
+    }
+
+    unawaited(step(alias));
+  });
+
+  Job<void> calledInPlace() => enqueue<int, void>((ctx) async {
+    await ((SoloContext<int, int> inner) async {
+      await sync(21).value;
+    })(ctx);
+  });
 
   Job<void> early() {
     final f1 = sync(1).done;
@@ -580,43 +590,74 @@ $_syncer
   }
 }
 ''',
-    [
-      'await [[f4]]',
-      'await [[sync(9)]]',
-      'await [[sync(10)]]',
-      '=> [[sync(11)]]',
-      'return [[group]]',
-      'await [[sync(13)]]',
-    ],
+    ['await [[f4]]'],
   );
 
-  // A body that runs itself again with its own context stays in the lane it
-  // is queued in. Task 23 of the tracker, round 3 of its review.
-  Future<void> test_recursion_keeps_the_lane() => _assertLane(
-    '''
-$_feed
-  int remaining = 2;
+  // A recursive local function that nothing starts yet, as while it is
+  // being written, ends the analysis and keeps the rule quiet. Task 23 of
+  // the tracker, round 4 of its review.
+  Future<void> test_recursive_function_without_a_start() => assertAt('''
+$_syncer
+  void prepare(int n) {
+    final f = sync(1).done;
 
-  Job<void> walk() {
+    // ignore: unused_element
     Future<void> walk(SoloContext<int, int> ctx) async {
-      if (remaining-- > 0) await walk(ctx);
-      await like().done;
+      if (n-- > 0) await walk(ctx);
+      await f;
     }
-
-    return _likes.enqueue<int, void>(walk);
   }
 }
+''', []);
+
+  // A method of the controller's own named `child` is not `child` of a
+  // context, and an extension of a context is not solo either: a body given
+  // to them runs wherever they send it. Task 23 of the tracker, round 4 of its
+  // review.
+  Future<void> test_method_of_the_users_own_named_child() => assertAt('''
+$_syncer
+  late final Syncer other;
+
+  Job<void> child(Future<void> Function(SoloContext<int, int>) step) =>
+      other.enqueue<int, void>(step);
+
+  Job<void> run() => child((_) async {
+    await sync(1).done;
+  });
+
+  Job<void> later() => enqueue<int, void>((ctx) async {
+    ctx.later((_) async {
+      await sync(2).done;
+    });
+  });
+}
+
+extension on SoloContext<int, int> {
+  void later(Future<void> Function(SoloContext<int, int>) step) {}
+}
+''', []);
+
+  // A literal child in parentheses is given right there all the same.
+  // Task 23 of the tracker, round 4 of its review.
+  Future<void> test_child_in_parentheses() => assertAt(
+    '''
+$_syncer
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    final f = sync(1).done;
+    await ctx.run(ctx.child<void>(((child) async {
+      await f;
+    })));
+  });
+}
 ''',
-    'like()',
-    'like',
+    ['await [[f]]'],
   );
 
-  // A body that gives itself to its own child is read once for all the
-  // waits in it. Task 23 of the tracker, round 3 of its review.
-  Future<void> test_self_given_body_read_once() async {
-    namedBodyVisits = 0;
-    await assertAt(
-      '''
+  // A local body that gives itself to its own child is not followed: the
+  // analysis ends at once, and the rule keeps quiet. Task 23 of the tracker,
+  // rounds 3 and 4 of its review.
+  Future<void> test_self_given_body_not_followed() async {
+    await assertAt('''
 $_syncer
   Job<void> walk(int depth) {
     Future<void> walk(SoloContext<int, int> ctx) async {
@@ -627,22 +668,15 @@ ${[for (var i = 0; i < 30; i++) '      await sync($i).done;'].join('\n')}
     return enqueue<int, void>(walk);
   }
 }
-''',
-      [for (var i = 0; i < 30; i++) 'await [[sync($i)]].done;'],
-    );
-    expect(namedBodyVisits, lessThan(3));
+''', []);
   }
 
-  // A body that gives itself to its own child is read once, and so is a body
-  // given twice at each level of children; one in parentheses or assigned
-  // later is kept under its name as well. Task 23 of the tracker, round 2 of
-  // its review.
-  Future<void> test_named_bodies_read_once() async {
-    // The count is shared by the tests run before, and an analyzer may
-    // analyze the code more than once: each pass reads each body once.
-    namedBodyVisits = 0;
-    await assertAt(
-      '''
+  // Local bodies are not followed however they give each other, twice at
+  // each level of children included, in parentheses or assigned later: the
+  // analysis ends at once, and the rule keeps quiet. Task 23 of the tracker,
+  // rounds 2 and 4 of its review.
+  Future<void> test_named_bodies_not_followed() async {
+    await assertAt('''
 $_syncer
   late final Syncer other;
 
@@ -737,10 +771,7 @@ $_syncer
     return other.enqueue<int, void>(body);
   }
 }
-''',
-      ['await [[sync(1)]].done', 'await [[sync(1)]].value'],
-    );
-    expect(namedBodyVisits, lessThan(3 * 14));
+''', []);
   }
 
   // A group named twice at each level is taken apart once per group:
