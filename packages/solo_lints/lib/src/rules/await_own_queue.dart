@@ -88,11 +88,12 @@ class _Visitor extends SimpleAstVisitor<void> {
   @override
   void visitAwaitExpression(AwaitExpression node) => _check(node.expression);
 
-  /// A job body and the action of a waiting call are waited for through what
-  /// they return.
+  /// A job body, the action of a waiting call and a cleanup are waited for
+  /// through what they return: the job waits for its cleanup too.
   @override
   void visitFunctionExpression(FunctionExpression node) {
     if (waitingContext(node) == null &&
+        cleanupContext(node) == null &&
         !isSoloContext(jobContextOf(node, wildcard: true)?.type)) {
       return;
     }

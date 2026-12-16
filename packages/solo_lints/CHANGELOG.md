@@ -63,6 +63,12 @@
 - `await_own_queue` sees a wait in an action of a waiting call or in a cleanup
   written in parentheses, `ctx.onDispose((() async { ... }))`, positional or
   named; it kept quiet there.
+- `await_own_queue` sees a future of the own queue that a cleanup hands back
+  instead of awaiting it, `ctx.onDispose(() => close())` or
+  `dispose: (_) => save().value`: the job waits for its cleanup, and the queue
+  stood still with no warning. `discarded_outcome` is quiet on a `done` such a
+  cleanup returns where `await_own_queue` reports the wait, and reports it on
+  another controller.
 
 ## 0.4.0
 

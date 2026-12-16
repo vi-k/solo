@@ -730,6 +730,33 @@ final class Syncer extends Solo<int> {
     ['await [[ctx.join(() => sync(4).done)]]', _either],
   );
 
+  // The outcome a cleanup returns is not reported where await_own_queue
+  // reports the wait; on another controller it is. Task 26 of the tracker.
+  Future<void> test_cleanup_returns_the_outcome() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+final class Syncer extends Solo<int> {
+  Syncer() : super(0);
+
+  Job<String> sync(int item) =>
+      enqueueJob(job<int, String>((ctx) async => item.toString()));
+
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    ctx.onDispose(() => sync(1).done);
+    await ctx.join(() async => 0, dispose: (_) => sync(2).done);
+  });
+
+  late final Syncer other;
+
+  Job<void> theirs() => other.enqueue<int, void>((ctx) async {
+    ctx.onDispose(() => sync(3).done);
+  });
+}
+''',
+    ['onDispose(() => sync(3).[[done]])'],
+  );
+
   // An action in parentheses hands back the outcome the same: the wait is
   // await_own_queue's on this controller, and dropped on another. Task 29 of
   // the tracker.

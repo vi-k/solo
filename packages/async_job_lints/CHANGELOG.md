@@ -5,8 +5,8 @@
   does.
 - `discarded_outcome` asks the plugin on top a new question,
   `PluginOnTop.silencesOutcome`, about a `done` in a body that names its
-  context `_` and about a `done` a body, or an action written right in a
-  waiting call, returns, as awaited, and about it again where a statement
+  context `_` and about a `done` a body, a cleanup or an action written right
+  in a waiting call returns, as awaited, and about it again where a statement
   drops, or a body returns, the outcome such a call hands back, through nested
   waiting calls too; it reported those without asking. By default the answer is
   that of `silencesWait`. `jobContextOf`, `jobContextOfMethod` take `wildcard:`

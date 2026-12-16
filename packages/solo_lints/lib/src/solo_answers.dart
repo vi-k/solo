@@ -49,9 +49,9 @@ final class SoloAnswers extends PluginOnTop {
     }
   }
 
-  /// Where the body does not name its context or returns the `done`, only a
-  /// wait `await_own_queue` reports: awaited, for the own queue, the own
-  /// lane or the own pool, in a body queued there.
+  /// Where the body does not name its context, or the body or its cleanup
+  /// returns the `done`, only a wait `await_own_queue` reports: awaited, for
+  /// the own queue, the own lane or the own pool, in a body queued there.
   @override
   bool silencesOutcome(Expression waited, {required bool awaited}) =>
       awaited &&

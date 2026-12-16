@@ -128,10 +128,10 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
     if (!_isOutcomeFuture(returned.staticType)) return;
     if (!_returnTypesOf(body).any(_isVoid)) return;
-    // The job awaits what its body returns, and a waiting call what its
-    // action written right there returns: a plugin on top may name that wait
-    // itself.
-    if ((_isBody(body) || _isAction(body)) &&
+    // The job awaits what its body and its cleanup return, and a waiting
+    // call what its action written right there returns: a plugin on top may
+    // name that wait itself.
+    if ((_isBody(body) || _isAction(body) || _isCleanup(body)) &&
         (rule.onTop.silencesOutcome(returned, awaited: true) ||
             _handsBackSilenced(returned))) {
       return;
@@ -154,6 +154,13 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// a function like any other.
   static bool _isAction(FunctionBody body) => switch (body.parent) {
     final FunctionExpression function => waitingContext(function) != null,
+    _ => false,
+  };
+
+  /// Whether [body] is the body of a cleanup written right there,
+  /// `ctx.onDispose(() => job.done)`, which the job awaits.
+  static bool _isCleanup(FunctionBody body) => switch (body.parent) {
+    final FunctionExpression function => cleanupContext(function) != null,
     _ => false,
   };
 

@@ -753,4 +753,26 @@ Future<void> named(DeskContext ctx) async {
       'silencesOutcome(other().done, awaited: false) -> false',
     ]);
   }
+
+  // The job awaits what a cleanup written right there returns: the outcome
+  // it drops is asked about as awaited, and the plugin on top may name the
+  // wait itself. A function given to `unattended` is no cleanup. Task 26 of
+  // the tracker.
+  Future<void> test_cleanup_returns() async {
+    await assertAt(
+      '''
+$deskApi
+Future<void> named(DeskContext ctx) async {
+  ctx.onDispose(() => own().done);
+  await ctx.join(() => 1, dispose: (_) async => await other().done);
+  ctx.unattended(() => later().done);
+}
+''',
+      ['await other().[[done]])', 'unattended(() => later().[[done]])'],
+    );
+    expect(onTop.questionsIn(result.unit), [
+      'silencesOutcome(own().done, awaited: true) -> true',
+      'silencesOutcome(other().done, awaited: true) -> false',
+    ]);
+  }
 }

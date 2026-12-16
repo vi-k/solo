@@ -1340,6 +1340,41 @@ $_syncer
 }
 ''', []);
 
+  // A cleanup that hands back a future of the own queue instead of awaiting
+  // it waits for it all the same: the job waits for its cleanup. A function
+  // given to `unattended` runs on its own, and a body on another controller
+  // waits for nobody behind it. Task 26 of the tracker.
+  Future<void> test_cleanup_returns_the_future() => assertAt(
+    '''
+$_syncer
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    final early = sync(1).value;
+    ctx.onDispose(() => early);
+    ctx.onDispose(() => close());
+    ctx.onDiscard(() {
+      return sync(2).value;
+    });
+    await ctx.join(() async => 0, dispose: (_) => sync(3).value);
+    ctx.onDispose((() => sync(4).value));
+    ctx.unattended(() => sync(5).value);
+  });
+
+  late final Syncer other;
+
+  Job<void> theirs() => other.enqueue<int, void>((ctx) async {
+    ctx.onDispose(() => sync(6).value);
+  });
+}
+''',
+    [
+      'onDispose(() => [[early]])',
+      'onDispose(() => [[close()]])',
+      'return [[sync(2)]]',
+      'dispose: (_) => [[sync(3)]]',
+      '((() => [[sync(4)]]',
+    ],
+  );
+
   Future<void> test_body_returns_the_job() => assertAt(
     '''
 $_syncer
