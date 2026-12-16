@@ -1422,6 +1422,50 @@ final class Desk extends Solo<int> {
 }
 ''', []);
 
+  // Only child of SoloContext is taken for a job not started yet: each of
+  // the context starts its job at once. Task 22 of the tracker.
+  Future<void> test_solo_each_started() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+Future<int> commit() async => 1;
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  Job<void> save() => enqueue<int, void>((ctx) async {
+    final each = ctx.each<int>(Stream.value(1), (ctx, _) => ctx.join(commit));
+    await ctx.join(commit);
+    each.ignoreFailure();
+  });
+}
+''',
+    ['each.[[ignoreFailure]]()'],
+  );
+
+  // A method of a controller named child is not child of SoloContext: the
+  // job it queues is started by the queue. Task 22 of the tracker.
+  Future<void> test_controller_method_named_child() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+Future<int> commit() async => 1;
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  SoloJob<int> child() => enqueue<int, int>((ctx) => ctx.join(commit));
+
+  Future<void> save() async {
+    final step = child();
+    await commit();
+    step.ignoreFailure();
+  }
+}
+''',
+    ['step.[[ignoreFailure]]()'],
+  );
+
   // A call typed by a type parameter bounded by SoloJob makes a job the
   // queue starts, as a call typed SoloJob does. Task 23 of the tracker.
   Future<void> test_type_parameter_bounded_by_solo_job() => assertAt(
