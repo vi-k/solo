@@ -168,7 +168,10 @@ From 1.0.0 on, `async_job` follows semantic versioning: the constraint `^1.0.0`
 takes every minor and patch release, and they keep code written against 1.0.0
 working, but for the cases below. The public API is what
 `package:async_job/async_job.dart` exports; the text of error messages and of
-debug output is not part of it. A member that goes away is first marked
+debug output is not part of it. Nor is what a `Job.debug` callback does by
+calling into a job. Whatever it calls there leaves the core consistent, but
+that call, and the call that wrote the line, can work out in another order or
+with another outcome in any release. A member that goes away is first marked
 `@Deprecated` in a minor release, with the name to use instead, and is removed
 in the next major one.
 

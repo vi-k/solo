@@ -2063,12 +2063,13 @@ abstract class Solo<S extends Object> extends SoloController<S> {
   /// operation throws because a cancellation stopped it.
   static SoloUnansweredHandler? unansweredHandler;
 
-  /// Engine tracing for debugging the engine itself, of every controller;
-  /// `null` by default.
+  /// Engine tracing of every controller, for debugging; `null` by default.
   ///
   /// The queue, the state and the closing report here. The life of each job,
   /// its start, its errors, a cancellation that reaches it and its outcome, is
-  /// on [Job.debug]; to follow both sides, set both.
+  /// on [Job.debug]; to follow both sides, set both. A call the callback makes
+  /// into a controller or a job leaves the engine consistent, but its order
+  /// and outcome are outside the version promise.
   ///
   /// A job in a line here is printed the way it prints itself: a key or a
   /// `describe` that throws shows as a mark, `Job(<key threw StateError>)`,

@@ -37,6 +37,12 @@ controller and its lifecycle as well. Each job reports its start, its errors, a
 cancellation that reaches it and its outcome to `Job.debug`, the channel of the
 core; when both are set, both show.
 
+A `Solo.debug` or `Job.debug` callback is for reading the line, and it is
+called in the middle of the call that writes it. Whatever it calls into a
+controller or a job from there leaves the engine consistent, but that call, and
+the call that wrote the line, can go in another order or end another way from
+one release to the next.
+
 `ctx.log` calls nothing on the way either. Where a line costs something to
 build, log the callback that builds it, and let the level decide whether to
 call it:

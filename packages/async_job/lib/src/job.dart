@@ -139,6 +139,12 @@ abstract interface class Job<T> {
   /// [value] while nobody has started it: a wait for such a job does not end
   /// until somebody starts or cancels it.
   ///
+  /// The callback is for reading the line, and it is called in the middle of
+  /// the call that writes it. Whatever it calls into a job from there leaves
+  /// the core consistent, but such a call is outside the version promise: in
+  /// any release it, and the call that wrote the line, can go in another
+  /// order or end another way.
+  ///
   /// ```dart
   /// Job.debug = print;
   /// ```

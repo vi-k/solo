@@ -2471,30 +2471,30 @@ void main() {
         var armed = true;
         late HookedContext rootCtx;
         late ChildJob<void> first;
-        late ChildJob<void> second;
+        late HookedJob<void> second;
         late ChildJob<void> foreign;
         Object? error;
         Object? nested;
         late HookedJob<void> root;
-        Job.debug = (line) {
-          if (armed &&
-              line.startsWith('cancel') &&
-              line.contains('before start')) {
-            armed = false;
-            try {
-              rootCtx.start(second);
-            } on Object catch (e) {
-              nested = e;
-            }
-          }
-        };
-        addTearDown(() => Job.debug = null);
         runZonedGuarded(() {
           root = HookedJob<void>((ctx) async {
             first = ctx.child((_) async {
               refuse = true;
             });
-            second = ctx.child((_) async {});
+            // The refusal reads `isRunning` of the branch it turns away while
+            // the branch still stands where it was made: code of the domain
+            // that the refusal runs.
+            second = HookedJob<void>((_) async {})
+              ..readRunning = () {
+                if (armed && refuse) {
+                  armed = false;
+                  try {
+                    rootCtx.start(second);
+                  } on Object catch (e) {
+                    nested = e;
+                  }
+                }
+              };
             foreign = ctx.child((_) async {});
             rootCtx = ctx
               ..startHook = (child) {
@@ -3259,33 +3259,31 @@ void main() {
         fakeAsync((async) {
           final a = freshDoom();
           var refuse = atOnce;
-          var lines = 0;
+          var armed = true;
           late HookedContext rootCtx;
-          late ChildJob<void> turned;
+          late HookedJob<void> turned;
           late ChildJob<void> foreign;
           Object? error;
           Object? nested;
           late HookedJob<void> root;
-          Job.debug = (line) {
-            if (line.startsWith('cancel') && line.contains('before start')) {
-              lines++;
-              if (lines == (atOnce ? 1 : 2)) {
-                try {
-                  rootCtx.start(turned);
-                } on Object catch (e) {
-                  nested = e;
-                }
-              }
-            }
-          };
-          addTearDown(() => Job.debug = null);
           runZonedGuarded(() {
             root = HookedJob<void>((ctx) async {
               final first = ctx.child((_) async {
                 refuse = true;
               });
               final refused = ctx.child((_) async {});
-              turned = ctx.child((_) async {});
+              // Read by the refusal that turns it away, as in the test above.
+              turned = HookedJob<void>((_) async {})
+                ..readRunning = () {
+                  if (armed && refuse) {
+                    armed = false;
+                    try {
+                      rootCtx.start(turned);
+                    } on Object catch (e) {
+                      nested = e;
+                    }
+                  }
+                };
               foreign = ctx.child((_) async {});
               rootCtx = ctx
                 ..startHook = (child) {
@@ -3298,8 +3296,8 @@ void main() {
               try {
                 await ctx.runAll(
                   atOnce
-                      ? [turned, foreign]
-                      : [first, refused, turned, foreign],
+                      ? <ChildJob<void>>[turned, foreign]
+                      : <ChildJob<void>>[first, refused, turned, foreign],
                 );
               } on Object catch (e) {
                 error = e;

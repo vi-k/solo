@@ -399,11 +399,15 @@ takes every minor and patch release, and they keep code written against 1.0.0
 working, but for the cases below. The public API is what
 `package:solo/solo.dart` and `package:solo/listeners.dart` export; the text of
 error messages and of debug output and the frames of a stack trace are not part
-of it. `listeners.dart` is the listener list a controller notifies through, for
-a package that builds a delivery of its own on top of `solo`, as `flutter_solo`
-does; an application listens through `addListener` of its controller and does
-not need it. A member that goes away is first marked `@Deprecated` in a minor
-release, with the name to use instead, and is removed in the next major one.
+of it. Nor is what a `Solo.debug` or `Job.debug` callback does by calling into
+a controller or a job. Whatever it calls there leaves the engine consistent,
+but that call, and the call that wrote the line, can work out in another order
+or with another outcome in any release. `listeners.dart` is the listener list a
+controller notifies through, for a package that builds a delivery of its own on
+top of `solo`, as `flutter_solo` does; an application listens through
+`addListener` of its controller and does not need it. A member that goes away
+is first marked `@Deprecated` in a minor release, with the name to use instead,
+and is removed in the next major one.
 
 A minor release can add a member to a class you extend, such as `Solo`,
 `SoloLanes` or `SoloObserver`, and a member of the same name in your own code

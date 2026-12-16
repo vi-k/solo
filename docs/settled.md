@@ -1925,6 +1925,20 @@ and `ifCancelled` do not warn about overwriting and never did: the warning is
 about `emit`. (2026-12-10;
 `2026-12-10-solo-debug-line-close-and-overwrite-report.md`, review, finding 3.)
 
+**199. What a debug callback does by calling the API is outside the version
+promise, and it leaves the engine consistent.** The `Solo.debug` and
+`Job.debug` lines are written synchronously in the middle of the call that
+writes them: `enqueueJob`, `close`, `cancelAll`, a write of the state, a step
+of the pump, the start, cancellation and end of a job. Each line is said once
+the call has written what a nested call reads, so whatever a callback calls
+there leaves the engine consistent: `debug_reentry_test.dart` of `solo` and the
+tests of the channel in `debug_test.dart` of the core hold it. The order and
+the outcome of that call and of its own are not promised: the “Versions”
+sections of both READMEs, the dartdoc of both callbacks, `doc/diagnostics.md`
+of `solo` and `doc/error-rules.md` of the core say so. Decisions 177, 178, 179
+and 190 rest on the same ground. The owner's decision. (2026-12-14;
+`2026-12-12-project-review.md`, architecture N3; tasks 8 and 19.)
+
 **191. A branch of `runAll` cancelled before anyone ran it does not move an
 engine's refusal of a later branch to the call.** In
 `runAll([cancelled, foreign])` the cancelled branch counts as started, so the

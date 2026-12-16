@@ -128,11 +128,15 @@ final class _ThenJob<T, R> extends JobBase<R> {
   @override
   void finish(Outcome<R> outcome) {
     if (_waitingForSource && outcome is Cancelled) {
-      if (_pendingCancel != null) return;
+      if (_pendingCancel != null) {
+        _sayCancelledBeforeStart();
+        return;
+      }
       // Mark first: listeners synchronously forward cancellation in both
       // directions and may immediately come back to this job. Keep waiting
       // for the source; only the signal, never the wait, travels backwards.
       _pendingCancel = outcome;
+      _sayCancelledBeforeStart();
       _markCancelled(outcome);
       return;
     }

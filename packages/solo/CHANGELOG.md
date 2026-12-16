@@ -36,6 +36,10 @@
   promise can differ by a microtask.
 - [Cancellation](doc/cancellation.md) says that a minified build for the web
   prints the type in `is not Ready` as a label such as `minified:du`.
+- The README, the dartdoc of `Solo.debug` and the diagnostics page say that
+  whatever a `Solo.debug` or `Job.debug` callback calls into a controller or a
+  job leaves the engine consistent, and that the order and the outcome of such
+  a call are not part of the version promise.
 
 ## 2.2.1
 

@@ -410,6 +410,112 @@ void main() {
     });
   });
 
+  // Each line below is said after the job has written what a call from the
+  // channel reads. Task 19 of the tracker.
+  test('a start from the channel on the line of a cancellation before start '
+      'finds the job over', () {
+    var ran = false;
+    Object? refused;
+    fakeAsync((async) {
+      final job = Job.deferred<void>(key: 'job', (ctx) async => ran = true);
+      Job.debug = (message) {
+        if (message.contains('before start')) {
+          try {
+            job.start();
+          } on Object catch (error) {
+            refused = error;
+          }
+        }
+      };
+      job.cancel().ignore();
+      async.flushTimers();
+      expect(
+        job.outcome,
+        isA<Cancelled>().having((c) => c.started, 'started', isFalse),
+      );
+    });
+    expect(ran, isFalse, reason: 'a job dropped before start does not run');
+    expect(refused, isA<StateError>());
+  });
+
+  test('a cancellation from the channel on the line of the cleanups pending '
+      'finds the job over', () {
+    fakeAsync((async) {
+      final job = ProbeJob<int>((ctx) async {
+        ctx.onDispose(() {});
+        await ctx.abandonable(() => delay(1000));
+        return 0;
+      })..launch();
+      async.elapse(const Duration(milliseconds: 10));
+      Job.debug = (message) {
+        if (message.contains('cleanups pending')) {
+          job.cancel().ignore();
+        }
+      };
+      job
+        ..drop(const Done(7))
+        ..ignoreFailure();
+      async.flushTimers();
+      expect(job.outcome, const Done(7));
+      expect(job.isCancelled, isFalse, reason: 'it ended with a value');
+    });
+  });
+
+  test('a release from the channel on the line of a dropped deadline finds '
+      'the deadline gone', () {
+    var discarded = false;
+    late Job<int> job;
+    fakeAsync((async) {
+      final release = Completer<void>.sync();
+      final body = Completer<int>();
+      final stop = Job.deferred<void>(key: 'stop', (_) async {})
+        ..whenCancelled((_) => release.complete());
+      Job.debug = (message) {
+        if (message.contains('held until the step ends')) {
+          body.complete(7);
+        }
+        if (message.contains('drops the deadline')) {
+          stop.cancel().ignore();
+        }
+      };
+      job = Job<int>(key: 'work', timeout: const Duration(milliseconds: 10), (
+        ctx,
+      ) async {
+        ctx.onDiscard(() => discarded = true);
+        ctx.uncancellable(() => release.future).ignore();
+        return body.future;
+      });
+      async.flushTimers();
+    });
+    expect(
+      job.outcome,
+      isA<Done<int>>().having((done) => done.value, 'value', 7),
+    );
+    expect(discarded, isFalse, reason: 'the value was not given up');
+  });
+
+  test('a continuation waiting for its source says the cancellation it '
+      'takes at once', () {
+    final lines = <String>[];
+    fakeAsync((async) {
+      final release = Completer<int>();
+      final source = Job.deferred<int>(key: 'src', (_) => release.future)
+        ..start();
+      final link = source.then<int>((_, value) => value, key: 'link');
+      async.flushMicrotasks();
+      Job.debug = lines.add;
+      link.cancel().ignore();
+      // Said as the continuation takes each cancellation, before its source
+      // ends: the one the source sends back gets its line too, as before.
+      expect(lines.where((line) => line.contains('before start')), [
+        'cancel Job(link: then) before start: Cancelled(manual)',
+        'cancel Job(link: then) before start: Cancelled(chain)',
+      ]);
+      release.complete(1);
+      async.flushTimers();
+    });
+  });
+
   test('the line counts them, and a job that keeps them gets no line', () {
     final handedOver = <String>[];
     final ranThem = <String>[];

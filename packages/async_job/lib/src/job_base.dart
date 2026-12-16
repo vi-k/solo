@@ -403,6 +403,10 @@ abstract class JobBase<T> implements Job<T> {
   JobStatus _status = JobStatus.created;
   Outcome<T>? _outcome;
   Cancelled? _pendingCancel;
+
+  /// The cancellation [cancelWith] drops a job with before it started, until
+  /// [finish] says the line of it.
+  Cancelled? _cancelledBeforeStart;
   bool _bodyEnded = false;
 
   /// Whether [error] cannot be held weakly: a string, a number, a boolean,
@@ -957,7 +961,10 @@ abstract class JobBase<T> implements Job<T> {
       case JobStatus.finished:
         return;
       case JobStatus.created:
-        _debug(() => 'cancel $this before start: $cancelled');
+        // Said by `finish`, once the job is over: a call from the channel
+        // on this line would find it still `created`, and a `start()` there
+        // would run the body of a job that ends as never started.
+        _cancelledBeforeStart = cancelled;
         finish(withStarted(false));
       case JobStatus.running:
         if (_pendingCancel != null) {
@@ -1432,15 +1439,27 @@ abstract class JobBase<T> implements Job<T> {
     _timeoutTimer = null;
     final held = _heldCancel;
     if (held != null && _isOwnTimeout(held)) {
+      _heldCancel = _heldBehindTimeout;
+      _heldBehindTimeout = null;
       // The trace said the deadline was held until the step ends, so it says
-      // the deadline never landed.
+      // the deadline never landed -- once it is gone: a section the channel
+      // lets go of here must not hand it in.
       _debug(
         () =>
             '$this drops the deadline a section held, along with its timer: '
             '$held',
       );
-      _heldCancel = _heldBehindTimeout;
-      _heldBehindTimeout = null;
+    }
+  }
+
+  /// Says the line of the cancellation [cancelWith] dropped this job with
+  /// before it started, once the job has taken it: [finish] once the job is
+  /// over, or a continuation that takes it while it waits for its source.
+  void _sayCancelledBeforeStart() {
+    final cancelled = _cancelledBeforeStart;
+    if (cancelled != null) {
+      _cancelledBeforeStart = null;
+      _debug(() => 'cancel $this before start: $cancelled');
     }
   }
 
@@ -1501,16 +1520,7 @@ abstract class JobBase<T> implements Job<T> {
         ? outcome
         : (_pendingCancel ?? outcome);
     final replaced = identical(decided, outcome) ? null : outcome;
-    if (replaced != null) {
-      _debug(
-        () =>
-            '$this was finished as $replaced and ends $decided: '
-            'the cancellation it accepted decides',
-      );
-    }
-    if (_cleanups.isNotEmpty) {
-      _debug(() => '$this finished with ${_cleanups.length} cleanups pending');
-    }
+    final pending = _cleanups.length;
     _outcome = decided;
     _status = JobStatus.finished;
     // A value a branch of a group is handed by hand, if it is the outcome: a
@@ -1520,6 +1530,21 @@ abstract class JobBase<T> implements Job<T> {
     // stores, before any code that is not the core's runs.
     if (decided is Done) {
       _failureWentToGroup = _hold?.takeFailure() ?? false;
+    }
+    // The lines of the end are said from here on, once the job is over: the
+    // channel is the caller's code, and a call it makes on a line said before
+    // the stores above would find the job running -- a `cancel()` there would
+    // leave it cancelled and `Done` at the same time.
+    _sayCancelledBeforeStart();
+    if (replaced != null) {
+      _debug(
+        () =>
+            '$this was finished as $replaced and ends $decided: '
+            'the cancellation it accepted decides',
+      );
+    }
+    if (pending > 0) {
+      _debug(() => '$this finished with $pending cleanups pending');
     }
     // A section the body walked away from may still hold a cancellation;
     // it would land on a job that is over, which drops it. The trace said

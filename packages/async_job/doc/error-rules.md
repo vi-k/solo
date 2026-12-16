@@ -138,6 +138,11 @@ hears each failure inside it on its own. The channel is one for all the jobs of
 the app and speaks to whoever reads the console. The app hears what it has to
 act on through an observer.
 
+A `Job.debug` callback is for reading the line, and it is called in the middle
+of the call that writes it. Whatever it calls into a job from there leaves the
+core consistent, but that call, and the call that wrote the line, can go in
+another order or end another way from one release to the next.
+
 ## Several failures in one error
 
 A job hands `ctx.unattended` two operations awaited together. `saveDraft` fails
