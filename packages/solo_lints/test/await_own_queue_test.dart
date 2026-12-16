@@ -1307,6 +1307,34 @@ $_syncer
     ['await [[close()]]'],
   );
 
+  // A wait in a cleanup is told apart: a cleanup takes no child, so the
+  // advice there is not ctx.run, which would trade the deadlock for a
+  // StateError. A wait in the body keeps the advice. Task 26 of the tracker,
+  // finding 10 of its review.
+  Future<void> test_cleanup_advice() {
+    const code =
+        '''
+$_syncer
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    ctx.onDispose(() async {
+      await sync(1).value;
+    });
+    await ctx.join(() async => 0, dispose: (_) => sync(2).value);
+    await sync(3).value;
+  });
+}
+''';
+    const advice = {
+      'sync(1)': "Don't wait for 'sync' in a cleanup",
+      'sync(2)': "Don't wait for 'sync' in a cleanup",
+      'sync(3)': "Run the job with 'ctx.run' instead of the queue",
+    };
+    return assertDiagnostics(code, [
+      for (final MapEntry(key: span, value: text) in advice.entries)
+        lint(code.indexOf(span), span.length, correctionContains: text),
+    ]);
+  }
+
   // An action and a cleanup in parentheses wait all the same: positional and
   // named, one level of parentheses or more. Task 29 of the tracker.
   Future<void> test_parenthesized_action_and_cleanup() => assertAt(

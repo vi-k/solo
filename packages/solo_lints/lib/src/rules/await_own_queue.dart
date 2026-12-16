@@ -50,6 +50,19 @@ class AwaitOwnQueue extends MultiAnalysisRule {
     uniqueName: 'LintCode.await_own_queue_pool',
   );
 
+  /// The diagnostic for a wait for the own queue, lane or pool in a cleanup
+  /// of the job, which the job waits for and where `ctx.run` is refused.
+  static const LintCode cleanupCode = LintCode(
+    'await_own_queue',
+    "'{0}' waits for the running job, and the running job waits for this "
+        "cleanup, which waits for '{0}'.",
+    correctionMessage:
+        "Don't wait for '{0}' in a cleanup: start it there without waiting "
+        "for it, or run it with 'ctx.run' before the body ends.",
+    severity: DiagnosticSeverity.WARNING,
+    uniqueName: 'LintCode.await_own_queue_cleanup',
+  );
+
   /// Creates the rule.
   AwaitOwnQueue()
     : super(
@@ -65,7 +78,12 @@ class AwaitOwnQueue extends MultiAnalysisRule {
   int steps = 0;
 
   @override
-  List<DiagnosticCode> get diagnosticCodes => const [code, laneCode, poolCode];
+  List<DiagnosticCode> get diagnosticCodes => const [
+    code,
+    laneCode,
+    poolCode,
+    cleanupCode,
+  ];
 
   @override
   void registerNodeProcessors(
@@ -146,6 +164,16 @@ class _Visitor extends SimpleAstVisitor<void> {
     // that made it lines before; so is a group held in one, once.
     final at = held ? wait.at : (queued.held ? node : call);
     if (held) wait.reported = true;
+    // A cleanup takes no child: the advice to run the job with ctx.run
+    // there would trade the deadlock for a StateError.
+    if (_inCleanup(node)) {
+      rule.reportAtNode(
+        at,
+        diagnosticCode: AwaitOwnQueue.cleanupCode,
+        arguments: [name],
+      );
+      return;
+    }
     // close and cancelAll wait for every lane, not only for this one.
     if (lane == null || !queued.job) {
       rule.reportAtNode(
@@ -165,6 +193,19 @@ class _Visitor extends SimpleAstVisitor<void> {
       );
     }
   }
+}
+
+/// Whether [node] is in a cleanup of the job whose body is around it: in a
+/// function given to `onDispose`, `onDiscard`, `dispose:` or `discard:`
+/// before the body, an action of a waiting call in between included.
+bool _inCleanup(AstNode node) {
+  for (var at = node.parent; at != null; at = at.parent) {
+    if (at is MethodDeclaration) return false;
+    if (at is! FunctionExpression) continue;
+    if (jobContextOf(at, wildcard: true) != null) return false;
+    if (cleanupContext(at) != null) return true;
+  }
+  return false;
 }
 
 /// One wait the rule checks: the expression waited for, where a group held in
