@@ -16,6 +16,10 @@ decision N”.
   the guard, Minor, and is fixed (2026-12-14). The user of the package sees
   nothing, but the maintainer gets a red check or gate without a fault and
   spends a run and a look on it.
+- A design decision of a lint that misses a warning the agreed requirements
+  promise, gives a false one, or offers a quick fix that does not compile, is a
+  defect of the design (2026-12-16): the user loses a warning or gets a wrong
+  one, as from the same fault in the code.
 
 ## Not a defect
 
@@ -23,3 +27,7 @@ decision N”.
   preview stay, the command works again once the platform recovers — and whose
   error goes to the zone with no sign on the screen (2026-12-13). The user
   loses a hint, not a thing they had.
+- A design decision that sets the result right, so that a test can check it,
+  but does not say how the code reaches it — the branch of the analysis, the
+  place of the report (2026-12-16). The choice is left to the implementation,
+  and the tests hold the result.
