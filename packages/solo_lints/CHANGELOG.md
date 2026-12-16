@@ -35,10 +35,10 @@
   `await_own_queue` only where it reports the wait: awaited, in a body queued
   there. A job or a group with a job of the own queue awaited in a body that
   `await_own_queue` does not see queued there, as in a body of another
-  controller, of a core job or one that takes a `JobContext`, is reported as
-  any other wait, an element under `if` or `for` included; so is an outcome of
-  the own queue that nothing awaits. Before, a single job of the own queue of a
-  `Solo` was left alone in any body, awaited or not.
+  controller or of a core job, is reported as any other wait, an element under
+  `if` or `for` included; so is an outcome of the own queue that nothing
+  awaits. Before, a single job of the own queue of a `Solo` was left alone in
+  any body, awaited or not.
 - `outcome_after_await` takes a call typed by a type parameter bounded by
   `SoloJob` for a job the queue starts.
 - `outcome_after_await` takes a child of `ctx.child` in a body of solo for one

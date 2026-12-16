@@ -98,6 +98,15 @@ $_syncer
   Job<void> core() => Job<void>((JobContext ctx) async {
     await sync(5).value;
   });
+
+  Job<void> nested() => enqueue<int, void>((JobContext ctx) async {
+    Job<void>((JobContext c) async {
+      await sync(8).value;
+    });
+    Job<void>((c) async {
+      await sync(9).value;
+    });
+  });
 }
 ''',
     [
