@@ -55,8 +55,8 @@ abstract class RuleTest extends AnalysisRuleTest {
       }
     }
     super.setUp();
-    // The SDK of the analyzer tests has no `wait` on lists and records: it
-    // gets the extensions of dart:async here.
+    // The SDK of the analyzer tests has no `wait` on lists and records and no
+    // `ignore` on a future: it gets the extensions of dart:async here.
     final async = getFile(convertPath('/sdk/lib/async/async.dart'));
     async.writeAsStringSync('${async.readAsStringSync()}$_waitExtensions');
   }
@@ -85,8 +85,13 @@ abstract class RuleTest extends AnalysisRuleTest {
   }
 }
 
-/// The `wait` extensions of dart:async, as the SDK declares them.
+/// The `wait` extensions of dart:async, as the SDK declares them, and the
+/// `ignore` of a future.
 const _waitExtensions = r'''
+
+extension FutureIgnore<T> on Future<T> {
+  void ignore() {}
+}
 
 extension FutureIterable<T> on Iterable<Future<T>> {
   Future<List<T>> get wait => Future.wait(this);

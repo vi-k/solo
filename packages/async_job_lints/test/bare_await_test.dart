@@ -282,6 +282,24 @@ class Host {
 }
 ''', []);
 
+  // The value of a started child taken early and held with `..ignore()`, as
+  // the advice of outcome_after_await writes it, is the child's all the
+  // same. Task 33 of the tracker.
+  Future<void> test_child_value_held_with_ignore() => assertAt('''
+$_api
+final job = Job<void>((ctx) async {
+  final rows = ctx.child((c) => c.join(commit));
+  ctx.start(rows);
+  final value = rows.value..ignore();
+  await ctx.join(commit);
+  await value;
+  final counting = ctx.each(ticks(), (c, tick) => c.join(commit));
+  final count = counting.value..ignore();
+  await ctx.join(commit);
+  await count;
+});
+''', []);
+
   Future<void> test_child_replaced_after_start() => assertAt(
     '''
 $_api

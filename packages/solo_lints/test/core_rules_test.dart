@@ -1628,6 +1628,13 @@ final class Desk extends Solo<int> {
     await ctx.join(commit);
     child.ignoreFailure();
   });
+
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    final child = ctx.child<int>((ctx) => ctx.join(commit));
+    await ctx.run(child);
+    await ctx.join(commit);
+    child.ignoreFailure();
+  });
 }
 ''',
     ['child.[[ignoreFailure]]()'],

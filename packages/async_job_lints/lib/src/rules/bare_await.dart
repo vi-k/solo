@@ -374,6 +374,9 @@ class _Waits {
         return _handsOverContext(node.argumentList);
       case ConditionalExpression():
         return through(node.thenExpression) && through(node.elseExpression);
+      // A cascade is its target: `child.value..ignore()`.
+      case CascadeExpression():
+        return through(node.target);
       case PropertyAccess():
         return _property(node.realTarget, node.propertyName.name);
       case PrefixedIdentifier():

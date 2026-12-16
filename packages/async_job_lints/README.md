@@ -401,14 +401,15 @@ child handed to `ctx.run` the rule no longer follows, as any argument below. A
 `SoloJob` of solo is a `ChildJob` too, and solo_lints takes it for a job the
 queue starts, so the waits after its declaration count, unless `job(...)` of
 the controller, a lane or a pool made it, or `ctx.child` in a body of solo:
-such a job is taken as any `ChildJob` not started yet. A `late` job is made at
-the first read of its variable, so for it only a wait after that read counts;
-when the rule cannot tell that the read runs, as inside a branch, after `&&`,
-`||` or `??`, behind `?.` or `?[` or in another `late` initializer, it does not
-report the job. `await job.cancel()` of the job itself is not such a wait: its
-future ends before the failure is answered for. The members that do not observe
-the job, such as `outcome`, `isRunning`, `cancel()`, `whenFinished` and
-`start()`, do not stop the search. Any other use first, as an argument,
+such a job is taken as any `ChildJob` not started yet. A `late` job that runs
+at once is made at the first read of its variable, so for it only a wait after
+that read counts; when the rule cannot tell that the read runs, as inside a
+branch, after `&&`, `||` or `??`, behind `?.` or `?[` or in another `late`
+initializer, it does not report the job. A `late` `ChildJob` is followed from
+its start, as any other. `await job.cancel()` of the job itself is not such a
+wait: its future ends before the failure is answered for. The members that do
+not observe the job, such as `outcome`, `isRunning`, `cancel()`, `whenFinished`
+and `start()`, do not stop the search. Any other use first, as an argument,
 `ctx.run(job)` included, an assignment, a return, an element of a collection or
 a variable captured by a closure, hands the job to code the rule does not
 follow, and the rule is quiet.

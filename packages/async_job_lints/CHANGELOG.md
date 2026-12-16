@@ -3,7 +3,9 @@
 - `outcome_after_await` takes `ctx.start(child)` of a job context for the start
   of the child, as `start()` of a job of `Job.deferred`: the waits after the
   call count. Before, it took the child handed there for one it no longer
-  follows and kept quiet.
+  follows and kept quiet. `bare_await` takes a cascade for its target, so the
+  value of a child held as `final value = child.value..ignore();`, as the
+  advice of `outcome_after_await` writes it, is waited for through the context.
 - `waitingContext` and `cleanupContext` take an action or a cleanup a condition
   picks, `ctx.join(quick ? () => a() : () => b())`, as they take it given
   alone. `catch_without_check` and `outcome_after_await` took such an action

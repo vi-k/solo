@@ -216,10 +216,21 @@ final notYet = Job<void>((ctx) async {
 final run = Job<void>((ctx) async {
   final child = ctx.child<int>((c) => c.join(commit));
   await ctx.run(child);
+  await ctx.join(commit);
   child.ignoreFailure();
 });
+
+final cascade = Job<void>((ctx) async {
+  final kid = ctx.child<int>((c) => c.join(commit));
+  ctx..start(kid);
+  await ctx.join(commit);
+  kid.ignoreFailure();
+});
 ''',
-    ['child.[[ignoreFailure]]();\n});\n\nfinal notYet'],
+    [
+      'child.[[ignoreFailure]]();\n});\n\nfinal notYet',
+      'kid.[[ignoreFailure]]()',
+    ],
   );
 
   Future<void> test_started_later() => assertAt(
