@@ -28,6 +28,9 @@ decision N”.
   confirmed by a measure (2026-12-16): a count of steps or a time against the
   depth of the code. A walk of the whole file without a measured harm stays as
   decisions 118 and 125 leave it.
+- A public dartdoc that says wrongly when a rule asks the plugin on top, while
+  the rule itself behaves right, is a defect, Minor (2026-12-16): the author of
+  another plugin builds the answers on that text.
 
 ## Not a defect
 
