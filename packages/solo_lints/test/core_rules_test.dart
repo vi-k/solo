@@ -176,12 +176,11 @@ final class Feed extends SoloLanes<int> {
 
   // A wait for the own queue of a Solo is left to await_own_queue only where
   // it reports it, from a body queued here: from a body of another
-  // controller, of a core job or one that takes a JobContext, bare_await
-  // reports it. Task 30 of the tracker; 0.2.0 left it alone in any body.
-  Future<void> test_own_queue_from_bodies_not_queued_here() => assertAt(
-    _ownQueueElsewhere,
-    ['[[await]] close()', '[[await]] close()', '[[await]] close()'],
-  );
+  // controller or of a core job, bare_await reports it. Task 30 of the
+  // tracker; 0.2.0 left it alone in any body. A body given to enqueue here
+  // that types its context as a JobContext is queued here: task 35.
+  Future<void> test_own_queue_from_bodies_not_queued_here() =>
+      assertAt(_ownQueueElsewhere, ['[[await]] close()', '[[await]] close()']);
 
   // From a body of another controller a job of the own queue is reported
   // however it is waited: through its value, and through a done held in a
@@ -499,9 +498,9 @@ final class Desk extends Solo<int> with SoloStream<int> {
 }
 ''';
 
-/// Waits for the own queue of a `Solo` from bodies it does not queue: one
-/// given to another controller, one of a core job and one that takes a
-/// `JobContext`.
+/// Waits for the own queue of a `Solo` from bodies it does not queue, one
+/// given to another controller and one of a core job, and from one it does:
+/// given to `enqueue` here, while it takes a `JobContext`.
 const _ownQueueElsewhere = '''
 import 'package:solo/solo.dart';
 
@@ -1041,9 +1040,10 @@ final class Desk extends Solo<int> {
   );
 
   // Bodies await_own_queue does not see queued here: one given to another
-  // controller, one of a core job and one that takes a JobContext. The
-  // outcome they drop is reported. Task 30 of the tracker; 0.2.0 left it
-  // alone.
+  // controller and one of a core job. The outcome they drop is reported. Task
+  // 30 of the tracker; 0.2.0 left it alone. The body given to enqueue here
+  // that takes a JobContext is queued here, and its wait is await_own_queue's:
+  // task 35.
   Future<void> test_own_queue_from_bodies_not_queued_here() => assertAt(
     '''
 import 'package:solo/solo.dart';
@@ -1072,7 +1072,7 @@ final class Desk extends Solo<int> {
   });
 }
 ''',
-    ['await save().[[done]]', 'await save().[[done]]', 'await save().[[done]]'],
+    ['await save().[[done]]', 'await save().[[done]]'],
   );
 
   // A local function with a context of its own named `_`, given to another
@@ -1154,12 +1154,7 @@ final class Desk extends Solo<int> {
   });
 }
 ''',
-    [
-      '    save().[[done]]',
-      'await save().[[done]]',
-      'await save().[[done]]',
-      'await save().[[done]]',
-    ],
+    ['    save().[[done]]', 'await save().[[done]]', 'await save().[[done]]'],
   );
 }
 

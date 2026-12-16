@@ -1,5 +1,10 @@
 ## Unreleased
 
+- `await_own_queue` sees a body of this controller that types its context as a
+  `JobContext`, `(JobContext ctx) async { … }` given right there to `enqueue`
+  say: the place it is given to decides where it runs. It took such a body for
+  one it does not know, and `bare_await` and `discarded_outcome` advised there
+  a wait that hangs the queue the same.
 - `await_own_queue` sees a wait in a body that names its context `_`, and
   `discarded_outcome` there, and on a `done` a body returns, is quiet only
   where `await_own_queue` reports the wait.

@@ -112,7 +112,7 @@ class _Visitor extends SimpleAstVisitor<void> {
   void visitFunctionExpression(FunctionExpression node) {
     if (waitingContext(node) == null &&
         cleanupContext(node) == null &&
-        !isSoloContext(jobContextOf(node, wildcard: true)?.type)) {
+        jobContextOf(node, wildcard: true) == null) {
       return;
     }
     returnedValues(node.body).forEach(_check);
@@ -121,7 +121,7 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// A job body written as a method too.
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
-    if (!isSoloContext(jobContextOfMethod(node, wildcard: true)?.type)) {
+    if (jobContextOfMethod(node, wildcard: true) == null) {
       return;
     }
     returnedValues(node.body).forEach(_check);

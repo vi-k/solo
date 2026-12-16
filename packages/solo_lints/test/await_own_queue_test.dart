@@ -60,6 +60,55 @@ $_syncer
 }
 ''', []);
 
+  // A body that types its context as a JobContext runs where it is given:
+  // given right there to enqueue here, to child of a body queued here, or as
+  // a method given to enqueue, its wait for the own queue is a deadlock, and
+  // so is the job it hands back. A
+  // core job and a body given to another controller are not queued here.
+  // Task 35 of the tracker.
+  Future<void> test_body_taking_a_job_context() => assertAt(
+    '''
+$_syncer
+  late final Syncer other;
+
+  Job<void> plain() => enqueue<int, void>((JobContext ctx) async {
+    await sync(1).value;
+    await ctx.run(ctx.child((JobContext child) async {
+      await sync(2).value;
+    }));
+  });
+
+  Future<void> _step(JobContext ctx) async {
+    await sync(3).value;
+  }
+
+  Job<void> named() => enqueue<int, void>(_step);
+
+  Job<void> handed() =>
+      enqueue<int, void>((JobContext ctx) async => sync(6).done);
+
+  Future<void> _hand(JobContext ctx) async => sync(7).done;
+
+  Job<void> handedNamed() => enqueue<int, void>(_hand);
+
+  Job<void> relay() => other.enqueue<int, void>((JobContext ctx) async {
+    await sync(4).value;
+  });
+
+  Job<void> core() => Job<void>((JobContext ctx) async {
+    await sync(5).value;
+  });
+}
+''',
+    [
+      'await [[sync(1)]]',
+      'await [[sync(2)]]',
+      'await [[sync(3)]]',
+      '=> [[sync(6)]]',
+      '=> [[sync(7)]]',
+    ],
+  );
+
   // A job of the own queue held in a final variable, an early future of it,
   // and jobs waited for together: the rule reports a wait it sees, at the
   // wait, and leaves a job the body may start itself and a wait that an
