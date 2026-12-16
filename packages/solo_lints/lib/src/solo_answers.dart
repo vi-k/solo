@@ -19,11 +19,21 @@ final class SoloAnswers extends PluginOnTop {
   /// A wait in a body `await_own_queue` does not see queued there, a body of
   /// another controller say, and an outcome nothing awaits are left to the
   /// rules that ask. `silencesOutcome` gets the same answer.
+  ///
+  /// A condition, `flag ? save(1).done : save(2).done`, written there or held
+  /// in a final variable of the job, is silenced when a branch of it is:
+  /// `await_own_queue` reports that branch.
   @override
-  bool silencesWait(Expression waited, {required bool awaited}) =>
-      awaited &&
-      queuedBodyOf(waited) != null &&
-      queueLaneOf(waited) == QueueLane.own;
+  bool silencesWait(Expression waited, {required bool awaited}) {
+    final node = heldCondition(waited) ?? waited.unParenthesized;
+    if (node is ConditionalExpression) {
+      return silencesWait(node.thenExpression, awaited: awaited) ||
+          silencesWait(node.elseExpression, awaited: awaited);
+    }
+    return awaited &&
+        queuedBodyOf(node) != null &&
+        queueLaneOf(node) == QueueLane.own;
+  }
 
   /// `emit`, `state` and `stateAs` of a `SoloContext`; a `state` declared
   /// again by a subtype of `SoloContext` counts too.

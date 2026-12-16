@@ -1,10 +1,13 @@
 ## Unreleased
 
 - `await_own_queue` sees a wait for the own queue in a branch of a condition,
-  `await (flag ? save(1).value : save(2).value)` and the same handed back by a
-  cleanup, an action or a cleanup a condition picks, and a cleanup registered
-  from `onCancel` or from `unattended` work that is not `async`: the job waits
-  for that cleanup too.
+  `await (flag ? save(1).value : save(2).value)`, the same held in a final
+  variable of the job or handed back by a cleanup, an action or a cleanup a
+  condition picks, and a cleanup registered from `onCancel`, from `onCancel:`
+  of `join` or from `unattended` work that is not `async`, nested in each other
+  too: the job waits for that cleanup as well. `bare_await` and
+  `discarded_outcome` keep quiet on such a condition, as on any wait
+  `await_own_queue` reports.
 - `await_own_queue` sees a body of this controller that types its context as a
   `JobContext`, `(JobContext ctx) async { … }` given right there to `enqueue`
   say: the place it is given to decides where it runs. It took such a body for

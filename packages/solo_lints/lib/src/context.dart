@@ -216,6 +216,21 @@ QueueLane _laneAgainst(Element lane, AstNode waited) {
   return null;
 }
 
+/// The condition a final local variable [waited] holds, `final task = flag ?
+/// sync(1).done : sync(2).done;` and then `await task`, when it is written in
+/// the text of the job that waits, as [queueWaitOf] takes a held call: each
+/// of its branches is waited for.
+ConditionalExpression? heldCondition(Expression waited) {
+  final node = waited.unParenthesized;
+  if (node is! SimpleIdentifier) return null;
+  final value = finalLocalValue(node)?.unParenthesized;
+  if (value is! ConditionalExpression) return null;
+  for (final body in _bodiesOfTheJob(waited)) {
+    if (_encloses(body, value)) return value;
+  }
+  return null;
+}
+
 /// The job bodies whose job runs [node]: the nearest function or method with
 /// a job context around it and, while a body is a literal run right there as
 /// a child of the body around, the body around. The walk goes out through
@@ -711,23 +726,41 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
     // work that runs right at the call, is the job's all the same: the job
     // waits for it. Anything else in such a callback the job does not wait
     // for.
+    // The cleanup stays the job's through callbacks nested in each other,
+    // `onCancel(() => ctx.unattended(() { ctx.onDispose(...); }))`.
     final registering = fromCleanup ? _registeringCallback(at) : null;
     if (registering == null) return null;
     crossed.add(registering);
-    fromCleanup = false;
   }
   return null;
 }
 
-/// The context [callback] is given to as `onCancel(...)`, or as
-/// `unattended(...)` when it runs to its end at the call: not `async`.
+/// The context [callback] is given to as `onCancel(...)`, as `onCancel:` of
+/// its `join`, or as `unattended(...)` when it runs to its end at the call:
+/// not `async`. Parentheses around [callback] and a condition that picks it
+/// change nothing.
 Element? _registeringCallback(FunctionExpression callback) {
-  final list = callback.unParenthesized.parent;
-  if (list is! ArgumentList || firstPositional(list) != callback) return null;
+  AstNode given = callback;
+  var at = callback.parent;
+  while (at is ParenthesizedExpression ||
+      (at is ConditionalExpression && at.condition != given)) {
+    given = at!;
+    at = at.parent;
+  }
+  // A named argument is the node between the value and the list.
+  final list = at is ArgumentList ? at : at?.parent;
+  if (list is! ArgumentList) return null;
   final call = list.parent;
   if (call is! MethodInvocation) return null;
   final ctx = contextNamed(call.realTarget);
   if (ctx == null) return null;
+  if (!identical(at, list)) {
+    return namedValue(list, 'onCancel') == given &&
+            callsOn(call, ctx, const {'join'})
+        ? ctx
+        : null;
+  }
+  if (firstPositional(list) != given) return null;
   if (callsOn(call, ctx, const {'onCancel'})) return ctx;
   return callsOn(call, ctx, const {'unattended'}) &&
           !callback.body.isAsynchronous

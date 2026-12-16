@@ -62,8 +62,23 @@ class _Visitor extends SimpleAstVisitor<void> {
       final value = argumentValue(argument);
       final ctx = cleanupContext(value);
       if (ctx == null) continue;
-      functionOf(value)?.body.accept(_Cleanup(rule, ctx));
+      for (final function in _picked(value)) {
+        function.body.accept(_Cleanup(rule, ctx));
+      }
     }
+  }
+
+  /// The functions [value] gives: itself, or each branch of a condition
+  /// that picks one, `flag ? () => a() : () => b()`.
+  static Iterable<FunctionExpression> _picked(Expression value) sync* {
+    final node = value.unParenthesized;
+    if (node is ConditionalExpression) {
+      yield* _picked(node.thenExpression);
+      yield* _picked(node.elseExpression);
+      return;
+    }
+    final function = functionOf(value);
+    if (function != null) yield function;
   }
 }
 

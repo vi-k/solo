@@ -86,23 +86,37 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// Whether [dropped] is a waiting call that hands back what its action,
   /// written right there, returns, `ctx.join(() => job.done)`, and a plugin
   /// on top names the wait for each value the action returns, or each is
-  /// such a call itself.
+  /// such a call itself. A condition that picks the action, `ctx.join(flag ?
+  /// () => a.done : () => b.done)`, asks the same of each branch.
   bool _handsBackSilenced(Expression dropped) {
     if (dropped is! MethodInvocation) return false;
-    final action = firstPositional(dropped.argumentList)?.unParenthesized;
-    if (action is! FunctionExpression || waitingContext(action) == null) {
-      return false;
-    }
-    final values = returnedValues(action.body);
-    return values.isNotEmpty &&
-        values.every((value) {
-          var returned = value.unParenthesized;
-          if (returned is AwaitExpression) {
-            returned = returned.expression.unParenthesized;
-          }
-          return rule.onTop.silencesOutcome(returned, awaited: true) ||
-              _handsBackSilenced(returned);
-        });
+    final given = firstPositional(dropped.argumentList);
+    final actions = given == null ? null : _actionsIn(given);
+    if (actions == null) return false;
+    return actions.every((action) {
+      if (waitingContext(action) == null) return false;
+      final values = returnedValues(action.body);
+      return values.isNotEmpty &&
+          values.every((value) {
+            var returned = value.unParenthesized;
+            if (returned is AwaitExpression) {
+              returned = returned.expression.unParenthesized;
+            }
+            return rule.onTop.silencesOutcome(returned, awaited: true) ||
+                _handsBackSilenced(returned);
+          });
+    });
+  }
+
+  /// The functions written right there that [given] is, itself or the
+  /// branches of a condition, or `null` when any of it is something else.
+  static List<FunctionExpression>? _actionsIn(Expression given) {
+    final node = given.unParenthesized;
+    if (node is FunctionExpression) return [node];
+    if (node is! ConditionalExpression) return null;
+    final then = _actionsIn(node.thenExpression);
+    final otherwise = _actionsIn(node.elseExpression);
+    return then == null || otherwise == null ? null : [...then, ...otherwise];
   }
 
   @override

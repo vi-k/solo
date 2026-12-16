@@ -3,7 +3,9 @@
 - `waitingContext` and `cleanupContext` take an action or a cleanup a condition
   picks, `ctx.join(quick ? () => a() : () => b())`, as they take it given
   alone. `catch_without_check` and `outcome_after_await` took such an action
-  for a function that runs on its own.
+  for a function that runs on its own. `ctx_in_cleanup` looks into each branch
+  of such a cleanup, and `discarded_outcome` asks the plugin on top about what
+  each branch of such an action hands back.
 - `discarded_outcome` asks about a `done` dropped in a local function with a
   context of its own as that context says, named or `_`, not as the body around
   does.

@@ -40,6 +40,29 @@ class BareAwaitOnSoloTest extends RuleTest {
   @override
   AbstractAnalysisRule get underTest => _registered().rule('bare_await');
 
+  // A condition waited for, held in a final variable, handed back by a
+  // cleanup or picking an action: await_own_queue reports a branch of it,
+  // so this rule keeps quiet. Task 34 of the tracker.
+  Future<void> test_own_queue_in_a_condition() => assertAt('''
+import 'package:solo/solo.dart';
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  var flag = false;
+
+  Job<void> save(int n) => enqueue<int, void>((ctx) async {});
+
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    await (flag ? save(1).done : save(2).done);
+    final task = flag ? save(3).done : save(4).done;
+    await task;
+    ctx.onDispose(() => flag ? save(5).done : save(6).done);
+    await ctx.join(flag ? () => save(7).done : () => save(8).done);
+  });
+}
+''', []);
+
   Future<void> test_own_queue() => assertAt(_ownQueue, []);
 
   // A future of a job queued before the body is no wait for the own queue:
@@ -631,6 +654,29 @@ final class Desk extends Solo<int> {
 class DiscardedOutcomeOnSoloTest extends RuleTest {
   @override
   AbstractAnalysisRule get underTest => _registered().rule('discarded_outcome');
+
+  // A condition waited for, held in a final variable, handed back by a
+  // cleanup or picking an action: await_own_queue reports a branch of it,
+  // so this rule keeps quiet. Task 34 of the tracker.
+  Future<void> test_own_queue_in_a_condition() => assertAt('''
+import 'package:solo/solo.dart';
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  var flag = false;
+
+  Job<void> save(int n) => enqueue<int, void>((ctx) async {});
+
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    await (flag ? save(1).done : save(2).done);
+    final task = flag ? save(3).done : save(4).done;
+    await task;
+    ctx.onDispose(() => flag ? save(5).done : save(6).done);
+    await ctx.join(flag ? () => save(7).done : () => save(8).done);
+  });
+}
+''', []);
 
   // An action given to `join` by its name is a function the rules do not
   // follow, on this controller or another one: await_own_queue keeps quiet

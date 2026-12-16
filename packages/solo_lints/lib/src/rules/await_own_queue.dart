@@ -137,9 +137,15 @@ class _Visitor extends SimpleAstVisitor<void> {
   void _checkIn(_Wait wait, Expression node, {required bool held}) {
     rule.steps++;
     // A condition waits for the branch it takes: each of them is waited for.
+    // One held in a variable is reported at the wait, once.
     if (node is ConditionalExpression) {
       _checkIn(wait, node.thenExpression.unParenthesized, held: held);
       _checkIn(wait, node.elseExpression.unParenthesized, held: held);
+      return;
+    }
+    final picked = heldCondition(node);
+    if (picked != null) {
+      _checkIn(wait, picked, held: true);
       return;
     }
     // Futures waited for together: each of them is waited for. A group held

@@ -50,6 +50,27 @@ final job = Job<void>((ctx) async {
     ['ctx.join(() => device.flush())'],
   );
 
+  // A cleanup a condition picks is a cleanup all the same, in a cleanup or
+  // on its own. Task 34 of the tracker.
+  Future<void> test_cleanup_picked_by_a_condition() => assertAt(
+    '''
+$_core
+var quick = false;
+
+final job = Job<void>((ctx) async {
+  ctx.onDispose(() {
+    ctx.onDispose(quick ? () => ctx.check() : () => ctx.pause());
+  });
+  ctx.onDiscard(quick ? () => ctx.check() : () => device.flush());
+});
+''',
+    [
+      '? () => [[ctx.check()]] : () => ctx.pause()',
+      ': () => [[ctx.pause()]]',
+      'onDiscard(quick ? () => [[ctx.check()]]',
+    ],
+  );
+
   // A cleanup in parentheses, given by position or by name, is a cleanup
   // all the same. Task 29 of the tracker.
   Future<void> test_cleanup_in_parentheses() => assertAt(

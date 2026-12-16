@@ -85,6 +85,48 @@ $_syncer
     });
   });
 
+  Job<void> nested(bool flag) => enqueue<int, void>((ctx) async {
+    ctx.onCancel((() {
+      ctx.onDispose(() => sync(14).value);
+    }));
+    ctx.unattended(
+      flag
+          ? () {
+              ctx.onDispose(() => sync(15).value);
+            }
+          : () {},
+    );
+    ctx.onCancel(() {
+      ctx.unattended(() {
+        ctx.onDispose(() => sync(16).value);
+      });
+    });
+    await ctx.join(
+      () async {},
+      onCancel: () {
+        ctx.onDispose(() => sync(17).value);
+      },
+    );
+    final task = flag ? sync(18).done : sync(19).done;
+    await task;
+  });
+
+  Job<void> made(bool flag) {
+    final early = flag ? sync(20).done : sync(21).done;
+    return enqueue<int, void>((ctx) async {
+      await early;
+    });
+  }
+
+  Job<void> queuedAgain(bool flag) => enqueue<int, void>((ctx) async {
+    final early = flag ? sync(22).done : sync(23).done;
+    unawaited(
+      enqueue<int, void>((c) async {
+        await early;
+      }).done,
+    );
+  });
+
   Job<void> loose() => enqueue<int, void>((ctx) async {
     ctx.unattended(() async {
       await Future<void>.delayed(Duration.zero);
@@ -109,6 +151,11 @@ $_syncer
       ': () => [[sync(8)]]',
       '=> [[sync(9)]]',
       '=> [[sync(10)]]',
+      '=> [[sync(14)]]',
+      '=> [[sync(15)]]',
+      '=> [[sync(16)]]',
+      '=> [[sync(17)]]',
+      'await [[task]]',
     ],
   );
 
@@ -1431,13 +1478,21 @@ $_syncer
     });
     await ctx.join(() async => 0, dispose: (_) => sync(2).value);
     await sync(3).value;
+    ctx.onDispose(flag ? () => sync(4).value : () => sync(5).value);
+    ctx.onDispose(() => flag ? sync(6).done : sync(7).done);
   });
+
+  var flag = false;
 }
 ''';
     const advice = {
       'sync(1)': "Don't wait for 'sync' in a cleanup",
       'sync(2)': "Don't wait for 'sync' in a cleanup",
       'sync(3)': "Run the job with 'ctx.run' instead of the queue",
+      'sync(4)': "Don't wait for 'sync' in a cleanup",
+      'sync(5)': "Don't wait for 'sync' in a cleanup",
+      'sync(6)': "Don't wait for 'sync' in a cleanup",
+      'sync(7)': "Don't wait for 'sync' in a cleanup",
     };
     return assertDiagnostics(code, [
       for (final MapEntry(key: span, value: text) in advice.entries)
