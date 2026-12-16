@@ -82,6 +82,27 @@ final job = Job<void>((ctx) async {
     arguments: ['discard'],
   );
 
+  // A release in parentheses is the same release. Task 29 of the tracker.
+  Future<void> test_literal_in_parentheses() => assertFix(
+    '''
+$_core
+final job = Job<void>((ctx) async {
+  final a = await ctx.abandonable(Database.open);
+  ctx.onDiscard(((() => a.close())));
+  print(a);
+});
+''',
+    '[[ctx.onDiscard(((() => a.close())))]]',
+    '''
+$_core
+final job = Job<void>((ctx) async {
+  final a = await ctx.abandonable(Database.open, discard: (a) => a.close());
+  print(a);
+});
+''',
+    arguments: ['discard'],
+  );
+
   Future<void> test_async_block_literal() => assertFix(
     '''
 $_core

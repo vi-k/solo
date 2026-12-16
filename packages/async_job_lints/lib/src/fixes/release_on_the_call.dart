@@ -64,7 +64,7 @@ class PassReleaseToCall extends ResolvedCorrectionProducer {
       return;
     }
     final name = brought.variable.displayName;
-    final released = firstPositional(release.argumentList);
+    final released = firstPositional(release.argumentList)?.unParenthesized;
     if (released == null) return;
     final function = _closure(released, name);
     if (function == null) return;

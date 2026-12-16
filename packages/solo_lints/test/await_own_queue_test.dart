@@ -1299,6 +1299,15 @@ $_syncer
         await sync(4).value;
       }),
     );
+    ctx.onDiscard(((() async {
+      await sync(5).value;
+    })));
+    await ctx.join(
+      () async => 0,
+      discard: (((_) async {
+        await sync(6).value;
+      })),
+    );
   });
 }
 ''',
@@ -1307,8 +1316,29 @@ $_syncer
       '((() => [[sync(2)]]',
       'await [[sync(3)]]',
       'await [[sync(4)]]',
+      'await [[sync(5)]]',
+      'await [[sync(6)]]',
     ],
   );
+
+  // A function in parentheses that is neither an action of a waiting call
+  // nor a cleanup runs on its own, as it does without them. Task 29 of the
+  // tracker.
+  Future<void> test_parenthesized_unattended() => assertAt('''
+$_syncer
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    ctx.unattended(() async {
+      await sync(1).value;
+    });
+    ctx.unattended((() async {
+      await sync(2).value;
+    }));
+    ctx.unattended(((() async {
+      await sync(3).value;
+    })));
+  });
+}
+''', []);
 
   Future<void> test_body_returns_the_job() => assertAt(
     '''

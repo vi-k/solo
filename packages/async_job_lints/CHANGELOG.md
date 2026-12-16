@@ -90,6 +90,9 @@
   A group named twice in the next one, `Future.wait([a, a])`, made it follow
   the chain anew at every reading, twice as long at each level: twenty levels
   took a minute of analysis.
+- The quick fix of `release_on_the_call` takes a release written in
+  parentheses, `ctx.onDiscard((() => a.close()))`, as it takes it without them;
+  it offered nothing there.
 
 ## 0.2.4
 

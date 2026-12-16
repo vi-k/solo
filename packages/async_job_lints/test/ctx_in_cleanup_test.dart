@@ -50,6 +50,41 @@ final job = Job<void>((ctx) async {
     ['ctx.join(() => device.flush())'],
   );
 
+  // A cleanup in parentheses, given by position or by name, is a cleanup
+  // all the same. Task 29 of the tracker.
+  Future<void> test_cleanup_in_parentheses() => assertAt(
+    '''
+$_core
+final job = Job<void>((ctx) async {
+  ctx.onDispose((() {
+    ctx.check();
+  }));
+  await ctx.join(() => 1, dispose: (((_) => ctx.pause())));
+});
+''',
+    ['ctx.check()', 'ctx.pause()'],
+  );
+
+  // `onCancel:` of a waiting call is no cleanup, in parentheses or not: a
+  // context call in it is not reported. Task 29 of the tracker.
+  Future<void> test_on_cancel_is_no_cleanup() => assertAt('''
+$_core
+final job = Job<void>((ctx) async {
+  await ctx.join(
+    () => 1,
+    onCancel: () {
+      ctx.check();
+    },
+  );
+  await ctx.join(
+    () => 2,
+    onCancel: (() {
+      ctx.check();
+    }),
+  );
+});
+''', []);
+
   Future<void> test_plain_await_in_on_dispose() => assertAt('''
 $_core
 final job = Job<void>((ctx) async {
