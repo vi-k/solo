@@ -81,6 +81,11 @@
 - The README gives a `test/analysis_options.yaml` that turns
   `discarded_outcome` and `outcome_after_await` off under `test/`, and says
   that a plugin the analysis server cannot load looks like clean code.
+- `waitingContext` and `cleanupContext` take an action or a cleanup written in
+  parentheses, `ctx.join((() async { ... }))`, as they take it without them.
+  `catch_without_check` and `outcome_after_await` took such an action for a
+  function that runs on its own, and `discarded_outcome` did not ask the plugin
+  on top about the outcome it hands back.
 
 ## 0.2.4
 

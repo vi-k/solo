@@ -60,6 +60,9 @@
 - The README gives a `test/analysis_options.yaml` that turns
   `discarded_outcome` and `outcome_after_await` off under `test/`, and says
   that a plugin the analysis server cannot load looks like clean code.
+- `await_own_queue` sees a wait in an action of a waiting call or in a cleanup
+  written in parentheses, `ctx.onDispose((() async { ... }))`, positional or
+  named; it kept quiet there.
 
 ## 0.4.0
 

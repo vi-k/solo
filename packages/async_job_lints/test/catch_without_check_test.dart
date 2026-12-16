@@ -281,6 +281,33 @@ final job = Job<void>((ctx) async {
     ['on [[Object]] {'],
   );
 
+  // An action in parentheses is the action all the same. Task 29 of the
+  // tracker.
+  Future<void> test_catch_in_a_parenthesized_action() => assertAt(
+    '''
+import 'package:async_job/async_job.dart';
+
+$_hardware
+final job = Job<void>((ctx) async {
+  await ctx.join((() async {
+    try {
+      await hw.open();
+    } on Object {
+      await hw.reset();
+    }
+  }));
+  await ctx.join(((() async {
+    try {
+      await hw.open();
+    } on Exception {
+      await hw.reset();
+    }
+  })));
+});
+''',
+    ['on [[Object]] {', 'on [[Exception]] {'],
+  );
+
   // errors.md of solo, "A pause between attempts".
   Future<void> test_rethrow_if_before_a_checkpoint() => assertAt('''
 $_solo

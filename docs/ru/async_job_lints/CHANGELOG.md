@@ -82,6 +82,11 @@
 - README даёт `test/analysis_options.yaml`, который выключает
   `discarded_outcome` и `outcome_after_await` под `test/`, и говорит, что
   плагин, который сервер анализа не смог загрузить, выглядит как чистый код.
+- `waitingContext` и `cleanupContext` принимают действие или уборку, записанные
+  в скобках, `ctx.join((() async { ... }))`, так же, как без них.
+  `catch_without_check` и `outcome_after_await` считали такое действие
+  функцией, которая идёт сама по себе, а `discarded_outcome` не спрашивал
+  плагин сверху об исходе, который оно отдаёт.
 
 ## 0.2.4
 

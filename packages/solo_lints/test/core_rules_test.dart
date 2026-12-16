@@ -730,6 +730,37 @@ final class Syncer extends Solo<int> {
     ['await [[ctx.join(() => sync(4).done)]]', _either],
   );
 
+  // An action in parentheses hands back the outcome the same: the wait is
+  // await_own_queue's on this controller, and dropped on another. Task 29 of
+  // the tracker.
+  Future<void> test_parenthesized_action_handed_back() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+final class Syncer extends Solo<int> {
+  Syncer() : super(0);
+
+  Job<String> sync(int item) =>
+      enqueueJob(job<int, String>((ctx) async => item.toString()));
+
+  Job<void> joined() => enqueue<int, void>((ctx) async {
+    await ctx.join((() => sync(1).done));
+    await ctx.abandonable(((() async => await sync(2).done)));
+    await ctx.join((() async {
+      await sync(3).done;
+    }));
+  });
+
+  late final Syncer other;
+
+  Job<void> theirs() => other.enqueue<int, void>((ctx) async {
+    await ctx.join((() => sync(4).done));
+  });
+}
+''',
+    ['await [[ctx.join((() => sync(4).done))]]'],
+  );
+
   // The outcome such a call hands back is not reported where a body returns
   // it, nor where an action of another waiting call written right there
   // returns it; on another controller it is. Task 23 of the tracker, round 7

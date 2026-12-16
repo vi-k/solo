@@ -160,6 +160,22 @@ final job = Job<void>((ctx) async {
     ['inner.[[value]])'],
   );
 
+  // An action in parentheses runs when the call is made all the same. Task 29
+  // of the tracker.
+  Future<void> test_parenthesized_action_of_a_waiting_call() => assertAt(
+    '''
+$_api
+final job = Job<void>((ctx) async {
+  final inner = load();
+  final other = load();
+  await ctx.join(commit);
+  await ctx.abandonable((() => inner.value));
+  await ctx.abandonable(((() => other.value)));
+});
+''',
+    ['(() => inner.[[value]]));', '((() => other.[[value]])));'],
+  );
+
   Future<void> test_started_later() => assertAt(
     '''
 $_api

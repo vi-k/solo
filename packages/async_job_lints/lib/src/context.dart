@@ -306,9 +306,11 @@ Expression? namedValue(ArgumentList list, String name) {
 /// `ctx.wait` and `ctx.run`. A context of the user's own that declares one of
 /// these members of `JobContext` again, in its class or a class above, takes
 /// cleanup the same; `wait`, of async_job before 1.0, only as declared there.
+/// Parentheses around [node] change nothing.
 Element? cleanupContext(Expression node) {
-  final parent = node.parent;
-  final argument = parent is ArgumentList ? node : parent;
+  final written = _parenthesesAround(node);
+  final parent = written.parent;
+  final argument = parent is ArgumentList ? written : parent;
   final list = argument?.parent;
   if (argument == null || list is! ArgumentList) return null;
   final call = list.parent;
@@ -322,7 +324,7 @@ Element? cleanupContext(Expression node) {
   }
   final label = argumentName(argument);
   if (label == null) {
-    return firstPositional(list) == node &&
+    return firstPositional(list) == written &&
             (name == 'onDispose' || name == 'onDiscard')
         ? ctx
         : null;
@@ -331,6 +333,15 @@ Element? cleanupContext(Expression node) {
           releasingCalls.contains(name)
       ? ctx
       : null;
+}
+
+/// [node] with the parentheses written around it, `((node))`.
+Expression _parenthesesAround(Expression node) {
+  var written = node;
+  for (var at = node.parent; at is ParenthesizedExpression; at = at.parent) {
+    written = at;
+  }
+  return written;
 }
 
 /// Whether [member], called by [name] on a context, is an instance method of
@@ -353,10 +364,12 @@ bool _declaredAgain(Element? member, String name) {
 /// The context of the waiting call whose action [node] is, otherwise `null`.
 ///
 /// [node] is the argument itself: a function literal or the name of a local
-/// function given as the action, `ctx.join(finish)`.
+/// function given as the action, `ctx.join(finish)`. Parentheses around it
+/// change nothing.
 Element? waitingContext(Expression node) {
-  final list = node.parent;
-  if (list is! ArgumentList || firstPositional(list) != node) return null;
+  final written = _parenthesesAround(node);
+  final list = written.parent;
+  if (list is! ArgumentList || firstPositional(list) != written) return null;
   final call = list.parent;
   if (call is! MethodInvocation) return null;
   final ctx = contextNamed(call.realTarget);

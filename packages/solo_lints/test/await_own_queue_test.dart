@@ -1280,6 +1280,36 @@ $_syncer
     ['await [[close()]]'],
   );
 
+  // An action and a cleanup in parentheses wait all the same: positional and
+  // named, one level of parentheses or more. Task 29 of the tracker.
+  Future<void> test_parenthesized_action_and_cleanup() => assertAt(
+    '''
+$_syncer
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    await ctx.join((() async {
+      await sync(1).value;
+    }));
+    await ctx.join(((() => sync(2).value)));
+    ctx.onDispose((() async {
+      await sync(3).value;
+    }));
+    await ctx.join(
+      () async => 0,
+      dispose: ((_) async {
+        await sync(4).value;
+      }),
+    );
+  });
+}
+''',
+    [
+      'await [[sync(1)]]',
+      '((() => [[sync(2)]]',
+      'await [[sync(3)]]',
+      'await [[sync(4)]]',
+    ],
+  );
+
   Future<void> test_body_returns_the_job() => assertAt(
     '''
 $_syncer
