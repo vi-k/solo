@@ -14,46 +14,13 @@ final class SoloAnswers extends PluginOnTop {
   /// `await_own_queue` says so where `bare_await` and `discarded_outcome`
   /// would speak of the context and of the outcome.
   ///
-  /// The own queue of a `Solo` is silenced in any body, awaited or not, also
-  /// where `await_own_queue` does not see the body queued; the own lane only
-  /// awaited in a body queued in it, where `await_own_queue` reports it. A
-  /// future of a group, `Future.wait([...])` or a list or a record before
-  /// `.wait`, is silenced only where `await_own_queue` reports the group.
+  /// The wait is silenced only where `await_own_queue` reports it: awaited,
+  /// for the own queue, the own lane or the own pool, in a body queued there.
+  /// A wait in a body `await_own_queue` does not see queued there, a body of
+  /// another controller say, and an outcome nothing awaits are left to the
+  /// rules that ask. `silencesOutcome` gets the same answer.
   @override
-  bool silencesWait(Expression waited, {required bool awaited}) {
-    final strict =
-        awaited &&
-        queuedBodyOf(waited) != null &&
-        queueLaneOf(waited) == QueueLane.own;
-    if (_inGroup(waited)) return strict;
-    return ownQueueCall(waited) != null || strict;
-  }
-
-  /// Whether [waited] is an element of a list or a record: `?waited`, a
-  /// branch of an `if` and the body of a `for` included.
-  static bool _inGroup(Expression waited) {
-    AstNode at = waited;
-    while (true) {
-      final parent = at.parent;
-      switch (parent) {
-        case ParenthesizedExpression() || NullAwareElement():
-          at = parent!;
-        case IfElement(:final thenElement, :final elseElement)
-            when identical(thenElement, at) || identical(elseElement, at):
-          at = parent;
-        case ForElement(:final body) when identical(body, at):
-          at = parent;
-        default:
-          return parent is ListLiteral || parent is RecordLiteral;
-      }
-    }
-  }
-
-  /// Where the body does not name its context, or the body or its cleanup
-  /// returns the `done`, only a wait `await_own_queue` reports: awaited, for
-  /// the own queue, the own lane or the own pool, in a body queued there.
-  @override
-  bool silencesOutcome(Expression waited, {required bool awaited}) =>
+  bool silencesWait(Expression waited, {required bool awaited}) =>
       awaited &&
       queuedBodyOf(waited) != null &&
       queueLaneOf(waited) == QueueLane.own;

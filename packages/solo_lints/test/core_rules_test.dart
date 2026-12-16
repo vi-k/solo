@@ -174,20 +174,28 @@ final class Feed extends SoloLanes<int> {
     ['[[await]] close()'],
   );
 
-  // The answer of 0.2.0: a wait for the own queue of a Solo is left alone in
-  // any body, though await_own_queue reports it only from a body queued here.
-  Future<void> test_own_queue_from_bodies_not_queued_here() =>
-      assertAt(_ownQueueElsewhere, []);
+  // A wait for the own queue of a Solo is left to await_own_queue only where
+  // it reports it, from a body queued here: from a body of another
+  // controller, of a core job or one that takes a JobContext, bare_await
+  // reports it. Task 30 of the tracker; 0.2.0 left it alone in any body.
+  Future<void> test_own_queue_from_bodies_not_queued_here() => assertAt(
+    _ownQueueElsewhere,
+    ['[[await]] close()', '[[await]] close()', '[[await]] close()'],
+  );
 
   // A lane the controller does not declare by lane(...) is not seen as its
   // own, even waited from a body queued in it: bare_await reports both waits.
   Future<void> test_injected_lane() =>
       assertAt(_injectedLane, ['[[await]] close()', '[[await]] _audit']);
 
-  // In a Solo the close is the own queue's and left as 0.2.0 left it; the
-  // job of the injected lane is reported, as 0.2.0 reported it.
-  Future<void> test_injected_lane_of_a_solo() =>
-      assertAt(_injectedLaneOfASolo, ['[[await]] foreign']);
+  // A lane the Solo does not declare is not seen as its own: the close
+  // awaited from a body queued in it is reported as in a SoloLanes, and so
+  // is the job of the lane. Task 30 of the tracker; 0.2.0 left the close
+  // alone.
+  Future<void> test_injected_lane_of_a_solo() => assertAt(
+    _injectedLaneOfASolo,
+    ['[[await]] close()', '[[await]] foreign'],
+  );
 
   // A lane declared by super.lane(...) is the controller's own as one
   // declared by lane(...): the wait for it is left to await_own_queue.
@@ -757,6 +765,47 @@ final class Syncer extends Solo<int> {
     ['onDispose(() => sync(3).[[done]])'],
   );
 
+  // A job of this controller made in a body queued on another one, waited
+  // for in that body, in a child of it and in a callback of each: no
+  // deadlock, and the outcome dropped is reported. In a body queued here
+  // await_own_queue reports the same waits. Task 30 of the tracker.
+  Future<void> test_own_job_from_a_body_on_another_controller() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  late final Desk other;
+
+  Job<void> save() => enqueue<int, void>((ctx) async {});
+
+  Job<void> theirs() => other.enqueue<int, void>((ctx) async {
+    final made = save();
+    await made.done;
+    await ctx.run(ctx.child((child) async {
+      await save().done;
+    }));
+    await ctx.each<int>(Stream.value(1), (child, _) async {
+      await save().done;
+    }).value;
+  });
+
+  Job<void> mine() => enqueue<int, void>((ctx) async {
+    final made = save();
+    await made.done;
+    await ctx.run(ctx.child((child) async {
+      await save().done;
+    }));
+    await ctx.each<int>(Stream.value(1), (child, _) async {
+      await save().done;
+    }).value;
+  });
+}
+''',
+    ['await made.[[done]]', 'await save().[[done]]', 'await save().[[done]]'],
+  );
+
   // An action in parentheses hands back the outcome the same: the wait is
   // await_own_queue's on this controller, and dropped on another. Task 29 of
   // the tracker.
@@ -934,10 +983,11 @@ final class Desk extends Solo<int> {
 }
 ''', []);
 
-  // The answer of 0.2.0: a dropped outcome of the own queue of a Solo is
-  // not reported in a body, awaited or not. Reporting it would add
-  // diagnostics in a patch.
-  Future<void> test_own_queue_not_awaited() => assertAt('''
+  // An outcome of the own queue that nothing awaits ends with no deadlock,
+  // and it is dropped: await_own_queue does not report it, so
+  // discarded_outcome does. Task 30 of the tracker; 0.2.0 left it alone.
+  Future<void> test_own_queue_not_awaited() => assertAt(
+    '''
 import 'package:solo/solo.dart';
 
 Future<int> commit() async => 1;
@@ -953,11 +1003,16 @@ final class Desk extends Solo<int> {
     save().done;
   });
 }
-''', []);
+''',
+    ['save().[[done]]'],
+  );
 
-  // The answer of 0.2.0 for bodies the Solo does not queue: one given to
-  // another controller, one of a core job and one that takes a JobContext.
-  Future<void> test_own_queue_from_bodies_not_queued_here() => assertAt('''
+  // Bodies await_own_queue does not see queued here: one given to another
+  // controller, one of a core job and one that takes a JobContext. The
+  // outcome they drop is reported. Task 30 of the tracker; 0.2.0 left it
+  // alone.
+  Future<void> test_own_queue_from_bodies_not_queued_here() => assertAt(
+    '''
 import 'package:solo/solo.dart';
 
 Future<int> commit() async => 1;
@@ -983,7 +1038,9 @@ final class Desk extends Solo<int> {
     await save().done;
   });
 }
-''', []);
+''',
+    ['await save().[[done]]', 'await save().[[done]]', 'await save().[[done]]'],
+  );
 
   // A local function with a context of its own named `_`, given to another
   // controller from a body that names its context, drops the outcome: the
