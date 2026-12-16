@@ -69,12 +69,14 @@ final class SoloAnswers extends PluginOnTop {
   }
 
   /// `job(...)` of a controller, a lane or a pool makes a job that is not
-  /// queued yet; any other `SoloJob` is taken for one the queue starts, a
-  /// type parameter bounded by `SoloJob` too.
+  /// queued yet, and `child(...)` of a `SoloContext` a child not started yet;
+  /// any other `SoloJob` is taken for one the queue starts, a type parameter
+  /// bounded by `SoloJob` too.
   @override
   bool? startsLater(Expression made) {
     if (made is MethodInvocation &&
-        isSoloMember(made.methodName.element, 'Solo', 'job')) {
+        (isSoloMember(made.methodName.element, 'Solo', 'job') ||
+            isSoloMember(made.methodName.element, 'SoloContext', 'child'))) {
       return true;
     }
     return isSoloJob(_boundOf(made)) ? false : null;

@@ -31,6 +31,9 @@
   controller, an element under `if` or `for` included.
 - `outcome_after_await` takes a call typed by a type parameter bounded by
   `SoloJob` for a job the queue starts.
+- `outcome_after_await` takes a child of `ctx.child` in a body of solo for one
+  that runs only once it is started, as in the core: it reported a read of the
+  child after a wait and before `start()`, where the child cannot have failed.
 - `lane_outside_constructor` and `await_own_queue` take the body of a primary
   constructor as a constructor body.
 - `await_own_queue` takes a method for one that queues on this controller only

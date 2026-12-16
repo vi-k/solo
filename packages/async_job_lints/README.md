@@ -399,10 +399,9 @@ they run when the call is made. A `ChildJob`, such as a job of `Job.deferred`,
 does not run until it is started, so for it only a wait after `start()` counts.
 A `SoloJob` of solo is a `ChildJob` too, and solo_lints takes it for a job the
 queue starts, so the waits after its declaration count, unless `job(...)` of
-the controller, a lane or a pool made it. A child made by `ctx.child` in a body
-of solo does not run until it is started either, but solo_lints does not tell
-it apart and reports a read of it after a wait and before `start()`, where it
-cannot have failed yet. A `late` job is made at the first read of its variable,
+the controller, a lane or a pool made it, or `ctx.child` in a body of solo:
+such a child does not run until it is started either, so for it too only a wait
+after `start()` counts. A `late` job is made at the first read of its variable,
 so for it only a wait after that read counts; when the rule cannot tell that
 the read runs, as inside a branch, after `&&`, `||` or `??`, behind `?.` or
 `?[` or in another `late` initializer, it does not report the job.

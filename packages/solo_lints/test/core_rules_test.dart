@@ -1402,10 +1402,10 @@ final class Desk extends Solo<int> {
     ['step.[[value]])'],
   );
 
-  // The answer of 0.2.0: any SoloJob but one of job(...) is taken for a job
-  // the queue starts, a child not started yet too.
-  Future<void> test_solo_child_not_started_yet() => assertAt(
-    '''
+  // A child of ctx.child runs only once it is started, as in the core; the
+  // answer of 0.2.0 took it for a job the queue starts. Task 22 of the
+  // tracker.
+  Future<void> test_solo_child_not_started_yet() => assertAt('''
 import 'package:solo/solo.dart';
 
 Future<int> commit() async => 1;
@@ -1420,9 +1420,7 @@ final class Desk extends Solo<int> {
     ctx.start(child);
   });
 }
-''',
-    ['child.[[ignoreFailure]]'],
-  );
+''', []);
 
   // A call typed by a type parameter bounded by SoloJob makes a job the
   // queue starts, as a call typed SoloJob does. Task 23 of the tracker.
