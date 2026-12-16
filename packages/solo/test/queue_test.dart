@@ -572,25 +572,42 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 5)));
 
   group('the measure of the scaling guards', () {
-    /// A [run] that hands back [small] and [large] in turn, each from its
-    /// head and its last over and over once it runs out; the first small one
-    /// is for the compiler.
+    /// A [run] that hands back [small] and [large] in turn, the first small
+    /// one for the compiler. A run past either list throws: a measure that
+    /// takes more runs than the test gives fails it.
     Future<int> Function(int n) timed(List<int> small, List<int> large) {
       var smallAt = 0;
       var largeAt = 0;
-      return (n) async => n == 1600
-          ? large[min(largeAt++, large.length - 1)]
-          : small[min(smallAt++, small.length - 1)];
+      return (n) async => n == 1600 ? large[largeAt++] : small[smallAt++];
     }
 
     List<int> sixteen(int value) => List.filled(16, value);
 
     test('a ratio that falls under the bound on a later pair, while the small '
-        'runs were slowed, is read with a fresh small measure', () async {
+        'run was slowed, is read with a fresh small run', () async {
       // A walk at 7: the small runs carry a load the large one of the fourth
       // pair has left.
+      final run = timed([10, 20, 20, 20, 20, 10], [1600, 1600, 1600, 1120]);
+      expect(await _scaling(run, 1600, bound: 4), greaterThanOrEqualTo(4));
+    });
+
+    test('a ratio that falls under the bound on a later pair stays under it '
+        'when the fresh small run agrees', () async {
+      final run = timed([10, 20, 20, 20, 20, 20], [1600, 1600, 1600, 300]);
+      expect(await _scaling(run, 1600, bound: 4), lessThan(4));
+    });
+
+    test('with a batch, a ratio that falls under the bound on a later pair '
+        'is read with a fresh batch', () async {
+      // The fresh batch has a mean of 10, a walk at 7; its first run alone,
+      // 25, would leave the best measure at 20 and the ratio at 3.5.
       final run = timed(
-        [10, for (var i = 0; i < 4; i++) ...sixteen(20), ...sixteen(10)],
+        [
+          10,
+          for (var i = 0; i < 4; i++) ...sixteen(20),
+          25,
+          ...List.filled(15, 9),
+        ],
         [1600, 1600, 1600, 1120],
       );
       expect(
@@ -599,8 +616,8 @@ void main() {
       );
     });
 
-    test('a ratio that falls under the bound on a later pair stays under it '
-        'when the fresh small measure agrees', () async {
+    test('with a batch, a ratio that falls under the bound on a later pair '
+        'stays under it when the fresh batch agrees', () async {
       final run = timed(
         [10, for (var i = 0; i < 5; i++) ...sixteen(20)],
         [1600, 1600, 1600, 300],
@@ -608,23 +625,25 @@ void main() {
       expect(await _scaling(run, 1600, bound: 4, batch: true), lessThan(4));
     });
 
-    test('a batch is read by its mean, not by its best run', () async {
-      // The mean is 30, a ratio of 3.3; the best run, 20, or the first run
-      // alone would make it 5.
+    test('a batch is read by its mean', () async {
+      // The mean is 30, a ratio of 3.3; its best run, its first or its last
+      // would read another.
       final run = timed(
         [
           10,
-          for (var i = 0; i < 8; i++) ...[20, 40],
+          for (var i = 0; i < 24; i++) ...[20, 40],
         ],
-        [1600],
+        [1600, 1600, 1600],
       );
-      expect(await _scaling(run, 1600, bound: 4, batch: true), lessThan(4));
+      expect(
+        await _scaling(run, 1600, bound: 4, batch: true),
+        closeTo(1600 / 480, 1e-9),
+      );
     });
 
     test('a guard without a batch reads one small run', () async {
-      // Three runs of 100, a ratio of 1; a batch would take in the runs of 1
-      // after them and make it 5.
-      final run = timed([10, 100, 100, 100, 1], [1600]);
+      // A batch would run past the three small runs given.
+      final run = timed([10, 100, 100, 100], [1600, 1600, 1600]);
       expect(await _scaling(run, 1600, bound: 4), lessThan(4));
     });
   });
