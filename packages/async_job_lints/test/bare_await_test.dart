@@ -44,8 +44,10 @@ final class Database {
 
 @reflectiveTest
 class BareAwaitTest extends RuleTest {
+  final bareAwait = BareAwait();
+
   @override
-  AbstractAnalysisRule get underTest => BareAwait();
+  AbstractAnalysisRule get underTest => bareAwait;
 
   Future<void> test_plain() => assertAt(
     '''
@@ -432,12 +434,13 @@ final job = Job<void>((ctx) async {
 ''', []);
 
   // Futures waited for through the context, a group named twice at each
-  // level: each variable is followed once, so twenty levels take no longer
-  // than one. Followed anew at each reading, the walk doubled at every level
-  // and took a minute here, past the time a test gets. Deeper, a broken walk
-  // would outlive the timeout: the analysis does not stop for it. Task 25 of
-  // the tracker.
-  Future<void> test_groups_through_the_context_named_again() => assertAt('''
+  // level: each of the 21 variables is followed once in a pass of the
+  // analysis. Followed anew at each reading, the walk doubled at every level
+  // and took a minute here, past the time a test gets; a memory that keeps
+  // only some of them doubles past it. Deeper, a broken walk would outlive
+  // the timeout: the analysis does not stop for it. Task 25 of the tracker.
+  Future<void> test_groups_through_the_context_named_again() async {
+    await assertAt('''
 $_api
 final job = Job<void>((ctx) async {
   final a0 = ctx.join(commit);
@@ -445,6 +448,8 @@ ${[for (var i = 1; i <= 20; i++) '  final a$i = Future.wait([a${i - 1}, a${i - 1
   await a20;
 });
 ''', []);
+    expect(bareAwait.steps, lessThan(3 * 21));
+  }
 
   Future<void> test_not_cancellable() => assertAt('''
 $_api

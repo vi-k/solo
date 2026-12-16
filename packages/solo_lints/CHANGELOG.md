@@ -74,6 +74,10 @@
   stood still with no warning. `discarded_outcome` is quiet on a `done` such a
   cleanup returns where `await_own_queue` reports the wait, and reports it on
   another controller.
+- The rules read each method of the controller once when they ask whether it
+  brings a job of the own queue: a chain of methods that call the one before in
+  both branches of `?:` was read anew from each branch, the work doubling at
+  every level, two seconds at twenty.
 
 ## 0.4.0
 

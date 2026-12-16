@@ -70,6 +70,10 @@ class BareAwait extends MultiAnalysisRule {
   /// What the plugin on top knows of the waits of its package.
   final PluginOnTop onTop;
 
+  /// How many values of final local variables the rule has followed: a test
+  /// reads it to see that a variable named again is not followed again.
+  int steps = 0;
+
   @override
   List<DiagnosticCode> get diagnosticCodes => const [
     code,
@@ -113,7 +117,7 @@ class _Visitor extends SimpleAstVisitor<void> {
   @override
   void visitAwaitExpression(AwaitExpression node) {
     final ctx = _bodyContextOf(node);
-    if (ctx == null || _Waits(ctx, node).through(node.expression)) return;
+    if (ctx == null || _Waits(rule, ctx, node).through(node.expression)) return;
     // A wait through another context, from a function that may be called
     // with the context it captures, is left alone as a check there is.
     var waited = node.expression.unParenthesized;
@@ -337,6 +341,8 @@ class _Visitor extends SimpleAstVisitor<void> {
 
 /// What an awaited expression in the body of [ctx] waits through.
 class _Waits {
+  final BareAwait rule;
+
   final Element ctx;
 
   /// The `await` being judged, where a lookup of earlier statements starts.
@@ -347,7 +353,7 @@ class _Waits {
   /// followed once, and a chain of such groups costs no more than its length.
   final _held = <Element, bool>{};
 
-  _Waits(this.ctx, this.at);
+  _Waits(this.rule, this.ctx, this.at);
 
   /// Whether [expression] waits through the context: a waiting member of
   /// it, a child it runs, a call it is handed to, or futures of these taken
@@ -377,6 +383,7 @@ class _Waits {
         final element = node.element;
         if (initializer == null || element == null) return false;
         if (_held[element] case final known?) return known;
+        rule.steps++;
         return _held[element] = through(initializer);
       default:
         return false;

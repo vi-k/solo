@@ -2,6 +2,7 @@
 // ignore_for_file: non_constant_identifier_names
 
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
+import 'package:solo_lints/src/context.dart';
 import 'package:solo_lints/src/rules/await_own_queue.dart';
 import 'package:test/test.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
@@ -894,6 +895,32 @@ $_syncer
   }
 }
 ''', []);
+  }
+
+  // A chain of methods, each calling the one before in both branches of
+  // `?:`: each method is read once. Read anew from each branch, the reads
+  // doubled at every level, two seconds at twenty. Task 25 of the tracker,
+  // finding 2 of its review.
+  Future<void> test_methods_named_in_both_branches() async {
+    final before = methodBodiesRead;
+    await assertAt(
+      '''
+import 'package:solo/solo.dart';
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  Job<int> m0(int x) => enqueue<int, int>((ctx) async => x);
+${[for (var i = 1; i <= 20; i++) '  Job<int> m$i(int x) => x < $i ? m${i - 1}(x + 1) : m${i - 1}(x - 1);'].join('\n')}
+
+  Job<void> run(int x) => enqueue<int, void>((ctx) async {
+    await m20(x).value;
+  });
+}
+''',
+      ['await [[m20(x)]]'],
+    );
+    expect(methodBodiesRead - before, lessThan(3 * 21));
   }
 
   // A group named twice at each level is taken apart once per group:

@@ -895,21 +895,40 @@ bool _queuesHere(
   required bool held,
 }) {
   // [seen] holds the methods being read: one that returns a call of itself
-  // brings no job by that path. A method read before, from another branch,
-  // is read again.
+  // brings no job by that path.
   if (!seen.add(method.baseElement)) return false;
   try {
     final finder = _MethodFinder(method.baseElement);
     root.accept(finder);
-    final body = finder.found?.body;
-    if (body == null) return false;
+    final declaration = finder.found;
+    final body = declaration?.body;
+    if (declaration == null || body == null) return false;
+    // A method read before, from another branch, gives what it gave then:
+    // read anew, a chain of methods that call the one before in both
+    // branches of `?:` doubled at every level. The answer does not hang on
+    // the order of reading: every value must bring a job, so a method in a
+    // cycle brings none whichever method of it is read first, and a method
+    // out of every cycle never meets [seen].
+    final known = _queuesHereFound[declaration] ??= {};
+    if (known[held] case final answer?) return answer;
+    methodBodiesRead++;
     final values = returnedValues(body);
-    return values.isNotEmpty &&
+    return known[held] =
+        values.isNotEmpty &&
         values.every((value) => _queuedHereBy(root, value, seen, held: held));
   } finally {
     seen.remove(method.baseElement);
   }
 }
+
+/// How many bodies of methods have been read to tell whether they bring a job
+/// of this controller: a test reads it to see that a method read before is
+/// not read again.
+int methodBodiesRead = 0;
+
+/// What [_queuesHere] found for a method, by whether the job is held, for the
+/// time its unit lives.
+final _queuesHereFound = Expando<Map<bool, bool>>();
 
 bool _queuedHereBy(
   AstNode root,
