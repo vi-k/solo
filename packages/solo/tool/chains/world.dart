@@ -5,6 +5,7 @@
 
 import 'dart:async';
 
+import 'package:async_job/engine.dart' show JobBase;
 import 'package:solo/solo.dart';
 
 import 'oracles.dart';
@@ -244,6 +245,15 @@ final class World {
   void watch(Tracked t) {
     byJob[t.job] = t;
     t.job.whenCancelled((c) {
+      // [S16] The rules cancel no job whose body has ended, by a read
+      // through its context or by a write of the state. It counts on the
+      // rules marking a running body before they throw at it: an unmarked
+      // `Cancelled(rules)` thrown out of a body would end it first. No body
+      // of the chains throws one.
+      // ignore: invalid_use_of_protected_member, the end the rules go by
+      if (c.reason is RulesCancelReason && (t.job as JobBase).bodyEnded) {
+        violate('S16', '${t.name} cancelled by its rules after its body');
+      }
       t.markReason = c.reason;
       if (c.reason is RulesCancelReason) t.revoked = true;
       t.markedDuring = event;
@@ -303,6 +313,18 @@ final class World {
               case Emit(:final value):
                 ctx.emit(value);
                 log('${me.name} emits $value');
+              case Spawn():
+                // Not waited for: the body ends while the child
+                // waits, and [checkBetweenEvents] reads through it.
+                // The child waits by `join`: a write its rules turn
+                // down marks it and leaves it alive until its gate.
+                final t = track('${me.name}.${k++}', null, me);
+                t.job = ctx.child<int>(
+                  body(Script([Wait()], fails: false), t),
+                  describe: () => t.name,
+                );
+                watch(t);
+                ctx.start(t.job as SoloJob<int>);
               case Child(:final script):
                 final t = track('${me.name}.${k++}', null, me);
                 t.job = ctx.child<int>(body(script, t), describe: () => t.name);

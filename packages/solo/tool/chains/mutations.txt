@@ -113,3 +113,22 @@ S15E lib/src/solo.dart seeds=0..99999 expect=S15
 # caller's code in it flushes the microtasks, as a fakeAsync test can. No
 # code of the chains does; test/debug_reentry_test.dart holds it.
 R221 patch=mutations/R221.patch seeds=0..99999 expect=miss why=no code of the chains flushes the microtasks inside a pass
+
+# S16a to S16c take away each check that keeps the rules from cancelling a
+# job whose body has ended: a read of the state, `stateAs`, a write.
+S16a lib/src/job_context.dart seeds=0..99999 expect=S16
+-       if (_job._bodyEnded) {
+-         // Once the body has ended the rules cancel nothing: the code reading
++       if (false) {
++         // Once the body has ended the rules cancel nothing: the code reading
+
+S16b lib/src/job_context.dart seeds=0..99999 expect=S16
+-       if (_job._bodyEnded) {
+-         throw pendingCancel ?? cancelled;
+-       }
+-       _job._stateCorrectionRevoked = true;
++       _job._stateCorrectionRevoked = true;
+
+S16c lib/src/solo.dart seeds=0..99999 expect=S16
+-       final canCancel = !job.isCancelled && !job._bodyEnded;
++       final canCancel = !job.isCancelled;

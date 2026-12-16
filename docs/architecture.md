@@ -279,7 +279,7 @@ by `tool/invariants.py`. An item without an oracle is guarded by tests.
    that keeps working is bounded by its own rules. The right check comes before
    the notifications, ordinary cancellation after them: an observer can change
    the predicate's data without replacing the state. Oracles: `C2`, `C13`,
-   `S3`, `S14`.
+   `S3`, `S14`, `S16`.
 4. An error is never lost silently: `Failed` of any job, including a child,
    calls `onError`, once. A body failure is announced where it was caught; a
    source failure that a `then` continuation received is announced on the

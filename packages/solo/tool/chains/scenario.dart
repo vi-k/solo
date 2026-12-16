@@ -55,6 +55,13 @@ final class Child extends Step {
   String toString() => 'run($script)';
 }
 
+/// `ctx.start(ctx.child(...))` of a child that waits on a gate, not waited
+/// for: the body ends while the job waits for the child. At the root only.
+final class Spawn extends Step {
+  @override
+  String toString() => 'spawn(wait)';
+}
+
 final class Script {
   Script(this.steps, {required this.fails});
   final List<Step> steps;
@@ -208,6 +215,8 @@ Script _script(Random r, int depth) => Script([
   for (var i = 0, n = 1 + r.nextInt(3); i < n; i++)
     if (depth < 1 && r.nextDouble() < 0.2)
       Child(_script(r, depth + 1))
+    else if (depth < 1 && r.nextDouble() < 0.15)
+      Spawn()
     else if (r.nextDouble() < 0.25)
       Emit(r.nextInt(3))
     else

@@ -1,7 +1,9 @@
 // The oracles of the chains heard at the hooks of the controller and between
 // two events, each tagged with its label: [S1] to [S15] as the plan of stage
-// one numbers them, [S0] for a run that broke the chains themselves.
+// one numbers them, [S16] added by task 15 of the tracker, [S0] for a run that
+// broke the chains themselves.
 
+import 'package:async_job/engine.dart' show JobBase;
 import 'package:solo/solo.dart';
 
 import 'world.dart';
@@ -189,6 +191,31 @@ extension WorldOracles on World {
   }
 
   void checkBetweenEvents(bool external) {
+    // [S16] Once the body has ended, a read through the context hears the
+    // refusal of the rules and cancels nothing; the oracle itself is in
+    // `watch`. Every job whose body has ended while it waits for a child is
+    // read here, so a window is read whenever a run opens one. `stateAs` has
+    // a check of its own: `Never` is no state, so it always refuses.
+    for (final t in [...jobs]) {
+      final ctx = t.ctx;
+      // ignore: invalid_use_of_protected_member, the end the rules go by
+      if (ctx == null || !(t.job as JobBase).bodyEnded) continue;
+      if (t.job.isFinished || t.job.isCancelled) continue;
+      try {
+        ctx.state;
+      } on Cancelled {
+        // Its rules turn the state down.
+      } on Object catch (e) {
+        violate('S16', '${t.name} read after its body threw $e');
+      }
+      try {
+        ctx.stateAs<Never>();
+      } on Cancelled {
+        // The refusal of the type.
+      } on Object catch (e) {
+        violate('S16', '${t.name} stateAs after its body threw $e');
+      }
+    }
     for (final t in jobs) {
       // [S7] An uncancellable section holds a request back; only the job's
       // own rules pass through it.
