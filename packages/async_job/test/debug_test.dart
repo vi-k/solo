@@ -516,6 +516,122 @@ void main() {
     });
   });
 
+  test('a failure handed in again from the line of the cleanups pending is '
+      'told once', () {
+    final zone = <Object>[];
+    fakeAsync((async) {
+      runZonedGuarded(() {
+        final failure = Failed(StateError('once'), StackTrace.current);
+        final gate = Completer<int>();
+        final job = ProbeJob<int>(key: 'j', (ctx) {
+          ctx.onDispose(() {});
+          return gate.future;
+        })..launch();
+        job.done.ignore();
+        var fired = false;
+        Job.debug = (message) {
+          if (!fired && message.contains('cleanups pending')) {
+            fired = true;
+            job.drop(failure);
+          }
+        };
+        job.drop(failure);
+        gate.complete(7);
+        async.flushTimers();
+      }, (error, _) => zone.add(error));
+    });
+    expect(zone, isEmpty, reason: 'the failure was heard and observed');
+  });
+
+  for (final byHand in [false, true]) {
+    test('a held cancellation is gone on the lines of the end '
+        '(${byHand ? 'finished by hand' : 'body ends'})', () {
+      final seen = <Cancelled?>[];
+      fakeAsync((async) {
+        late JobContext context;
+        final section = Completer<void>();
+        final body = Completer<int>();
+        Future<int> work(JobContext ctx) {
+          context = ctx;
+          if (byHand) ctx.onDispose(() {});
+          ctx.uncancellable(() => section.future).ignore();
+          return body.future;
+        }
+
+        final job = byHand
+            ? (ProbeJob<int>(key: 'h', work)..launch())
+            : Job<int>(key: 'h', work);
+        async.flushMicrotasks();
+        Job.debug = (message) {
+          if (message.contains('held cancellation') ||
+              message.contains('cleanups pending')) {
+            seen.add(context.heldCancellation);
+          }
+        };
+        job.cancel().ignore();
+        if (job is ProbeJob<int>) job.drop(const Done(7));
+        body.complete(7);
+        async.flushTimers();
+        section.complete();
+        async.flushTimers();
+      });
+      expect(seen, hasLength(byHand ? 2 : 1));
+      expect(seen, everyElement(isNull), reason: 'the job is over');
+    });
+  }
+
+  test('a start after a cancellation an engine failed to finish says no '
+      'cancellation before start', () {
+    final lines = <String>[];
+    final zone = <Object>[];
+    fakeAsync((async) {
+      final child = HardToEndTimedJob(key: 'retry');
+      Job.debug = (message) {
+        if (message.contains('retry')) lines.add(message);
+      };
+      expect(() => child.cancel().ignore(), throwsStateError);
+      lines.clear();
+      runZonedGuarded(() {
+        Job<void>((ctx) => ctx.run(child));
+        async.flushTimers();
+      }, (error, _) => zone.add(error));
+    });
+    expect(lines.where((line) => line.contains('before start')), isEmpty);
+  });
+
+  test('a finish from the line of a value a cancellation replaced finds the '
+      'job over', () {
+    var finishes = 0;
+    Object? thrown;
+    late ProbeJob<int> job;
+    Outcome<int>? heard;
+    fakeAsync((async) {
+      final gate = Completer<int>();
+      job = ProbeJob<int>((_) => gate.future)..launch();
+      async.flushMicrotasks();
+      job.cancel().ignore();
+      var hits = 0;
+      Job.debug = (message) {
+        if (message.contains('finished:')) finishes++;
+        if (message.contains('the cancellation it accepted decides') &&
+            ++hits == 1) {
+          job.drop(const Cancelled('inner'));
+        }
+      };
+      try {
+        job.drop(const Done(7));
+      } on Object catch (error) {
+        thrown = error;
+      }
+      gate.complete(1);
+      job.done.then((outcome) => heard = outcome).ignore();
+      async.flushTimers();
+    });
+    expect(thrown, isNull);
+    expect(finishes, 1, reason: 'the job ends once');
+    expect(heard, same(job.outcome));
+  });
+
   test('the line counts them, and a job that keeps them gets no line', () {
     final handedOver = <String>[];
     final ranThem = <String>[];

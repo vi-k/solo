@@ -30,13 +30,16 @@
   ended with it. Work of `ctx.unattended` is taken the same way. A cleanup that
   waits through the context, a registration on a finished job and a job that
   ended otherwise still report it.
-- A `Job.debug` callback that calls into a job on the line of a cancellation
-  before start, or on the line of the cleanups a job finished by hand left
-  pending, finds the job over: a `start()` there no longer runs the body of a
-  job that ends as never started, and a `cancel()` there no longer leaves a job
-  cancelled and `Done` at once. On the line of a deadline dropped as the body
-  ends, the deadline is gone: a section the callback lets go of there no longer
-  lands it and turns the value of the job into `Cancelled(timeout)`.
+- A `Job.debug` callback that calls into a job on a line of its end finds the
+  job over. On the line of a cancellation before start, a `start()` no longer
+  runs the body of a job that ends as never started. On the line of the
+  cleanups a job finished by hand left pending, a `cancel()` no longer leaves
+  the job cancelled and `Done` at once, and the same failure handed in again is
+  not told twice. `heldCancellation` reads `null` on these lines. A
+  continuation still waiting for its source is the exception: on its line it is
+  cancelled and ends with its source. On the line of a deadline dropped as the
+  body ends, the deadline is gone: a section the callback lets go of there no
+  longer lands it and turns the value of the job into `Cancelled(timeout)`.
 
 ### Documentation
 

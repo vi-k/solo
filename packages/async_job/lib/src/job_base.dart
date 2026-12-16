@@ -965,7 +965,14 @@ abstract class JobBase<T> implements Job<T> {
         // on this line would find it still `created`, and a `start()` there
         // would run the body of a job that ends as never started.
         _cancelledBeforeStart = cancelled;
-        finish(withStarted(false));
+        try {
+          finish(withStarted(false));
+        } finally {
+          // An engine whose `finish` threw before the core's took nothing:
+          // the line is said here, as it was before the move, and a later
+          // end of the job does not say it again.
+          _sayCancelledBeforeStart();
+        }
       case JobStatus.running:
         if (_pendingCancel != null) {
           return;
@@ -1531,6 +1538,20 @@ abstract class JobBase<T> implements Job<T> {
     if (decided is Done) {
       _failureWentToGroup = _hold?.takeFailure() ?? false;
     }
+    // A failure an engine hands in is written down as announced among the
+    // stores, and told below: the same failure handed in again from the
+    // channel finds it announced and is not told a second time.
+    final announce =
+        decided is Failed && replaced == null && !_wasAnnounced(decided.error);
+    if (announce) {
+      _noteAnnounced(decided.error);
+    }
+    // A section the body walked away from may still hold a cancellation;
+    // it would land on a job that is over, which drops it. Gone with the
+    // stores, so `heldCancellation` reads `null` once the job is over.
+    final dropped = _heldCancel;
+    _heldCancel = null;
+    _heldBehindTimeout = null;
     // The lines of the end are said from here on, once the job is over: the
     // channel is the caller's code, and a call it makes on a line said before
     // the stores above would find the job running -- a `cancel()` there would
@@ -1546,10 +1567,8 @@ abstract class JobBase<T> implements Job<T> {
     if (pending > 0) {
       _debug(() => '$this finished with $pending cleanups pending');
     }
-    // A section the body walked away from may still hold a cancellation;
-    // it would land on a job that is over, which drops it. The trace said
-    // it was held until the step ends, so it says it never landed.
-    final dropped = _heldCancel;
+    // The trace said it was held until the step ends, so it says it never
+    // landed.
     if (dropped != null) {
       _debug(
         () =>
@@ -1557,8 +1576,6 @@ abstract class JobBase<T> implements Job<T> {
             '$dropped',
       );
     }
-    _heldCancel = null;
-    _heldBehindTimeout = null;
     // However the job ended — the core's route has lifted the deadline already,
     // an engine ending it by hand has not.
     _timeoutTimer?.cancel();
@@ -1580,16 +1597,13 @@ abstract class JobBase<T> implements Job<T> {
       }
     }
     // A failure an engine hands in has been told to nobody, unless the body
-    // threw the same error first. Announced here, once the job is over, so an
+    // threw the same error first. Told here, once the job is over, so an
     // `onError` that cancels finds a finished job instead of marking one that
     // is about to end `Failed`; and before `finished`, so the observer hears
     // the error before the engine's bookkeeping and `onFinish`. One handed in
     // over the mark goes the way of a failure of the body of a cancelled job,
     // below.
-    if (decided is Failed &&
-        replaced == null &&
-        !_wasAnnounced(decided.error)) {
-      _noteAnnounced(decided.error);
+    if (announce) {
       _notifyObserver(
         decided.error,
         decided.stackTrace,
