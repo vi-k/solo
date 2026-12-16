@@ -58,3 +58,7 @@ decision N”.
   enabled by default already reports as an error at run time (2026-12-16). The
   code does not run as written, and once the first error is fixed the report is
   right.
+- A false report of a rule only on code that a lint of the recommended set of
+  `package:lints` already flags, such as `control_flow_in_finally` for a
+  `return` in `finally` that overrides the one in `try` (2026-12-16). Such code
+  is wrong already, and the rules do not follow which `return` wins.
