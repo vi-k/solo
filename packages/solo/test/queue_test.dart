@@ -371,11 +371,12 @@ void main() {
 
   // A bound in seconds does not hold on a shared machine: under the load of
   // other sessions the linear pump took nine seconds where six were the
-  // bound. So the two tests below run their work at `n` and at `n / 16`,
-  // best of several runs each in turn, and set the large run against sixteen
-  // small ones: the machine of the moment slows both, and a stall in one
-  // run does not count. Work that costs each job a constant keeps the
-  // ratio low; a walk of the queue on every job makes it grow with `n`.
+  // bound. So the tests below run their work at `n` and at `n / 16`, best
+  // of several measures each in turn, and set the large run against sixteen
+  // small ones (`_scaling`): the machine of the moment slows both, and a
+  // stall in one run does not count. Work that costs each job a constant
+  // keeps the ratio low; a walk of the queue on every job makes it grow with
+  // `n`.
 
   test(
     'a long queue costs each job the same, not the length of the queue',
@@ -419,9 +420,9 @@ void main() {
     () async {
       // Only the run of the queued jobs is timed: in the test above the
       // queueing and the clear hide a walk of the queue at each take, which
-      // brings its ratio to 6, under its bound. Measured, the ratio here is
-      // about 1.3, and such a walk makes it 6 to 8 on a quiet machine and 22
-      // to 33 under load, where a walk also takes the test its minutes.
+      // brings its ratio to 6, under its bound. Measured with a batch, the
+      // ratio here is 0.9 to 1.2 at a load of 12 to 31, where the best single
+      // small run made it 1.1 to 3.5; such a walk makes it 7 to 12.
       Future<int> run(int n) async {
         final solo = TestSolo();
         final gate = Completer<void>();
@@ -440,7 +441,7 @@ void main() {
         return elapsed;
       }
 
-      expect(await _scaling(run, 40000, bound: 3), lessThan(3));
+      expect(await _scaling(run, 40000, bound: 3, batch: true), lessThan(3));
     },
     timeout: const Timeout(Duration(minutes: 5)),
   );
@@ -563,34 +564,67 @@ void main() {
       return elapsed;
     }
 
-    // The ratio is 0.5 to 1 now, and the list made it 18 to 20, 25 to 38
-    // under load; at 32 000 children the two ranges came within a factor of
+    // Measured with a batch, the ratio is 0.9 to 2.2 at a load of 11 to 31,
+    // where the best single small run made it 1.5 to 4.9, and the list makes
+    // it 18 to 24; at 32 000 children the two ranges came within a factor of
     // three.
-    expect(await _scaling(run, 64000, bound: 4), lessThan(4));
+    expect(await _scaling(run, 64000, bound: 4, batch: true), lessThan(4));
   }, timeout: const Timeout(Duration(minutes: 5)));
 
   group('the measure of the scaling guards', () {
-    /// A [run] that hands back [small] and [large] in turn, the first small
-    /// one for the compiler.
+    /// A [run] that hands back [small] and [large] in turn, each from its
+    /// head and its last over and over once it runs out; the first small one
+    /// is for the compiler.
     Future<int> Function(int n) timed(List<int> small, List<int> large) {
       var smallAt = 0;
       var largeAt = 0;
       return (n) async => n == 1600
-          ? large[largeAt++]
+          ? large[min(largeAt++, large.length - 1)]
           : small[min(smallAt++, small.length - 1)];
     }
 
+    List<int> sixteen(int value) => List.filled(16, value);
+
     test('a ratio that falls under the bound on a later pair, while the small '
-        'runs were slowed, is read with a fresh small run', () async {
+        'runs were slowed, is read with a fresh small measure', () async {
       // A walk at 7: the small runs carry a load the large one of the fourth
       // pair has left.
-      final run = timed([10, 20, 20, 20, 20, 10], [1600, 1600, 1600, 1120]);
-      expect(await _scaling(run, 1600, bound: 4), greaterThanOrEqualTo(4));
+      final run = timed(
+        [10, for (var i = 0; i < 4; i++) ...sixteen(20), ...sixteen(10)],
+        [1600, 1600, 1600, 1120],
+      );
+      expect(
+        await _scaling(run, 1600, bound: 4, batch: true),
+        greaterThanOrEqualTo(4),
+      );
     });
 
     test('a ratio that falls under the bound on a later pair stays under it '
-        'when the fresh small run agrees', () async {
-      final run = timed([10, 20, 20, 20, 20, 20], [1600, 1600, 1600, 300]);
+        'when the fresh small measure agrees', () async {
+      final run = timed(
+        [10, for (var i = 0; i < 5; i++) ...sixteen(20)],
+        [1600, 1600, 1600, 300],
+      );
+      expect(await _scaling(run, 1600, bound: 4, batch: true), lessThan(4));
+    });
+
+    test('a batch is read by its mean, not by its best run', () async {
+      // The mean is 30, a ratio of 3.3; the best run, 20, or the first run
+      // alone would make it 5.
+      final run = timed(
+        [
+          10,
+          for (var i = 0; i < 8; i++) ...[20, 40],
+        ],
+        [1600],
+      );
+      expect(await _scaling(run, 1600, bound: 4, batch: true), lessThan(4));
+    });
+
+    test('a guard without a batch reads one small run', () async {
+      // Three runs of 100, a ratio of 1; a batch would take in the runs of 1
+      // after them and make it 5.
+      final run = timed([10, 100, 100, 100, 1], [1600]);
       expect(await _scaling(run, 1600, bound: 4), lessThan(4));
     });
   });
@@ -721,7 +755,7 @@ void main() {
 }
 
 /// The time [run] takes at [n] over sixteen times what it takes at `n / 16`,
-/// each the best of its runs, small and large in turn; one small run first,
+/// each the best of its measures, small and large in turn; one small run first,
 /// unmeasured, for the compiler. Work whose cost per job does not grow with
 /// the queue keeps it to a few; work that walks the queue on every job makes
 /// it several times the bound.
@@ -738,27 +772,45 @@ void main() {
 /// for the compiler.
 ///
 /// A ratio that falls under the bound only on a later pair is read once more
-/// with one small run more: a load that left between the small and the large
-/// run of that pair still weighs on the best small run, and a walk would show
-/// through the fresh one.
+/// with one small measure more: a load that left between the small and the
+/// large run of that pair still weighs on the best small measure, and a walk
+/// would show through the fresh one.
+///
+/// With [batch], a small measure is the mean of sixteen small runs in a row,
+/// each as [run] times it, rather than one run. The best of a few runs that
+/// take milliseconds comes out cheaper than their mean -- for the children
+/// of one root up to half of it, the run after a large one cheapest -- while
+/// the large run is no cheaper, and the ratio of sound code drew near its
+/// bound. Sixteen runs take as long as the large one and carry what it
+/// carries. A batch costs time, so only the guards that need it take one.
 Future<double> _scaling(
   Future<int> Function(int n) run,
   int n, {
   required double bound,
+  bool batch = false,
 }) async {
+  Future<int> measureSmall() async {
+    if (!batch) return run(n ~/ 16);
+    var sum = 0;
+    for (var i = 0; i < 16; i++) {
+      sum += await run(n ~/ 16);
+    }
+    return sum ~/ 16;
+  }
+
   await run(n ~/ 16);
   var large = 1 << 62;
   var small = 1 << 62;
   var ratio = double.infinity;
   var pairs = 0;
   while (pairs < 9 && (pairs < 3 || (ratio >= bound && ratio < 2 * bound))) {
-    small = min(small, await run(n ~/ 16));
+    small = min(small, await measureSmall());
     large = min(large, await run(n));
     ratio = large / (16 * small);
     pairs++;
   }
   if (pairs > 3 && ratio < bound) {
-    small = min(small, await run(n ~/ 16));
+    small = min(small, await measureSmall());
     ratio = large / (16 * small);
   }
   return ratio;
