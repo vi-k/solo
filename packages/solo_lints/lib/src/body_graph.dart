@@ -172,6 +172,27 @@ final class _BodyGraph {
         );
   }
 
+  /// Whether some way to the function around [site] goes through a function
+  /// [made] is written in: `false` only when the graph knows every place of it
+  /// and each way ends in the queue before such a function, so it runs in
+  /// other jobs alone.
+  bool mayRunWith(AstNode made, AstNode site) {
+    final around = _functionAround(site);
+    if (around == null || runOf(around) == null) return true;
+    final seen = <AstNode>{};
+    bool reaches(AstNode function) {
+      if (_encloses(function, made)) return true;
+      if (function is! FunctionExpression || !seen.add(function)) return false;
+      return _places[function]!.any((place) {
+        bodyGraphSteps++;
+        final owner = place.owner;
+        return owner == null ? place.fixed == null : reaches(owner);
+      });
+    }
+
+    return reaches(around);
+  }
+
   /// The `late` variable in whose initializer [made] is, out of any function
   /// written there.
   VariableDeclaration? _lateAround(AstNode made) {

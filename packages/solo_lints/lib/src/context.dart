@@ -276,7 +276,8 @@ List<Expression> heldGroupOf(Expression waited) =>
     condition: value,
     inText:
         identical(_heldDirectly(node), value) &&
-        _inTheTextOfTheJob(value, node),
+        _inTheTextOfTheJob(value, node) &&
+        _graphOf(node).mayRunWith(value, node),
   );
 }
 

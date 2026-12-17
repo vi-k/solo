@@ -2554,6 +2554,153 @@ $_desk
 }
 ''';
 
+/// A condition held in a body and waited for in a function given by its name:
+/// in the job of that body, in another one, or in both. A form named `Free`
+/// ends; on a real queue every other one never ends.
+const _conditionsElsewhere =
+    '''
+$_desk
+  Job<void> queuedLaterFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving1 = flag ? save(1).done : save(101).done;
+    Future<Object?> later() => saving1;
+    final kid = ctx.child<void>((c) async {
+      await c.join(later);
+    });
+    enqueueJob(kid);
+  });
+
+  Job<void> queuedLaterPlainFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving2 = flag ? save(2).done : save(102).done;
+    final kid = ctx.child<void>((c) async {
+      await saving2;
+    });
+    enqueueJob(kid);
+  });
+
+  Job<void> queuedVoidFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving3 = flag ? save(3).done : save(103).done;
+    Future<void> later() => saving3;
+    final kid = ctx.child<void>((c) async {
+      await c.join(later);
+    });
+    enqueueJob(kid);
+  });
+
+  Job<void> queuedOwnFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving4 = flag ? save(4).done : save(104).done;
+    Future<Object?> later() => saving4;
+    enqueue<int, void>((c) async {
+      await c.join(later);
+    });
+  });
+
+  Job<void> joinedAwaited(bool flag) => enqueue<int, void>((ctx) async {
+    final saving5 = flag ? save(5).done : save(105).done;
+    Future<Object?> later() => saving5;
+    await ctx.join(later);
+  });
+
+  Job<void> joinedAsync(bool flag) => enqueue<int, void>((ctx) async {
+    final saving6 = flag ? save(6).done : save(106).done;
+    Future<void> later() async {
+      await saving6;
+    }
+
+    await ctx.join(later);
+  });
+
+  Job<void> cleanupNamed(bool flag) => enqueue<int, void>((ctx) async {
+    final saving7 = flag ? save(7).done : save(107).done;
+    Future<void> later() async {
+      await saving7;
+    }
+
+    ctx.onDispose(later);
+  });
+
+  Job<void> inChild(bool flag) => enqueue<int, void>((ctx) async {
+    final saving8 = flag ? save(8).done : save(108).done;
+    Future<void> later() async {
+      await saving8;
+    }
+
+    await ctx.run(ctx.child<void>((c) async {
+      await c.join(later);
+    }));
+  });
+
+  Job<void> bodyNamedFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving9 = flag ? save(9).done : save(109).done;
+    Future<void> step(SoloContext<int, int> c) async {
+      await saving9;
+    }
+
+    enqueue(step);
+  });
+
+  Job<void> bothWays(bool flag) => enqueue<int, void>((ctx) async {
+    final saving10 = flag ? save(10).done : save(110).done;
+    Future<void> later() async {
+      await saving10;
+    }
+
+    enqueue<int, void>((c) async {
+      await c.join(later);
+    });
+    await ctx.join(later);
+  });
+
+  Job<void> groupQueuedFree() => enqueue<int, void>((ctx) async {
+    final group = [save(11).done, save(12).done];
+    Future<void> later() async {
+      await group.wait;
+    }
+
+    enqueue<int, void>((c) async {
+      await c.join(later);
+    });
+  });
+
+  Job<void> outerLiteral(bool flag) => enqueue<int, void>((ctx) async {
+    final saving13 = flag ? save(13).done : save(113).done;
+    Future<void> inner() async {
+      await saving13;
+    }
+
+    Future<void> outer() async {
+      await ctx.join(inner);
+    }
+
+    await ctx.join(outer);
+  });
+
+  Job<void> twoQueuedFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving14 = flag ? save(14).done : save(114).done;
+    Future<void> later() async {
+      await saving14;
+    }
+
+    enqueue<int, void>((c) => c.join(later));
+    enqueue<int, void>((c) async {
+      c.onDispose(later);
+    });
+  });
+
+  Job<void> ringFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving15 = flag ? save(15).done : save(115).done;
+    var left = 1;
+    Future<void> step(SoloContext<int, int> c) async {
+      await c.join(() async {
+        await saving15;
+      });
+      if (left-- > 0) await step(c);
+    }
+
+    enqueue(step);
+  });
+}
+''';
+
 /// A chain of [depth] groups held in variables, each naming the one before it
 /// twice, the last one dropped: no report, in steps that grow with [depth].
 String _droppedChain(int depth) =>
@@ -2790,6 +2937,16 @@ class BodyGraphTest extends RuleTest {
     'await [[saving19]]',
     'await [[saving20]]',
     'await [[saving21]]',
+  ]);
+
+  // Task 28, found while working on task 42.
+  Future<void> test_conditions_elsewhere() => assertAt(_conditionsElsewhere, [
+    '=> [[saving5]]',
+    'await [[saving6]]',
+    'await [[saving7]]',
+    'await [[saving8]]',
+    'await [[saving10]]',
+    'await [[saving13]]',
   ]);
 
   // Task 28.
@@ -3092,6 +3249,12 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] F',
   ]);
 
+  // Task 28, found while working on task 42.
+  Future<void> test_conditions_elsewhere() => assertAt(_conditionsElsewhere, [
+    '[[await]] saving2',
+    '[[await]] saving9',
+  ]);
+
   // Task 28.
   Future<void> test_started() => assertAt(_started, [
     '[[await]] saving1.',
@@ -3263,6 +3426,15 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'await [[saving17]]',
     'await [[saving22]]',
     'await [[saving23]]',
+  ]);
+
+  // Task 28, found while working on task 42.
+  Future<void> test_conditions_elsewhere() => assertAt(_conditionsElsewhere, [
+    'await [[saving2]]',
+    '=> [[saving3]]',
+    'await [[saving9]]',
+    'await [[saving14]]',
+    'await [[saving15]]',
   ]);
 
   // Task 28.

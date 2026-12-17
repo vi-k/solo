@@ -24,7 +24,8 @@
   of its own: a wait there for a job the parent made before it is no deadlock,
   and the rule reported one. A child and a job made in a body count only where
   the file shows them started; one never started, held in a field or handed on
-  is left alone.
+  is left alone. So is a held condition of the parent waited for in a function
+  it gives by its name to other jobs alone.
 - `discarded_outcome` advises no wait on an outcome of the own queue, lane or
   pool dropped in a body queued there, `save().done;`: it advises to leave
   `done` unread or to call `ignoreFailure()`. It advised to await `value`, a
