@@ -283,7 +283,8 @@ $_desk
 ''';
 
 /// Cleanups by their names, jobs made by `job(...)`, `late` variables, and
-/// started children.
+/// started children; a job made by `job(...)` and held in a final variable
+/// counts once the body starts it.
 const _places =
     '''
 $_desk
@@ -347,6 +348,13 @@ $_desk
     Future<void> step(SoloContext<int, int> c) async => await save(10).done;
     final kid = ctx.child<void>(step);
     _keep(kid);
+  });
+
+  Job<void> heldJob() => enqueue<int, void>((ctx) async {
+    final kid = job<int, void>((c) async {
+      await save(11).done;
+    });
+    await ctx.run(kid);
   });
 
   void _keep(Object kid) {}
@@ -455,6 +463,7 @@ class BodyGraphTest extends RuleTest {
       'save(7)': run,
       'save(8)': run,
       'save(9)': run,
+      'save(11)': run,
     };
     await assertDiagnostics(_places, [
       for (final MapEntry(key: span, value: text) in advice.entries)
