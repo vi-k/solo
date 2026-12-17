@@ -458,9 +458,10 @@ class _Waits {
   /// `JobContext`, so the call can wait through it.
   bool _handsOverContext(ArgumentList arguments) {
     for (final AstNode argument in arguments.arguments) {
-      final value = argumentValue(argument).unParenthesized;
+      final given = argumentValue(argument);
+      final value = given.unParenthesized;
       if (value is! SimpleIdentifier || value.element != ctx) continue;
-      if (isJobContext(_parameterType(arguments, argument, value))) {
+      if (isJobContext(_parameterType(arguments, argument, given))) {
         return true;
       }
     }

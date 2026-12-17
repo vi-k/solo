@@ -61,6 +61,42 @@ $_solo
     ['on [[Object]] catch'],
   );
 
+  // The context in parentheses is the context. Round 1 of the review of task
+  // 45 of the tracker.
+  Future<void> test_context_in_parentheses() => assertAt(
+    '''
+import 'package:async_job/async_job.dart';
+
+$_hardware
+final job = Job<void>((ctx) async {
+  try {
+    await ctx.join(hw.open);
+  } on Object {
+    if ((ctx).job.isCancelled) rethrow;
+    await hw.reset();
+  }
+  try {
+    await ctx.join(hw.open);
+  } on Object {
+    if (((ctx).job).isCancelled) rethrow;
+    await hw.reset();
+  }
+  try {
+    await (ctx).join(hw.open);
+  } on Object {
+    (ctx).check();
+    await hw.reset();
+  }
+  try {
+    await (ctx).join(hw.open);
+  } on Object {
+    await hw.reset(); // Unchecked.
+  }
+});
+''',
+    ['[[Object]] {\n    await hw.reset(); // Unchecked.'],
+  );
+
   // The body around is another job's, and so is its context. Round 1 of the
   // review of task 38.
   Future<void> test_context_assigned_to_in_a_local_body() => assertAt('''

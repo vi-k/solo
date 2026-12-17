@@ -815,8 +815,16 @@ bool _isCancelledOf(Expression condition, Element ctx) {
   if (node is! PropertyAccess || node.propertyName.name != 'isCancelled') {
     return false;
   }
-  final job = node.realTarget;
-  return job is PrefixedIdentifier &&
-      job.identifier.name == 'job' &&
-      contextNamed(job.prefix) == ctx;
+  final (target, name) = switch (node.realTarget.unParenthesized) {
+    PrefixedIdentifier(:final prefix, :final identifier) => (
+      prefix,
+      identifier.name,
+    ),
+    PropertyAccess(:final realTarget, :final propertyName) => (
+      realTarget,
+      propertyName.name,
+    ),
+    _ => (null, null),
+  };
+  return name == 'job' && contextNamed(target) == ctx;
 }

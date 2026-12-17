@@ -67,8 +67,14 @@ final job = Job<void>((ctx) async {
   final kid = (ctx).child<void>((c) async {});
   await (ctx).run(kid);
   await ((ctx)).join(commit);
+  await through((ctx));
+  await named(context: (ctx));
   await reset();
 });
+
+Future<void> through(JobContext context) => context.join(commit);
+
+Future<void> named({required JobContext context}) => context.join(commit);
 ''',
     ['[[await]] reset()'],
   );
