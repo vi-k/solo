@@ -305,20 +305,6 @@ final class _BodyGraph {
       _partContext[function] = contexts.length == 1 ? contexts.single : null;
     }
     _Cycles(this).run();
-    // In a cycle a known function ends the way, as one with a lane does: a
-    // place of the cycle not followed must not take its answer.
-    final ends = [
-      for (final cycle in _order)
-        if (cycle.length > 1) ...cycle.where(_laneless.containsKey),
-    ];
-    if (ends.isNotEmpty) {
-      for (final function in ends) {
-        _known.add(function);
-        _runs[function] = _laneless[function];
-      }
-      _order.clear();
-      _Cycles(this).run();
-    }
     _order.forEach(_answer);
     _dominate();
   }
@@ -412,19 +398,26 @@ final class _BodyGraph {
     var inside = false;
     var cleanup = false;
     var known = true;
+    // A function [queuedBodyOf] knows runs in the queue by every place, and
+    // one not followed only hides the lane.
+    void unknownAt(FunctionExpression function) {
+      final laneless = _laneless[function];
+      laneless == null ? known = false : values.add(laneless);
+    }
+
     for (final function in cycle) {
       for (final place in _places[function]!) {
         final owner = place.owner;
         if (owner is FunctionExpression && members.contains(owner)) {
           bodyGraphSteps++;
           inside = true;
-          if (!_isLive(place)) known = false;
+          if (!_isLive(place)) unknownAt(function);
           cleanup = cleanup || place.cleanup;
           continue;
         }
         final value = _valueOf(place);
         if (value == null) {
-          known = false;
+          unknownAt(function);
         } else {
           values.add(value);
         }
@@ -685,8 +678,8 @@ final class _BodyGraph {
   /// right there or held in a final variable, is started. Held, it may
   /// otherwise only be read for its value, its outcome or to cancel it; given
   /// on, it may be started anywhere. A `job(...)` the function around returns
-  /// its caller queues, as a method of the controller has it; a child
-  /// returned counts where the file shows it started.
+  /// and does not start its caller queues, as a method of the controller has
+  /// it; a child returned counts where the file shows it started.
   List<_Place> _madePlaces(MethodInvocation made, Element? parent) {
     final outer = _wholeJob(made);
     final holder = outer.parent;
@@ -705,18 +698,20 @@ final class _BodyGraph {
     final unknown = [_Place.fixed(null, made)];
     if (variable is! LocalVariableElement || !variable.isFinal) return unknown;
     final starts = <_Place>[];
+    var returned = false;
     for (final read in _names.reads[variable] ?? const <SimpleIdentifier>[]) {
       final given = _wholeJob(read);
       final start = _startOf(given, made, parent);
       if (start != null) {
         starts.add(start);
       } else if (_isReturned(given)) {
-        if (parent == null) starts.add(_queuedByCaller(made));
+        returned = true;
       } else if (!_readsTheJob(given)) {
         return unknown;
       }
     }
-    return starts.isEmpty ? unknown : starts;
+    if (starts.isNotEmpty) return starts;
+    return returned && parent == null ? [_queuedByCaller(made)] : unknown;
   }
 
   /// The place of the body of [made], a `job(...)` the function around

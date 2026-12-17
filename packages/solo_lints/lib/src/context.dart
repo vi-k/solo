@@ -1166,6 +1166,33 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
   return lanes.length == 1 ? lanes.single : null;
 }
 
+/// A job body queued here, as [queuedBodyOf] gives it.
+final class QueuedBody {
+  /// A body with the context [ctx] that runs in the lane field [lane] gives.
+  QueuedBody(this.ctx, Element? Function() lane) : _findLane = lane;
+
+  /// The context the body takes.
+  final Element ctx;
+
+  final Element? Function() _findLane;
+  ({Element? lane})? _found;
+
+  /// The lane field the body runs in, or `null` when it is not known.
+  ///
+  /// It is asked for apart from the body: the lane of a job is the one of the
+  /// body that starts it, which may be in a cycle with it, and a cycle of
+  /// lanes must not make the body unknown. A body in a cycle has no lane,
+  /// whichever of the cycle is asked first: one without a lane gives none to
+  /// the rest.
+  Element? get lane {
+    if (_found case final found?) return found.lane;
+    _found = (lane: null);
+    final lane = _findLane();
+    _found = (lane: lane);
+    return lane;
+  }
+}
+
 /// The job body of this controller that waits for [node], when the file
 /// shows there is one: its context, and the lane field the body runs in.
 ///
@@ -1193,7 +1220,7 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
 ///
 /// A pool is a lane here: a body given to `enqueue` of a pool field has
 /// that field for its lane, and [isPoolField] tells the pool apart.
-({Element ctx, Element? lane})? queuedBodyOf(AstNode node) {
+QueuedBody? queuedBodyOf(AstNode node) {
   final around = controllerAround(node);
   if (!isSolo(around) && !isSoloController(around)) return null;
   final crossed = <Element>[];
@@ -1273,10 +1300,7 @@ Element? _registeringCallback(FunctionExpression callback) {
 /// its name, kept in a variable, given to anything else, or not given at all
 /// is not seen as queued; neither is one whose child gives it again, at any
 /// depth: the walk of such a cycle ends, and the rule keeps quiet.
-({Element ctx, Element? lane})? _queuedByName(
-  MethodDeclaration method,
-  Element ctx,
-) {
+QueuedBody? _queuedByName(MethodDeclaration method, Element ctx) {
   final known = _queuedMethods[method];
   if (known != null) return known.queued;
   // Read while it is being read: a cycle, which answers `null`. Every place
@@ -1288,16 +1312,13 @@ Element? _registeringCallback(FunctionExpression callback) {
   return queued;
 }
 
-({Element ctx, Element? lane})? _queuedByEveryPlace(
-  MethodDeclaration method,
-  Element ctx,
-) {
+QueuedBody? _queuedByEveryPlace(MethodDeclaration method, Element ctx) {
   final element = method.declaredFragment?.element.baseElement;
   if (element == null) return null;
   final uses = _References(element);
   method.root.accept(uses);
   if (uses.found.isEmpty) return null;
-  ({Element ctx, Element? lane})? queued;
+  final places = <QueuedBody>[];
   for (final use in uses.found) {
     if (_ofAnotherObject(use)) return null;
     // A static method given from another class is queued there.
@@ -1307,12 +1328,13 @@ Element? _registeringCallback(FunctionExpression callback) {
     }
     final here = _queuedAt(_wholeName(use), ctx);
     if (here == null) return null;
-    // Queued in two lanes, it runs in either: which is not known.
-    queued = queued == null || queued.lane == here.lane
-        ? here
-        : (ctx: ctx, lane: null);
+    places.add(here);
   }
-  return queued;
+  // Queued in two lanes, it runs in either: which is not known.
+  return QueuedBody(ctx, () {
+    final lanes = {for (final place in places) place.lane};
+    return lanes.length == 1 ? lanes.single : null;
+  });
 }
 
 /// Whether [use] names the method on another object: `other._read` runs
@@ -1338,7 +1360,7 @@ Expression _wholeName(SimpleIdentifier use) => switch (use.parent) {
 /// [method] as [queuedBodyOf] gives it, when it assigns to its context,
 /// `ctx = parent;`: its own waits are the queue's, but what its context names
 /// is not known.
-({Element ctx, Element? lane})? queuedAssigning(MethodDeclaration method) {
+QueuedBody? queuedAssigning(MethodDeclaration method) {
   final around = controllerAround(method.body);
   if (!isSolo(around) && !isSoloController(around)) return null;
   final ctx = jobContextOfMethod(method, wildcard: true, assigned: true);
@@ -1364,7 +1386,7 @@ List<MethodInvocation>? callsGivenTheMethod(MethodDeclaration method) {
 }
 
 /// What [_queuedByName] found for a method, for the time its unit lives.
-final _queuedMethods = Expando<({({Element ctx, Element? lane})? queued})>();
+final _queuedMethods = Expando<({QueuedBody? queued})>();
 
 /// The declaration in the unit [node] is in: a local function is a
 /// declaration too.
@@ -1389,13 +1411,12 @@ class _References extends RecursiveAstVisitor<void> {
 /// a member of solo on this controller or on a lane field, or to `child` or
 /// `each` of the context of a body queued here; with the lane field it runs in,
 /// a pool field included.
-({Element ctx, Element? lane})? _queuedHere(Expression body, Element ctx) =>
-    _queuedAt(body, ctx);
+QueuedBody? _queuedHere(Expression body, Element ctx) => _queuedAt(body, ctx);
 
 /// [given], a body or the name of a method, with its context [ctx] when it
 /// is given right there to a member of solo on this controller or on a lane
 /// field, or to `child` or `each` of the context of a body queued here.
-({Element ctx, Element? lane})? _queuedAt(Expression given, Element ctx) {
+QueuedBody? _queuedAt(Expression given, Element ctx) {
   final call = _callTaking(_asGiven(given));
   if (call == null || !_takesBody(call)) return null;
   final target = call.realTarget;
@@ -1407,10 +1428,12 @@ class _References extends RecursiveAstVisitor<void> {
     if (outer == null || contextNamed(target.unParenthesized) != outer.ctx) {
       return null;
     }
-    if (call.methodName.name != 'child') return (ctx: ctx, lane: outer.lane);
+    if (call.methodName.name != 'child') {
+      return QueuedBody(ctx, () => outer.lane);
+    }
     final starts = _startsOf(call);
     if (starts == null) return null;
-    return (ctx: ctx, lane: _laneOfStarts(starts, call, () => outer.lane));
+    return QueuedBody(ctx, () => _laneOfStarts(starts, call, () => outer.lane));
   }
   return _queuedOnController(given, ctx);
 }
@@ -1418,10 +1441,7 @@ class _References extends RecursiveAstVisitor<void> {
 /// [given], a body or the name of a method, with its context [ctx] when it
 /// is given right there to a member of solo on this controller or on a lane
 /// field; with the lane field it runs in.
-({Element ctx, Element? lane})? _queuedOnController(
-  Expression given,
-  Element ctx,
-) {
+QueuedBody? _queuedOnController(Expression given, Element ctx) {
   final call = _callTaking(_asGiven(given));
   if (call == null || !_takesBody(call)) return null;
   // A job `job(...)` makes runs here once started; one a function returns
@@ -1432,9 +1452,9 @@ class _References extends RecursiveAstVisitor<void> {
     final uses = _jobUsesOf(call);
     if (uses == null || !uses.returned && uses.starts.isEmpty) return null;
     Element? around() => queuedBodyOf(call)?.lane;
-    return (ctx: ctx, lane: _laneOfStarts(uses.starts, call, around));
+    return QueuedBody(ctx, () => _laneOfStarts(uses.starts, call, around));
   }
-  return (ctx: ctx, lane: here ? null : _laneOfBody(call));
+  return QueuedBody(ctx, () => here ? null : _laneOfBody(call));
 }
 
 /// The lane field the job [made] makes runs in when every one of [starts]

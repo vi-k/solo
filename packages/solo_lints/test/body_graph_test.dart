@@ -711,6 +711,83 @@ $_twoLanes
         ? _likes.enqueue<int, void>(step)
         : _posts.enqueue<int, void>(step);
   }
+
+  Job<void> jobInACycle() {
+    var depth = 1;
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(
+        _likes.job<int, void>((c) async {
+          if (depth-- > 0) {
+            await step(c);
+          } else {
+            await save(65).done;
+          }
+        }),
+      );
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> jobInACycleOtherFree() {
+    var depth = 1;
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(
+        _likes.job<int, void>((c) async {
+          if (depth-- > 0) {
+            await step(c);
+          } else {
+            await post(66).done;
+          }
+        }),
+      );
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> returnedInNamed() {
+    Future<Object> step(SoloContext<int, int> ctx) async {
+      final made = _likes.job<int, void>((c) async {
+        await save(67).done;
+      });
+      ctx.start(made);
+      return made;
+    }
+
+    return _likes.enqueue<int, Object>(step);
+  }
+
+  Job<void> returnedOnlyFree() {
+    Future<Object> step(SoloContext<int, int> ctx) async {
+      final made = _likes.job<int, void>((c) async {
+        await post(68).done;
+      });
+      return made;
+    }
+
+    return _likes.enqueue<int, Object>(step);
+  }
+
+  void inPosts(Future<void> Function(SoloContext<int, void> ctx) body) =>
+      _posts.enqueue<int, void>(body);
+
+  Job<void> startedElsewhereUnknown(bool flag) {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final kid = _likes.job<int, void>((c) async {
+        await save(69).done;
+      });
+      if (flag) {
+        inPosts((p) async {
+          await p.run(kid);
+        });
+      } else {
+        await ctx.run(kid);
+      }
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
 }
 ''';
 
@@ -3359,6 +3436,36 @@ $_desk
 
     return enqueue<int, void>(step);
   }
+
+  var _turns = 1;
+
+  Job<void> runFirst() => enqueue<int, void>(_first);
+
+  Future<void> _first(SoloContext<int, void> ctx) async {
+    if (_turns-- > 0) {
+      await ctx.run(job<int, void>(_second));
+    } else {
+      await save(72).done;
+    }
+  }
+
+  Future<void> _second(SoloContext<int, void> ctx) async {
+    await ctx.run(ctx.child<void>(_first));
+  }
+
+  Job<void> runThird() => enqueue<int, void>(_third);
+
+  Future<void> _fourth(SoloContext<int, void> ctx) async {
+    await ctx.run(ctx.child<void>(_third));
+  }
+
+  Future<void> _third(SoloContext<int, void> ctx) async {
+    if (_turns-- > 0) {
+      await ctx.run(job<int, void>(_fourth));
+    } else {
+      await save(73).done;
+    }
+  }
 }
 
 extension Handing on Job<void> {
@@ -4125,6 +4232,8 @@ class BodyGraphTest extends RuleTest {
     '[[save(28)]]',
     '[[save(61)]]',
     '[[save(62)]]',
+    '[[save(65)]]',
+    '[[save(67)]]',
   ]);
 
   @override
@@ -4459,6 +4568,8 @@ $_desk
     '[[save(210)]]',
     '[[save(211)]]',
     '[[save(71)]]',
+    '[[save(72)]]',
+    '[[save(73)]]',
   ]);
 
   // Task 28, found while working on task 42.
@@ -4752,6 +4863,9 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] save(29',
     '[[await]] post(63',
     '[[await]] save(64',
+    '[[await]] post(66',
+    '[[await]] post(68',
+    '[[await]] save(69',
   ]);
 
   Future<void> test_named() => assertAt(_named, ['[[await]] save(11)']);
@@ -4982,6 +5096,9 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     '29).[[done]]',
     '63).[[done]]',
     '64).[[done]]',
+    '66).[[done]]',
+    '68).[[done]]',
+    '69).[[done]]',
   ]);
 
   Future<void> test_named() => assertAt(_named, [
