@@ -208,7 +208,12 @@ final class SoloAnswers extends PluginOnTop {
           if (returned is AwaitExpression) {
             returned = returned.expression.unParenthesized;
           }
-          return _silences(returned, {}, site: returned, inText: false) ||
+          return _silences(
+                returned,
+                {},
+                site: returned,
+                inText: _askedBefore(returned),
+              ) ||
               _handsBack(returned, answers);
         });
   }

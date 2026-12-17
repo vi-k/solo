@@ -811,6 +811,27 @@ Future<void> named(DeskContext ctx) async {
     ]);
   }
 
+  // The plugin on top is asked about the future a chain goes on from too: it
+  // knows the wait by `done` itself. Round 1 of the review of task 36.
+  Future<void> test_no_wait_advised_on_a_chain() async {
+    await assertAt(
+      '''
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  other().done.then((o) => o).whenComplete(() {});
+}
+''',
+      ['[[other().done.then((o) => o).whenComplete(() {})]]'],
+    );
+    const chain = 'other().done.then((o) => o)';
+    expect(onTop.questionsIn(result.unit), [
+      'silencesWait($chain.whenComplete(() {}), awaited: false) -> false',
+      'waitNeverEnds($chain.whenComplete(() {})) -> false',
+      'waitNeverEnds($chain) -> false',
+      'waitNeverEnds(other().done) -> false',
+    ]);
+  }
+
   // The job awaits what a cleanup written right there returns: the outcome
   // it drops is asked about as awaited, and the plugin on top may name the
   // wait itself. A function given to `unattended` is no cleanup, but what it

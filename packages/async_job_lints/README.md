@@ -340,10 +340,10 @@ the type, so a function of your own that returns `done` is reported where its
 result is dropped. It is quiet when the job is a local variable or a parameter
 whose `outcome`, `value` or `done` is read later in the same function, and when
 `ignoreFailure()` was called on it before, as a statement or in a cascade of
-its declaration. It is quiet on `then` too whose callback reads the outcome,
-`job.done.then((outcome) => record(outcome))`. A test that waits for a job only
-to look at it afterwards reads `job.outcome` after `await job.done;` and keeps
-the rule quiet that way.
+its declaration. It is quiet on `then` too whose callback, written right there,
+reads the outcome, `job.done.then((outcome) => record(outcome))`. A test that
+waits for a job only to look at it afterwards reads `job.outcome` after
+`await job.done;` and keeps the rule quiet that way.
 
 Under solo_lints the rule is quiet only where `await_own_queue` reports the
 wait: on an awaited or returned `done` of the own queue, lane or pool from a

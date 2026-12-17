@@ -703,6 +703,10 @@ final class Desk extends Solo<int> {
     save().done;
     unawaited(ctx.join(() => save().done));
     other.save().done;
+    save().done.whenComplete(() {});
+    save().done.then((o) => o);
+    ctx.join(() => save().done);
+    ctx.join(() => other.save().done);
   });
 }
 ''';
@@ -717,6 +721,19 @@ final class Desk extends Solo<int> {
         lint(
           code.indexOf(at) + at.indexOf('done'),
           4,
+          correctionContains: advice,
+        ),
+      // Round 1 of its review: the outcome goes on through `whenComplete`
+      // and `then`, and a dropped call hands it back.
+      for (final (at, advice) in [
+        ('save().done.whenComplete(() {})', noWait),
+        ('save().done.then((o) => o)', noWait),
+        ('ctx.join(() => save().done);', noWait),
+        ('ctx.join(() => other.save().done);', value),
+      ])
+        lint(
+          code.indexOf(at),
+          at.replaceAll(';', '').length,
           correctionContains: advice,
         ),
     ]);

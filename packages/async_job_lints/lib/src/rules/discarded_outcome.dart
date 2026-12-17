@@ -25,16 +25,16 @@ class DiscardedOutcome extends MultiAnalysisRule {
     severity: DiagnosticSeverity.WARNING,
   );
 
-  /// The diagnostic for an outcome dropped where a wait for it never ends, as
-  /// [PluginOnTop.waitNeverEnds] tells: it advises no wait.
+  /// The diagnostic for an outcome dropped where a wait for it may never end,
+  /// as [PluginOnTop.waitNeverEnds] tells: it advises no wait.
   static const LintCode noWaitCode = LintCode(
     'discarded_outcome',
     "The outcome is dropped here, and reading 'done' took the failure off its "
         'route: nothing answers for a failure of this job.',
     correctionMessage:
         "Don't read 'done', so that the failure goes its route, or call "
-        "'ignoreFailure()' on the job if its failure is not wanted; waiting "
-        'for the job here never ends.',
+        "'ignoreFailure()' on the job if its failure is not wanted; a wait "
+        'for the job here may never end.',
     severity: DiagnosticSeverity.WARNING,
     uniqueName: 'LintCode.discarded_outcome_no_wait',
   );
@@ -199,10 +199,23 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (job != null && _answeredNearby(job, dropped)) return;
     rule.reportAtNode(
       _doneName(dropped) ?? dropped,
-      diagnosticCode: rule.onTop.waitNeverEnds(dropped)
+      diagnosticCode: _waitNeverEnds(dropped)
           ? DiscardedOutcome.noWaitCode
           : DiscardedOutcome.code,
     );
+  }
+
+  /// Whether the plugin on top names a wait for [dropped], or for a future of
+  /// an outcome it goes on from, `job.done` of `job.done.whenComplete(...)`:
+  /// who waits for the one waits for the other.
+  bool _waitNeverEnds(Expression dropped) {
+    var future = dropped;
+    while (true) {
+      if (rule.onTop.waitNeverEnds(future)) return true;
+      final from = future is MethodInvocation ? future.realTarget : null;
+      if (from == null || !_isOutcomeFuture(from.staticType)) return false;
+      future = from.unParenthesized;
+    }
   }
 
   /// Whether [dropped] is `then` on a future of an outcome whose callback
