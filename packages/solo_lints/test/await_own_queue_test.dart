@@ -491,7 +491,9 @@ $_syncer
   // included: it is first read there too. A child under a local name, a local
   // function called with the context and an action given to `join` by its
   // name run in the job as well, by the graph of the file: `named`, `kept`,
-  // `called`, `joined`. A variable declared outside the body, a body of
+  // `called`, `joined`. A `late` variable of the method read only in the body
+  // it queues once is first read in the job too, `lateRead`. Any other
+  // variable declared outside the body, a body of
   // another controller and a context given from outside keep the rule
   // quiet. Tasks 23 and 27 of the tracker, rounds 2 and 4 of the review of
   // 23.
@@ -599,6 +601,7 @@ $_syncer
       'await [[f]];\n    }));',
       'await [[sync(4)]]',
       'await [[both]];\n    }\n',
+      'await [[done]]',
       'await [[lateInBody]]',
     ],
   );

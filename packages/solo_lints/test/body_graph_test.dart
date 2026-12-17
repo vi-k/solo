@@ -3,7 +3,8 @@
 
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:solo_lints/solo_lints.dart';
-import 'package:solo_lints/src/context.dart' show bodyGraphSteps;
+import 'package:solo_lints/src/context.dart'
+    show bodyGraphSteps, heldConditionsRead;
 import 'package:solo_lints/src/rules/await_own_queue.dart';
 import 'package:test/test.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
@@ -603,6 +604,383 @@ $_desk
 }
 ''';
 
+/// The forms of the second round of review of task 27: a future is the job's
+/// own by where the call that queues its job is written, whatever group,
+/// condition or second name holds it; a child runs where it is started; what
+/// a function waits for, through any name. A form that ends has `Free` in its
+/// name, and one that is not known, a job handed on, `Unknown`; on a real
+/// queue every other one never ends.
+const _roundTwo =
+    '''
+$_desk
+  Job<void> lateListFree() {
+    final calls = [save(1).value];
+    late final listed = Future.wait(calls);
+    Future<void> step(SoloContext<int, int> c) async {
+      await listed;
+    }
+
+    return enqueue<int, void>(step);
+  }
+
+  Job<void> lateRecordFree() {
+    final calls = (save(2).value, Future<void>.value());
+    late final paired = calls.wait;
+    Future<void> step(SoloContext<int, int> c) async {
+      await paired;
+    }
+
+    return enqueue<int, void>(step);
+  }
+
+  Job<void> theirConditionFree(bool flag) =>
+      other.enqueue<int, void>((foreign) async {
+        final f = flag ? save(3).done : save(4).done;
+        Future<void> finish() async {
+          await f;
+        }
+
+        await enqueue<int, void>((own1) => own1.join(finish)).value;
+      });
+
+  Job<void> theirGroupFree() => other.enqueue<int, void>((foreign) async {
+    final group = Future.wait([save(5).value]);
+    Future<void> finish() async {
+      await group;
+    }
+
+    await enqueue<int, void>((own2) => own2.join(finish)).value;
+  });
+
+  Job<void> theirFutureFree() => other.enqueue<int, void>((foreign) async {
+    final f = save(6).done;
+    Future<void> finish() async {
+      await f;
+    }
+
+    await enqueue<int, void>((own3) => own3.join(finish)).value;
+  });
+
+  Job<void> startedInJoin() => enqueue<int, void>((ctx) async {
+    Future<void> step(SoloContext<int, int> c) async {
+      await save(7).done;
+    }
+
+    final kid = ctx.child<void>(step);
+    await ctx.join(() => ctx.run(kid));
+  });
+
+  Job<void> jobStartedInNamedJoin() => enqueue<int, void>((ctx) async {
+    Future<void> step(SoloContext<int, int> c) async {
+      await save(8).done;
+    }
+
+    final kid = job<int, void>(step);
+    Future<void> launch() => ctx.run(kid);
+    await ctx.join(launch);
+  });
+
+  Job<void> jobMadeInMethod() {
+    Future<void> step(SoloContext<int, int> c) async {
+      await save(9).done;
+    }
+
+    final kid = job<int, void>(step);
+    return enqueue<int, void>((ctx) async {
+      await ctx.run(kid);
+    });
+  }
+
+  Job<void> arrowPrepares() => enqueue<int, void>((ctx) async {
+    Future<void> work(SoloContext<int, int> c) async {
+      await save(10).done;
+    }
+
+    late final Future<void> Function(SoloContext<int, int>) step;
+    void prepare() => step = work;
+    prepare();
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> arrowPreparesLater() => enqueue<int, void>((ctx) async {
+    late final Future<void> Function(SoloContext<int, int>) step;
+    Future<void> prepare() async => step = (c) async {
+      await save(11).done;
+    };
+    await ctx.join(prepare);
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> literalUnawaitedFree() => enqueue<int, void>((ctx) async {
+    final group = Future.wait([save(12).value]);
+    unawaited(ctx.join(() async {
+      await group;
+    }));
+  });
+
+  Job<void> conditionInChild(bool flag) => enqueue<int, void>((ctx) async {
+    final task = flag ? save(13).done : save(14).done;
+    Future<void> step(SoloContext<int, int> c) async {
+      await task;
+    }
+
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> conditionInCall(bool flag) => enqueue<int, void>((ctx) async {
+    final task1 = flag ? save(15).done : save(16).done;
+    Future<void> step(SoloContext<int, int> c) async {
+      await task1;
+    }
+
+    await step(ctx);
+  });
+
+  Job<void> lateCondition(bool flag) {
+    late final task2 = flag ? save(17).done : save(18).done;
+    Future<void> step(SoloContext<int, int> c) async {
+      await task2;
+    }
+
+    return enqueue<int, void>(step);
+  }
+
+  Job<void> conditionBeforeFree(bool flag) {
+    final task3 = flag ? save(19).done : save(20).done;
+    Future<void> step(SoloContext<int, int> c) async {
+      await task3;
+    }
+
+    return enqueue<int, void>(step);
+  }
+
+  Job<void> deepInHeldJob() => enqueue<int, void>((ctx) async {
+    final done1 = save(21).done;
+    final kid = job<int, void>((c) async {
+      Future<void> finish() async {
+        await done1;
+      }
+
+      await c.join(finish);
+    });
+    await ctx.run(kid);
+  });
+
+  Job<void> literalInHeldJob() => enqueue<int, void>((ctx) async {
+    final group1 = Future.wait([save(22).value]);
+    final kid = job<int, void>((c) async {
+      await c.join(() async {
+        await group1;
+      });
+    });
+    await ctx.run(kid);
+  });
+
+  Job<void> grandchildOfHeldJob() => enqueue<int, void>((ctx) async {
+    final done2 = save(23).done;
+    final kid = job<int, void>((c) async {
+      await c.run(c.child<void>((k) async {
+        await done2;
+      }));
+    });
+    ctx.start(kid);
+  });
+
+  Job<void> listNamedAgain() => enqueue<int, void>((ctx) async {
+    Future<void> finish() async {
+      await save(24).done;
+    }
+
+    final calls = [ctx.join(finish)];
+    final work = calls;
+    await Future.wait(work);
+  });
+
+  Job<void> recordNamedAgain() => enqueue<int, void>((ctx) async {
+    Future<void> finish() async {
+      await save(25).done;
+    }
+
+    final calls = (ctx.join(finish), Future<void>.value());
+    final work = calls;
+    await work.wait;
+  });
+
+  Job<void> eitherJoin(bool flag) => enqueue<int, void>((ctx) async {
+    Future<void> finish() async {
+      await save(26).done;
+    }
+
+    await (flag ? ctx.join(finish) : ctx.pause(Duration.zero));
+  });
+
+  Job<void> futureNamedAgain() => enqueue<int, void>((ctx) async {
+    final a = save(27).done;
+    final b = a;
+    Future<void> step(SoloContext<int, int> c) async {
+      await b;
+    }
+
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> lateThroughLate() {
+    late final first = save(28).value;
+    late final both = Future.wait([first]);
+    Future<void> step(SoloContext<int, int> c) async {
+      await both;
+    }
+
+    return enqueue<int, void>(step);
+  }
+
+  Job<void> lateReadBeforeFree() {
+    late final first = save(29).value;
+    late final both1 = Future.wait([first]);
+    unawaited(first);
+    Future<void> step(SoloContext<int, int> c) async {
+      await both1;
+    }
+
+    return enqueue<int, void>(step);
+  }
+
+  Job<void> lateInPart() {
+    late final done3 = save(30).done;
+    Future<void> step(SoloContext<int, int> c) async {
+      await c.join(() async {
+        await done3;
+      });
+    }
+
+    return enqueue<int, void>(step);
+  }
+
+  Job<void> tidyFromCancel() => enqueue<int, void>((ctx) async {
+    final group2 = Future.wait([save(31).value]);
+    ctx.onCancel(() {
+      ctx.onDispose(() async {
+        await group2;
+      });
+    });
+  });
+
+  Job<void> handedOnUnknown() => enqueue<int, void>((ctx) async {
+    final done4 = save(32).done;
+    final kid = job<int, void>((c) async {
+      await done4;
+    });
+    _keep(kid);
+    await ctx.run(kid);
+  });
+
+  void everyGroupFree() {
+    late final done5 = save(33).done;
+    Future<void> step(SoloContext<int, int> c, List<int> group) async {
+      await done5;
+    }
+
+    final items = collect<int, int, void>(step);
+    _keep(items);
+  }
+
+  void _keep(Object kid) {}
+}
+''';
+
+/// Groups in groups and in conditions, conditions of calls that hand an
+/// outcome back, second names, and a method: the rule that keeps quiet takes
+/// apart what `await_own_queue` does. The last form ends.
+const _held =
+    '''
+$_desk
+  Job<void> nestedGroup() => enqueue<int, void>((ctx) async {
+    final g0 = Future.wait([save(1).value]);
+    final g1 = Future.wait([g0]);
+    Future<void> step(SoloContext<int, int> c) async {
+      await g1;
+    }
+
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> conditionOfGroup(bool flag) => enqueue<int, void>((ctx) async {
+    final g2 = Future.wait([save(2).value]);
+    final t2 = flag ? g2 : Future.wait([save(3).value]);
+    Future<void> step(SoloContext<int, int> c) async {
+      await t2;
+    }
+
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> conditionOfGroupHere(bool flag) => enqueue<int, void>((ctx) async {
+    final g3 = Future.wait([save(4).value]);
+    final t3 = flag ? g3 : Future.wait([save(5).value]);
+    await t3;
+  });
+
+  Job<void> eitherOutcome(bool flag) => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> a() => save(6).done;
+    Future<Outcome<void>> b() => save(7).done;
+    await (flag ? ctx.join(a) : ctx.join(b));
+  });
+
+  Job<void> groupOutcome() => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> a() => save(8).done;
+    await Future.wait([ctx.join(a)]);
+  });
+
+  Job<void> heldAgain() => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> a() => save(9).done;
+    final p = ctx.join(a);
+    final q = p;
+    await q;
+  });
+
+  Future<void> _body(SoloContext<int, int> ctx) async {
+    final a = save(10).done;
+    final b = a;
+    await b;
+  }
+
+  Job<void> method() => enqueue<int, void>(_body);
+
+  Job<void> tidyNamed() => enqueue<int, void>((ctx) async {
+    final g4 = Future.wait([save(11).value]);
+    Future<void> tidy() async {
+      await g4;
+    }
+
+    ctx.unattended(() {
+      ctx.onDispose(tidy);
+    });
+  });
+
+  Job<void> forward() => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> inner() => save(12).done;
+    Future<Outcome<void>> outer(SoloContext<int, int> c) async {
+      final held = c.join(inner);
+      return held;
+    }
+
+    await outer(ctx);
+  });
+
+  Job<void> otherJobRunsFree() => enqueue<int, void>((ctx) async {
+    final f6 = save(14).done;
+    Future<void> step(SoloContext<int, int> c) async {
+      await f6;
+    }
+
+    final kid = job<int, void>(step);
+    unawaited(enqueue<int, void>((c2) async {
+      await c2.run(kid);
+    }).done);
+  });
+}
+''';
+
 /// `await_own_queue` on bodies and parts given by their names: the graph of
 /// the file adds the waits of the forms below and none of the pairs without
 /// a deadlock. Task 27 of the tracker.
@@ -705,6 +1083,54 @@ class BodyGraphTest extends RuleTest {
     ]);
   }
 
+  Future<void> test_round_two() async {
+    const cleanup = "Don't wait for 'save' in a cleanup";
+    const run = "Run the job with 'ctx.run' instead of the queue";
+    const spans = [
+      'save(7)',
+      'save(8)',
+      'save(9)',
+      'save(10)',
+      'save(11)',
+      'task',
+      'task1',
+      'task2',
+      'done1',
+      'group1',
+      'done2',
+      'save(24)',
+      'save(25)',
+      'save(26)',
+      'b',
+      'both',
+      'done3',
+      'group2',
+    ];
+    await assertDiagnostics(_roundTwo, [
+      for (final span in spans)
+        lint(
+          span.startsWith('save')
+              ? _roundTwo.indexOf(span)
+              : _roundTwo.indexOf('await $span;') + 'await '.length,
+          span.length,
+          correctionContains: span == 'group2' ? cleanup : run,
+        ),
+    ]);
+  }
+
+  Future<void> test_held() => assertAt(_held, [
+    'await [[g1]]',
+    'await [[t2]]',
+    'await [[t3]]',
+    '=> [[save(6)]]',
+    '=> [[save(7)]]',
+    '=> [[save(8)]]',
+    '=> [[save(9)]]',
+    'await [[b]]',
+    'await [[g4]]',
+    '=> [[save(12)]]',
+  ]);
+
   Future<void> test_lanes() => assertAt(_lanes, [
     'await [[like()]]',
     'await [[like()]].done;\n    }\n\n    await ctx.run',
@@ -729,6 +1155,21 @@ class BodyGraphTest extends RuleTest {
       for (var i = 0; i < count; i++) 'await [[save($i)]]',
     ]);
     expect(bodyGraphSteps - before, lessThan(_stepsPerBody * count));
+  }
+
+  // So is a chain of conditions of the parent, each naming two before it.
+  Future<void> test_scale_of_conditions() => _expectConditionsReadOnce(
+    this,
+    spans: ['await [[f39]]', '=> [[save(1)]]'],
+  );
+
+  // A group whose futures are read again and again by the groups after it is
+  // taken apart once for each reading of it, not for each way to it.
+  Future<void> test_scale_of_groups() async {
+    const depth = 40;
+    final before = bodyGraphSteps;
+    await assertAt(_groups(depth), []);
+    expect(bodyGraphSteps - before, lessThan(_stepsPerBody * depth));
   }
 }
 
@@ -769,6 +1210,64 @@ ${[for (var i = 0; i < count; i++) '''
 }
 ''';
 
+/// Asserts that [test] reports [spans] in chains of 40 conditions, and reads
+/// each of the conditions a few times, not once for each way to it.
+Future<void> _expectConditionsReadOnce(
+  RuleTest test, {
+  List<String> spans = const [],
+}) async {
+  const depth = 40;
+  final before = heldConditionsRead;
+  await test.assertAt(_conditions(depth), spans);
+  expect(heldConditionsRead - before, lessThan(40 * depth));
+}
+
+/// [depth] conditions of the parent, each naming the two before it, the last
+/// waited for in a child; and the same of calls that hand an outcome back.
+String _conditions(int depth) =>
+    '''
+$_desk
+  Job<void> inChild(bool flag) => enqueue<int, void>((ctx) async {
+    final f0 = save(0).done;
+    final f1 = save(0).done;
+${[for (var i = 2; i < depth; i++) '    final f$i = flag ? f${i - 1} : f${i - 2};'].join('\n')}
+    Future<void> step(SoloContext<int, int> c) async {
+      await f${depth - 1};
+    }
+
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> handedBack(bool flag) => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> finish() => save(1).done;
+    final p0 = ctx.join(finish);
+    final p1 = ctx.join(finish);
+${[for (var i = 2; i < depth; i++) '    final p$i = flag ? p${i - 1} : p${i - 2};'].join('\n')}
+    await p${depth - 1};
+  });
+}
+''';
+
+/// [depth] records of the parent, each reading `.wait` of the one before
+/// twice; nothing waits for the last of them.
+String _groups(int depth) =>
+    '''
+$_desk
+  Job<void> groups() => enqueue<int, void>((ctx) async {
+    Future<int> finish() async {
+      await save(1).done;
+      return 1;
+    }
+
+    final Pair r0 = (ctx.join(finish), Future<int>.value(2));
+${[for (var i = 1; i < depth; i++) '    final Pair r$i = (r${i - 1}.wait, r${i - 1}.wait);'].join('\n')}
+    unawaited(r${depth - 1}.wait);
+  });
+}
+
+typedef Pair = (Future<Object?>, Future<Object?>);
+''';
+
 /// `bare_await` keeps quiet where `await_own_queue` reports a wait the graph
 /// adds, and speaks where it does not. Task 27 of the tracker.
 @reflectiveTest
@@ -794,6 +1293,26 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] save(20)',
     '[[await]] save(21)',
   ]);
+
+  Future<void> test_held() => assertAt(_held, ['[[await]] f6']);
+
+  // Where the graph reports nothing the rule speaks as before, and on a group
+  // itself, whose future is none of the context's.
+  Future<void> test_round_two() => assertAt(_roundTwo, [
+    '[[await]] listed',
+    '[[await]] paired',
+    '[[await]] enqueue<int, void>((own1)',
+    '[[await]] enqueue<int, void>((own2)',
+    '[[await]] enqueue<int, void>((own3)',
+    '[[await]] task3',
+    '[[await]] Future.wait(work)',
+    '[[await]] work.wait',
+    '[[await]] both1',
+    '[[await]] done4',
+    '[[await]] done5',
+  ]);
+
+  Future<void> test_scale_of_conditions() => _expectConditionsReadOnce(this);
 }
 
 /// `discarded_outcome` keeps quiet where `await_own_queue` reports a wait the
@@ -830,6 +1349,20 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'save(20).[[done]]',
     'save(21).[[done]]',
   ]);
+
+  // A condition or a future made by another job, or before the job is queued,
+  // keeps its report.
+  Future<void> test_round_two() => assertAt(_roundTwo, [
+    'await [[f]];\n        }',
+    'await [[f]];\n    }\n\n    await enqueue',
+    'await [[task3]]',
+    'await [[done4]]',
+    'await [[done5]]',
+  ]);
+
+  Future<void> test_held() => assertAt(_held, ['await [[f6]]']);
+
+  Future<void> test_scale_of_conditions() => _expectConditionsReadOnce(this);
 
   Future<void> test_places() => assertAt(_places, [
     'save(2).[[done]]',

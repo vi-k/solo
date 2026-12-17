@@ -38,9 +38,9 @@ final class SoloAnswers extends PluginOnTop {
   /// value.
   @override
   bool silencesWait(Expression waited, {required bool awaited}) {
-    final before = _askedBefore(waited);
-    return _silences(waited, awaited, {}, before: before, site: waited) ||
-        (awaited && _handsBack(waited, {}));
+    if (!awaited) return false;
+    return _silences(waited, {}, site: waited, inText: _askedBefore(waited)) ||
+        _handsBack(waited, {});
   }
 
   /// Whether the core rules asked about [waited] before the graph: a wait or
@@ -79,76 +79,71 @@ final class SoloAnswers extends PluginOnTop {
   /// the first time, as a `true` ends the walk, so a chain of conditions that
   /// name the ones before is taken apart once per variable.
   ///
-  /// [site] is where the wait is: the graph of the unit judges a future
-  /// written elsewhere, a branch of a held condition or a future of a held
-  /// group, by the function that waits for it, as `await_own_queue` does.
-  /// [outer] marks the futures of a group held in another function of the
-  /// job, which only the graph takes.
+  /// [site] is where the wait is, which the graph of the unit judges a future
+  /// written elsewhere by, as `await_own_queue` does. [inText] is whether the
+  /// reading without the graph takes [waited], as there; it answers only where
+  /// the core rules asked before the graph.
   static bool _silences(
     Expression waited,
-    bool awaited,
     Set<Object> seen, {
-    required bool before,
-    required AstNode site,
-    bool outer = false,
+    required Expression site,
+    required bool inText,
   }) {
-    final held = heldCondition(waited);
-    if (held != null && !seen.add(held)) return false;
-    final node = held ?? waited.unParenthesized;
+    final node = waited.unParenthesized;
     if (node is ConditionalExpression) {
-      return _silences(
-            node.thenExpression,
-            awaited,
-            seen,
-            before: before,
-            site: site,
-            outer: outer,
-          ) ||
-          _silences(
-            node.elseExpression,
-            awaited,
-            seen,
-            before: before,
-            site: site,
-            outer: outer,
-          );
+      return [
+        node.thenExpression,
+        node.elseExpression,
+      ].any((branch) => _silences(branch, seen, site: site, inText: inText));
     }
-    final group = heldGroupOf(node);
-    if (group.isNotEmpty && seen.add(node)) {
-      final silenced = group.any(
-        (part) => _silences(
-          part,
-          awaited,
-          seen,
-          before: before,
-          site: site,
-          outer: true,
-        ),
-      );
-      if (silenced) return true;
+    final held = heldCondition(node);
+    if (held != null) {
+      final here = inText && held.inText;
+      return seen.add((held.condition, here)) &&
+          _silences(held.condition, seen, site: site, inText: here);
     }
-    if (!awaited) return false;
-    final known =
-        !outer &&
-        queuedBodyOf(node) != null &&
-        queueLaneOf(node) == QueueLane.own;
-    final added =
-        runningOf(site) != null &&
-        queueLaneOf(node, byGraph: true, site: site) == QueueLane.own;
-    return before ? known || added : added && !known;
+    if (inText &&
+            queuedBodyOf(node) != null &&
+            queueLaneOf(node) == QueueLane.own ||
+        ownWaitByGraph(node, site) != null) {
+      return true;
+    }
+    // The rules of the core ask about the futures of a group themselves, but
+    // only of one they see at the wait: not of one another function makes or
+    // a condition picks.
+    final asked = identical(node, site.unParenthesized);
+    final together = asked ? const <Expression>[] : waitedTogether(node);
+    final parts = [
+      for (final part in together) (part, inText),
+      if (together.isEmpty)
+        for (final part in heldGroupOf(node)) (part, false),
+    ];
+    return parts.any(
+      (part) =>
+          seen.add(part) &&
+          _silences(part.$1, seen, site: site, inText: part.$2),
+    );
   }
 
   /// Whether [waited] hands back what a function given by a closed name
   /// returns, a condition picking such names included, and each value each
-  /// of them returns is silenced or hands back so in turn. [answers] holds
-  /// the names answered, so a name met again on another way is answered
-  /// once, and `null` for a name still being answered, so a ring ends.
-  static bool _handsBack(Expression waited, Map<Element, bool?> answers) {
+  /// of them returns is silenced or hands back so in turn. A condition of
+  /// such calls hands back when each of them does. [answers] holds the names
+  /// and the conditions answered, so one met again on another way is answered
+  /// once, and `null` for one still being answered, so a ring ends.
+  static bool _handsBack(Expression waited, Map<Object, bool?> answers) {
     var node = waited.unParenthesized;
     if (node is SimpleIdentifier) {
-      final value = finalLocalValue(node)?.unParenthesized;
+      final value = heldValue(node);
       if (value == null) return false;
       node = value;
+    }
+    if (node is ConditionalExpression) {
+      if (answers.containsKey(node)) return answers[node] ?? false;
+      answers[node] = null;
+      return answers[node] =
+          _handsBack(node.thenExpression, answers) &&
+          _handsBack(node.elseExpression, answers);
     }
     final action = node is MethodInvocation && node.target != null
         ? firstPositional(node.argumentList)
@@ -183,7 +178,7 @@ final class SoloAnswers extends PluginOnTop {
   /// values silenced or handing back so, as [_handsBack] asks.
   static bool _nameHandsBack(
     SimpleIdentifier given,
-    Map<Element, bool?> answers,
+    Map<Object, bool?> answers,
   ) {
     final name = given.element;
     if (name == null) return false;
@@ -200,13 +195,7 @@ final class SoloAnswers extends PluginOnTop {
                 if (returned is AwaitExpression) {
                   returned = returned.expression.unParenthesized;
                 }
-                return _silences(
-                      returned,
-                      true,
-                      {},
-                      before: false,
-                      site: returned,
-                    ) ||
+                return _silences(returned, {}, site: returned, inText: false) ||
                     _handsBack(returned, answers);
               });
         });
