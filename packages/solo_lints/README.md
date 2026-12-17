@@ -194,7 +194,9 @@ right there or held in a final variable, started by `run`, `start` or `runAll`
 of that body's context in the body or in an action it waits for; to `job` the
 same way, or to `enqueueJob` here; as the action or the cleanup of a waiting
 call the body waits for, `await ctx.join(finish)`, or as a cleanup,
-`ctx.onDispose(tidy)`; and called with the context, `await step(ctx)`. A
+`ctx.onDispose(tidy)`; and called with the context, `await step(ctx)`. In a
+child the context may be that of the body around, whose job waits for the
+child: `ctx.onDispose(tidy)` written in `ctx.child((child) async {...})`. A
 function given by a name runs here when every place of it does, and so do the
 bodies written in it; bodies that start each other run here when every way into
 them from outside does, and bodies that only start each other, with no way in,

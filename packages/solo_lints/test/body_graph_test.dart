@@ -1163,6 +1163,136 @@ $_desk
 }
 ''';
 
+/// Cleanups, actions and children a child gives to the context of its
+/// parent, task 24 of the tracker: the job of the parent waits for them. A
+/// form named `Free` ends, `Unknown` is one the graph does not know; on a real
+/// queue every other one never ends.
+const _lent =
+    '''
+$_desk
+  Job<void> cleanup() => enqueue<int, void>((ctx) async {
+    await ctx.run(
+      ctx.child<void>((child) async {
+        ctx.onDispose(() => save(1).done);
+      }),
+    );
+  });
+
+  Job<void> cleanupNamed() => enqueue<int, void>((ctx) async {
+    Future<void> tidy() async {
+      await save(2).done;
+    }
+
+    Future<void> step(SoloContext<int, int> child) async {
+      ctx.onDispose(tidy);
+    }
+
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> action() => enqueue<int, void>((ctx) async {
+    await ctx.run(
+      ctx.child<void>((child) async {
+        await ctx.join(() => save(3).done);
+      }),
+    );
+  });
+
+  Job<void> actionInGrandchild() => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> finish() => save(4).done;
+    Future<void> inner(SoloContext<int, int> c) async {
+      await ctx.join(finish);
+    }
+
+    Future<void> outer(SoloContext<int, int> c) async {
+      await c.run(c.child<void>(inner));
+    }
+
+    await ctx.run(ctx.child<void>(outer));
+  });
+
+  Job<void> childOfParent() => enqueue<int, void>((ctx) async {
+    Future<void> step(SoloContext<int, int> c) async {
+      await save(5).done;
+    }
+
+    await ctx.run(
+      ctx.child<void>((child) async {
+        await ctx.run(ctx.child<void>(step));
+      }),
+    );
+  });
+
+  Job<void> ring() => enqueue<int, void>((ctx) async {
+    var left = 2;
+    Future<void> tidy() async {
+      await save(9).done;
+    }
+
+    Future<void> step(SoloContext<int, int> c) async {
+      ctx.onDispose(tidy);
+      if (left-- > 0) await c.run(c.child<void>(step));
+    }
+
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> ringOnParent() => enqueue<int, void>((ctx) async {
+    var left = 2;
+    Future<void> step(SoloContext<int, int> c) async {
+      if (left-- > 0) await ctx.run(ctx.child<void>(step));
+      await save(10).done;
+    }
+
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> ringElsewhereUnknown() => other.enqueue<int, void>((far) async {
+    unawaited(
+      enqueue<int, void>((ctx) async {
+        var left = 1;
+        Future<void> step(SoloContext<int, int> c) async {
+          if (left-- > 0) far.start(far.child<void>(step));
+          await save(11).done;
+        }
+
+        await ctx.run(ctx.child<void>(step));
+      }).done,
+    );
+  });
+
+  Job<void> actionDroppedFree() => enqueue<int, void>((ctx) async {
+    await ctx.run(
+      ctx.child<void>((child) async {
+        unawaited(ctx.join(() => save(6).done));
+      }),
+    );
+  });
+
+  Job<void> queuedLaterFree() => enqueue<int, void>((ctx) async {
+    Future<void> tidy() async {
+      await save(7).done;
+    }
+
+    unawaited(
+      enqueue<int, void>((next) async {
+        ctx.onDispose(tidy);
+      }).done,
+    );
+  });
+
+  Job<void> eitherWayUnknown(bool flag) => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> finish() => save(8).done;
+    Future<void> step(SoloContext<int, int> c) async {
+      await ctx.join(finish);
+    }
+
+    if (flag) await ctx.run(ctx.child<void>(step));
+    unawaited(enqueue<int, void>(step).done);
+  });
+}
+''';
+
 /// `await_own_queue` on bodies and parts given by their names: the graph of
 /// the file adds the waits of the forms below and none of the pairs without
 /// a deadlock. Task 27 of the tracker.
@@ -1327,6 +1457,16 @@ class BodyGraphTest extends RuleTest {
     '=> [[save(18)]]',
     '=> [[save(15)]]',
     '=> [[save(16)]]',
+  ]);
+
+  Future<void> test_lent() => assertAt(_lent, [
+    '=> [[save(1)]]',
+    'await [[save(2)]]',
+    '=> [[save(3)]]',
+    '=> [[save(4)]]',
+    'await [[save(5)]]',
+    'await [[save(9)]]',
+    'await [[save(10)]]',
   ]);
 
   Future<void> test_lanes() => assertAt(_lanes, [
@@ -1505,6 +1645,11 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
 
   Future<void> test_held() => assertAt(_held, ['[[await]] f6']);
 
+  Future<void> test_lent() => assertAt(_lent, [
+    '[[await]] ctx.run(ctx.child<void>(step));\n      }),',
+    '[[await]] save(11)',
+  ]);
+
   Future<void> test_round_three() => assertAt(_roundThree, [
     '[[await]] save(2)',
     '[[await]] Future.wait(before)',
@@ -1589,6 +1734,13 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
   ]);
 
   Future<void> test_scale_of_conditions() => _expectConditionsReadOnce(this);
+
+  Future<void> test_lent() => assertAt(_lent, [
+    'save(11).[[done]]',
+    'save(6).[[done]]',
+    'save(7).[[done]]',
+    'await [[ctx.join(finish)]];\n    }\n\n    if (flag)',
+  ]);
 
   // Another queue in one of the branches keeps the outcome of the call.
   Future<void> test_round_three() => assertAt(_roundThree, [

@@ -12,8 +12,9 @@
   child for a group, a list, a record or a condition the parent holds, a job
   made by `job(...)` held in a final variable the body starts, a job or a
   future under a second name, and one made in the initializer of a `late`
-  variable read only in the body it is declared next to count as well. The rule
-  only adds: no report it gave before goes, and `bare_await` and
+  variable read only in the body it is declared next to count as well. So does
+  a cleanup, an action or a child a child gives to the context of its parent.
+  The rule only adds: no report it gave before goes, and `bare_await` and
   `discarded_outcome` keep quiet on such a wait only where `await_own_queue`
   reports it.
 - `stale_emit` sees a body in a lane the same whichever is declared first, when

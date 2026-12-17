@@ -292,13 +292,30 @@ final class _BodyGraph {
     _ => null,
   };
 
+  /// Whether the job of the context [ctx] runs while [owner] does, by every
+  /// way to it: [ctx] is the one [owner] runs on, or that of a function that
+  /// runs it, as the context of a body is in the bodies of its children. [seen]
+  /// holds the functions asked on the way: a ring is told by the ways into it.
+  bool _lives(Element? ctx, AstNode owner, Set<AstNode> seen) {
+    bodyGraphSteps++;
+    if (_contextOf(owner) == ctx) return true;
+    if (ctx == null || owner is! FunctionExpression) return false;
+    if (!seen.add(owner)) return true;
+    final places = _places[owner]!;
+    return places.isNotEmpty &&
+        places.every((place) {
+          final around = place.owner;
+          return around != null && _lives(ctx, around, seen);
+        });
+  }
+
   /// What [place] gives, when the answers of the functions before it are
   /// known; `null` for not in the queue.
   GraphRun? _valueOf(_Place place) {
     bodyGraphSteps++;
     final owner = place.owner;
     if (owner == null) return place.fixed;
-    if (_contextOf(owner) != place.ctx) return null;
+    if (!_lives(place.ctx, owner, {})) return null;
     final run = runOf(owner);
     if (run == null) return null;
     return (lane: run.lane, cleanup: run.cleanup || place.cleanup);
@@ -318,7 +335,7 @@ final class _BodyGraph {
         if (owner is FunctionExpression && members.contains(owner)) {
           bodyGraphSteps++;
           inside = true;
-          if (_contextOf(owner) != place.ctx) known = false;
+          if (!_lives(place.ctx, owner, {})) known = false;
           cleanup = cleanup || place.cleanup;
           continue;
         }
