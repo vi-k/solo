@@ -1105,26 +1105,40 @@ false report of a rule that is on by default. The owner's decision.
 (2026-12-15; review of the lints, round 2, finding 2, and round 3, finding 6;
 task 7.)
 
-**198. A wait counts for the own queue only where one body shows it.** A body
+**198. A wait counts for the own queue only where the file proves it.** A body
 runs on the controller where it is written right there as the argument of
 `enqueue`, `job` or another member of solo there or on a lane, or of `child` or
 `each` of a body queued here; a method, where every place its name is given,
 `step` or `step<int>`, is such a call. A held job or future counts only when it
 is made in the text of the waiting body or of a body that runs the waiting one
-right there as a child. The rules do not follow the names of bodies: a body
-kept under a local name, called with a context or right where it is written, an
-action given to `join` by its name and a body given to a method of the user's
-own keep `await_own_queue` quiet, and `discarded_outcome` reports what such an
-action drops as anywhere else. The price is known: a deadlock in these forms
-goes unnamed. A false report is known too: `ctx.child(...)` is taken for a
-child started right there even where the file queues it later,
-`enqueueJob(next)`, and a wait in it for a call the parent made is reported.
-Following names, through recursion, bodies giving each other and direct calls,
-took four rounds of review and still reported deadlocks on jobs that end, lost
-them and looped; it needs a design of its own reviewed before code. A finding
-that asks for one of these forms is a repeat of this decision unless it brings
-that design. The owner's decision. (2026-12-16; review of task 23, rounds 2, 3,
-4 and 5.)
+right there as a child. On top of that, a graph of the file follows closed
+local names, a local function or a local variable written only with function
+literals and other closed names, to every place they are given: a body queued
+here, a child whose start by the context is seen, the action or cleanup of a
+waiting call that is waited for, a cleanup, a call with the context. A function
+runs in the queue when every place of it does, a cycle of functions when every
+way into it from outside does, and a cycle with no way in runs nowhere known.
+The graph only adds: a report of the forms above stays, and `bare_await` and
+`discarded_outcome` keep quiet on a wait it adds only where `await_own_queue`
+reports it. A body given to a method of the user's own, a name with a write the
+file does not show, a child handed to a helper, a waiting call nobody waits for
+and a `late` variable not declared next to the one place of the body or read
+outside it keep `await_own_queue` quiet; the price is known: a deadlock in
+these forms goes unnamed. A false report on code that `control_flow_in_finally`
+already flags, a `return` in `finally` over the one in `try`, is not a defect:
+the graph does not tell which `return` runs, as the reading of literals does
+not. A false report is known too: `ctx.child(...)` is taken for a child started
+right there even where the file queues it later, `enqueueJob(next)`, and a wait
+in it for a call the parent made is reported. Following names without such a
+proof, through recursion, bodies giving each other and direct calls, took four
+rounds of review in task 23 and still reported deadlocks on jobs that end, lost
+them and looped. A finding that asks to follow a name past this border is a
+repeat of this decision unless it brings a design of its own reviewed before
+code. The owner's decision. (2026-12-16; review of task 23, rounds 2, 3, 4 and
+5; the graph by the design of task 27, reviewed in three rounds: the owner
+chose that it only adds and leaves tasks 28 and 31 out, and that a false report
+under `control_flow_in_finally` is not a defect, questions 1, 2 and 3 of that
+task, 2026-12-16.)
 
 ## Dependencies and SDK
 

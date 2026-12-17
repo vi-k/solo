@@ -1,5 +1,19 @@
 ## Unreleased
 
+- `await_own_queue` follows a body given by a local name, a local function or a
+  local variable the file writes only with function literals and other such
+  names, to every place the file gives it: `enqueue(step)` here or on a lane,
+  `ctx.child(step)` or `job(step)` started by the context, an action or a
+  cleanup given to a waiting call the body waits for, `await ctx.join(finish)`,
+  a cleanup given to `onDispose`, and a call with the context,
+  `await step(ctx)`. A function runs in the queue when every place of it does,
+  and bodies that start each other when every way into them from outside does.
+  Before, the rule kept quiet in such a body, about a deadlock too. A wait in a
+  child for a group the parent holds, a job made by `job(...)` held in a final
+  variable the body starts, and a future held in a `late` variable read only in
+  the body it is declared next to count as well. The rule only adds: no report
+  it gave before goes, and `bare_await` and `discarded_outcome` keep quiet on
+  such a wait only where `await_own_queue` reports it.
 - `stale_emit` sees a body in a lane the same whichever is declared first, when
   bodies start each other as children and give a method to a child: a method
   they all run in a lane runs there too. Before, one order of the declarations

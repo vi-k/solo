@@ -1,5 +1,13 @@
 ## Unreleased
 
+- `discarded_outcome` asks the plugin on top about every place it would report
+  a dropped outcome: `silencesWait` about a `done` dropped in a body that names
+  its context, `silencesOutcome` about one dropped anywhere else, in a body
+  that names it `_` or outside any body, and about a `done` any function
+  returns. Before, it asked only inside a job body it found itself and reported
+  the rest without asking. A plugin on top that follows bodies given by their
+  names answers there; one that answers `true` too widely now keeps quiet in
+  more places.
 - `outcome_after_await` takes `ctx.start(child)` of a job context for the start
   of the child, as `start()` of a job of `Job.deferred`: the waits after the
   call count. Before, it took the child handed there for one it no longer

@@ -185,15 +185,32 @@ rule leaves its wait alone. A body runs on this controller where it is written
 right there as the argument of `enqueue`, `job` or another member of solo on it
 or on a lane, or of `child` or `each` of a body queued here; a method, where
 every place its name is given, `step` or `step<int>`, is such a call. Given to
-another controller, a body runs there. The rule does not follow the names of
-bodies: a body kept in a local variable or declared as a local function, one
-called with a context or right where it is written, an action given to `join`
-by its name and a body given to a method of your own: the rule keeps quiet in
-them, about a deadlock too. A job made by `job(...)` and held in a variable is
-left alone, since the body may start it itself, and so is `Future.wait` with an
-`eagerError` other than `false`, as the literal or a constant, which a failure
-of another future may end. `bare_await`, which reports the other plain waits of
-a body, is quiet on the waits this rule reports. See
+another controller, a body runs there. A body may also be given by a local
+name: a local function, or a local variable the file writes only with function
+literals and other such names. The rule follows such a name to every place the
+file gives it: to `enqueue` or another member of solo here or on a lane; to
+`child` or `each` of a body that runs here, the child started right there by
+`run`, `start` or `runAll` of that body's context or held in a final variable
+the body starts so; to `job` the same way, or to `enqueueJob` here; as the
+action or the cleanup of a waiting call the body waits for,
+`await ctx.join(finish)`, or as a cleanup, `ctx.onDispose(tidy)`; and called
+with the context, `await step(ctx)`. A function given by a name runs here when
+every place of it does, and so do the bodies written in it; bodies that start
+each other run here when every way into them from outside does, and bodies that
+only start each other, with no way in, are left alone. A job or a future held
+in a variable counts in such a body where one of the bodies that start it makes
+it, or where it is held in a `late` variable of the function that gives the
+body in its one place, outside a loop, and read only in the body. Where one
+place of a name is not seen or is not of this queue, as with a body given to a
+method of your own, a name written in a way the file does not show, a child
+handed to a helper or a waiting call nobody waits for, the rule keeps quiet,
+about a deadlock too. A job made by `job(...)` and held in a variable is left
+alone, since the body may start it anywhere, unless the variable is final and
+the body only starts it through its context, reads it or cancels it. So is
+`Future.wait` with an `eagerError` other than `false`, as the literal or a
+constant, which a failure of another future may end. `bare_await`, which
+reports the other plain waits of a body, is quiet on the waits this rule
+reports. See
 [Steps as children](https://github.com/vi-k/solo/blob/main/packages/solo/doc/mistakes.md#steps-as-children).
 
 ### key_per_request
