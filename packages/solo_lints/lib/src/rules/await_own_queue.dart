@@ -136,54 +136,104 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 
   /// Checks [node], waited for at [wait] directly or, [held], as a part of a
-  /// group held in a variable.
-  void _checkIn(_Wait wait, Expression node, {required bool held}) {
+  /// group held in a variable; [outer] when the group is held in another
+  /// function of the job, which only the graph of the unit takes.
+  void _checkIn(
+    _Wait wait,
+    Expression node, {
+    required bool held,
+    bool outer = false,
+  }) {
     rule.steps++;
     // A condition waits for the branch it takes: each of them is waited for.
     // One held in a variable is reported at the wait, once.
     if (node is ConditionalExpression) {
-      _checkIn(wait, node.thenExpression.unParenthesized, held: held);
-      _checkIn(wait, node.elseExpression.unParenthesized, held: held);
+      _checkIn(
+        wait,
+        node.thenExpression.unParenthesized,
+        held: held,
+        outer: outer,
+      );
+      _checkIn(
+        wait,
+        node.elseExpression.unParenthesized,
+        held: held,
+        outer: outer,
+      );
       return;
     }
     // A condition held in a variable is taken apart once per wait: a chain
     // of them naming the ones before is not walked anew at each name.
     final picked = heldCondition(node);
     if (picked != null) {
-      if (wait.taken.add(picked)) _checkIn(wait, picked, held: true);
+      if (wait.taken.add(picked)) {
+        _checkIn(wait, picked, held: true, outer: outer);
+      }
       return;
     }
     // Futures waited for together: each of them is waited for. A group held
     // in a variable gives futures outside [node], reported at the wait once;
     // a variable named again is taken apart once.
-    for (final part in [...waitedTogether(node), ...heldGroupOf(node)]) {
+    final together = waitedTogether(node);
+    final heldElsewhere = heldGroupOf(node);
+    for (final part in [...together, ...heldElsewhere]) {
       final inside = part.offset >= node.offset && part.end <= node.end;
       final through = held || !inside;
       final key = part is SimpleIdentifier ? part.element ?? part : part;
       if (through && !wait.taken.add(key)) continue;
-      _checkIn(wait, part.unParenthesized, held: through);
+      _checkIn(
+        wait,
+        part.unParenthesized,
+        held: through,
+        outer: outer || heldElsewhere.isNotEmpty,
+      );
     }
     if (held && wait.reported) return;
-    _report(wait, node, held: held);
+    _report(wait, node, held: held, outer: outer);
   }
 
-  void _report(_Wait wait, Expression node, {required bool held}) {
-    if (queueLaneOf(node, byGraph: true) != QueueLane.own) return;
-    // The same body that bare_await and discarded_outcome ask about before
-    // they leave the wait to this rule.
-    final queued = queueWaitOf(node, byGraph: true);
-    final body = runningOf(node);
-    if (queued == null || body == null) return;
+  /// Reports [node] where the reading without the graph of the unit does,
+  /// as before it, or where the graph shows the function around the wait to
+  /// run in the queue: a future written elsewhere, held in a condition or a
+  /// group, is judged by the function that waits for it.
+  void _report(
+    _Wait wait,
+    Expression node, {
+    required bool held,
+    required bool outer,
+  }) {
+    ({MethodInvocation call, bool job, bool held})? queued;
+    GraphRun? body;
+    var inCleanup = false;
+    if (!outer && queueLaneOf(node) == QueueLane.own) {
+      final known = queuedBodyOf(node);
+      queued = known == null ? null : queueWaitOf(node);
+      if (queued != null) {
+        body = (lane: known!.lane, cleanup: false);
+        inCleanup = _inCleanup(node);
+      }
+    }
+    final site = wait.at;
+    if (queued == null) {
+      body = runningOf(site);
+      if (body == null ||
+          queueLaneOf(node, byGraph: true, site: site) != QueueLane.own) {
+        return;
+      }
+      queued = queueWaitOf(node, byGraph: true);
+      if (queued == null) return;
+      inCleanup = body.cleanup || _inCleanup(site);
+    }
     final call = queued.call;
     final name = call.methodName.name;
-    final lane = body.lane;
+    final lane = body!.lane;
     // A job held in a variable is reported at the wait, not at the call
     // that made it lines before; so is a group held in one, once.
     final at = held ? wait.at : (queued.held ? node : call);
     if (held) wait.reported = true;
     // A cleanup takes no child: the advice to run the job with ctx.run
     // there would trade the deadlock for a StateError.
-    if (body.cleanup || _inCleanup(node)) {
+    if (inCleanup) {
       rule.reportAtNode(
         at,
         diagnosticCode: AwaitOwnQueue.cleanupCode,

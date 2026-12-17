@@ -120,12 +120,39 @@ final class _BodyGraph {
 
   bool madeInTheJob(AstNode made, Expression node) {
     final around = _functionAround(node);
-    if (around is! FunctionExpression || _known.contains(around)) return false;
+    if (around is! FunctionExpression) return false;
+    if (_known.contains(around)) {
+      final bodies = _heldJobOf(around);
+      return bodies != null && bodies.any((body) => _encloses(body, made));
+    }
     if (_runs[around] == null) return false;
     final bodies = _jobs[around] ?? {around};
     if (bodies.any((body) => _encloses(body, made))) return true;
     final variable = _heldVariable(node);
-    return variable != null && _lateIn(variable, around);
+    return variable != null && _lateIn(variable, made, around);
+  }
+
+  /// For [literal], a body [queuedBodyOf] knows given to `job(...)` of this
+  /// controller or of a lane field and held in a final variable the
+  /// function that makes it starts: [literal] and the functions every way
+  /// to it goes through. `null` for any other body.
+  Set<AstNode>? _heldJobOf(FunctionExpression literal) {
+    final given = _outerParentheses(literal);
+    final call = _callTaking(given);
+    if (call == null ||
+        !_takesBody(call) ||
+        call.methodName.name != 'job' ||
+        !(_onThisController(call) || _laneField(call.realTarget) != null)) {
+      return null;
+    }
+    Set<AstNode>? through;
+    for (final place in _jobPlaces(call)) {
+      if (place.owner == null || _valueOf(place) == null) return null;
+      final before = _jobsBefore(place);
+      if (before == null) return null;
+      through = through == null ? before.toSet() : through.intersection(before);
+    }
+    return {literal, ...?through};
   }
 
   List<FunctionExpression> functionsHeldBy(Element? name) {
@@ -166,14 +193,20 @@ final class _BodyGraph {
         _ => null,
       };
 
-  /// Whether the `late` [variable] is first read within the job of [body]:
-  /// it is declared in the function that gives [body] in its one place, not
-  /// in a loop there, and every read of it is in [body].
-  bool _lateIn(Element variable, FunctionExpression body) {
+  /// Whether [made], in the initializer of the `late` [variable], is first
+  /// run within the job of [body]: the variable is declared in the function
+  /// that gives [body] in its one place, not in a loop there, and every read
+  /// of it is in [body].
+  bool _lateIn(Element variable, AstNode made, FunctionExpression body) {
     if (variable is! LocalVariableElement || !variable.isLate) return false;
     final declaration = _names.declarations[variable];
     final places = _places[body];
-    if (declaration == null || places == null || places.length != 1) {
+    final initializer = declaration?.initializer;
+    if (declaration == null ||
+        initializer == null ||
+        !_encloses(initializer, made) ||
+        places == null ||
+        places.length != 1) {
       return false;
     }
     final at = places.single.at;
@@ -345,8 +378,9 @@ final class _BodyGraph {
     final kept = declaration is FunctionDeclaration
         ? declaration.declaredFragment?.element
         : _writtenTo(outer);
+    if (_assignedAndUsed(outer)) places.add(_Place.fixed(null, outer));
     if (kept == null) {
-      places.add(_classify(outer, function, named: false));
+      places.addAll(_classify(outer, function, named: false));
     } else if (kept is LocalFunctionElement || kept is LocalVariableElement) {
       _readsAsPlaces(kept, function, places, {kept});
     } else {
@@ -370,8 +404,9 @@ final class _BodyGraph {
     for (final read in _names.reads[name] ?? const <SimpleIdentifier>[]) {
       final given = _asGiven(read);
       final written = _writtenTo(given);
+      if (_assignedAndUsed(given)) places.add(_Place.fixed(null, given));
       if (written == null) {
-        places.add(_classify(given, function, named: true));
+        places.addAll(_classify(given, function, named: true));
       } else if (written is LocalVariableElement) {
         if (seen.add(written)) {
           _readsAsPlaces(written, function, places, seen);
@@ -380,6 +415,19 @@ final class _BodyGraph {
         places.add(_Place.fixed(null, given));
       }
     }
+  }
+
+  /// Whether [given] is assigned by `=` in an assignment whose value is used
+  /// as well, `(pending = finish)()`: that use is a place not followed.
+  static bool _assignedAndUsed(Expression given) {
+    final assignment = given.parent;
+    if (assignment is! AssignmentExpression ||
+        !identical(assignment.rightHandSide, given)) {
+      return false;
+    }
+    final used = _outerParentheses(assignment).parent;
+    return used is! ExpressionStatement &&
+        !(used is ForParts && used.updaters.contains(assignment));
   }
 
   /// The variable [given] is written to, as its initializer or by `=`.
@@ -416,7 +464,7 @@ final class _BodyGraph {
 
   /// The place [given] is, a literal or a read of a closed name of
   /// [function].
-  _Place _classify(
+  List<_Place> _classify(
     Expression given,
     FunctionExpression function, {
     required bool named,
@@ -431,41 +479,45 @@ final class _BodyGraph {
         if (ctx == null ||
             !_startingChildren.contains(name) ||
             (name == 'child' && !_launched(call, ctx))) {
-          return _Place.fixed(null, call);
+          return [_Place.fixed(null, call)];
         }
-        return _Place.on(_functionAround(call), ctx, call);
+        return [_Place.on(_functionAround(call), ctx, call)];
       }
       final here = _onThisController(call) || _laneField(target) != null;
-      if (here && call.methodName.name == 'job') return _jobPlace(call);
+      if (here && call.methodName.name == 'job') return _jobPlaces(call);
       if (_onThisController(call)) {
-        return _Place.fixed((lane: null, cleanup: false), call);
+        return [_Place.fixed((lane: null, cleanup: false), call)];
       }
       if (_laneField(target) != null) {
-        return _Place.fixed((lane: _laneQueuedBy(call), cleanup: false), call);
+        return [
+          _Place.fixed((lane: _laneQueuedBy(call), cleanup: false), call),
+        ];
       }
-      return _Place.fixed(null, call);
+      return [_Place.fixed(null, call)];
     }
     final cleanup = cleanupContext(given);
     final waiting = cleanup == null ? waitingContext(given) : null;
     final part = cleanup ?? waiting;
     if (part != null) {
       final waitingCall = _callOfArgument(given);
-      if (waitingCall == null) return _Place.fixed(null, given);
+      if (waitingCall == null) return [_Place.fixed(null, given)];
       final owner = _functionAround(waitingCall);
       // A cleanup registered by itself runs always; one given to a waiting
       // call, and an action, only when the call is waited for.
       final registered = !_isNamed(_argumentOf(given));
       if (!(cleanup != null && registered) &&
           (owner == null || !_waited(waitingCall, owner))) {
-        return _Place.fixed(null, waitingCall);
+        return [_Place.fixed(null, waitingCall)];
       }
-      return _Place.on(
-        owner,
-        part,
-        waitingCall,
-        part: true,
-        cleanup: cleanup != null,
-      );
+      return [
+        _Place.on(
+          owner,
+          part,
+          waitingCall,
+          part: true,
+          cleanup: cleanup != null,
+        ),
+      ];
     }
     if (named && jobContextOf(function, wildcard: true) != null) {
       final invocation = _invocationOf(given);
@@ -473,39 +525,40 @@ final class _BodyGraph {
         final owner = _functionAround(invocation);
         final ctx = _contextGiven(invocation);
         if (owner != null && ctx != null && _waited(invocation, owner)) {
-          return _Place.on(owner, ctx, invocation);
+          return [_Place.on(owner, ctx, invocation)];
         }
       }
     }
-    return _Place.fixed(null, given);
+    return [_Place.fixed(null, given)];
   }
 
-  /// The place of a body given to [job], `job(...)` of this controller or of
-  /// a lane field: the queue `enqueueJob` of this controller or of a lane
+  /// The places of a body given to [job], `job(...)` of this controller or
+  /// of a lane field: the queue `enqueueJob` of this controller or of a lane
   /// field puts the job in, or the lane of the job whose context starts it
-  /// as a child, the job given right there or held in a final variable that
-  /// is otherwise only read for its value, its outcome or to cancel it.
-  _Place _jobPlace(MethodInvocation job) {
+  /// as a child in the function that makes it, the job given right there or
+  /// held in a final variable that is otherwise only read for its value, its
+  /// outcome or to cancel it.
+  List<_Place> _jobPlaces(MethodInvocation job) {
     final made = _outerParentheses(job);
     final parent = made.parent;
     if (parent is VariableDeclaration && identical(parent.initializer, made)) {
       final variable = parent.declaredFragment?.element;
       if (variable is! LocalVariableElement || !variable.isFinal) {
-        return _Place.fixed(null, job);
+        return [_Place.fixed(null, job)];
       }
-      _Place? found;
+      final found = <_Place>[];
       for (final read in _names.reads[variable] ?? const <SimpleIdentifier>[]) {
         final outer = _outerParentheses(read);
         final place = _madeJobPlace(outer, job);
-        if (place != null && found == null) {
-          found = place;
+        if (place != null) {
+          found.add(place);
         } else if (!_readsAChild(outer)) {
-          return _Place.fixed(null, job);
+          return [_Place.fixed(null, job)];
         }
       }
-      return found ?? _Place.fixed(null, job);
+      return found.isEmpty ? [_Place.fixed(null, job)] : found;
     }
-    return _madeJobPlace(made, job) ?? _Place.fixed(null, job);
+    return [_madeJobPlace(made, job) ?? _Place.fixed(null, job)];
   }
 
   /// The place of the job [made] that [job] makes, when [made] is given to
@@ -527,7 +580,9 @@ final class _BodyGraph {
     }
     final starter = _starter(made);
     if (starter == null) return null;
-    return _Place.on(_functionAround(starter.call), starter.ctx, job);
+    final owner = _functionAround(job);
+    if (_functionAround(starter.call) != owner) return null;
+    return _Place.on(owner, starter.ctx, job);
   }
 
   /// Whether [read], a child or a job held in a variable, is only read for
@@ -590,13 +645,22 @@ final class _BodyGraph {
     return list is ArgumentList && call is MethodInvocation ? call : null;
   }
 
-  /// Whether the child [call] makes on [ctx] is started by that context:
-  /// given right there to its `run` or `start`, or put in a list literal
-  /// given to its `runAll`; or held in a final variable started so, which
-  /// is otherwise only read for its value, its outcome or to cancel it.
+  /// Whether the child [call] makes on [ctx] is started by that context in
+  /// the function that makes it: given right there to its `run` or `start`,
+  /// or put in a list literal given to its `runAll`; or held in a final
+  /// variable started so, which is otherwise only read for its value, its
+  /// outcome or to cancel it.
   bool _launched(MethodInvocation call, Element ctx) {
     final made = _outerParentheses(call);
-    if (_starter(made)?.ctx == ctx) return true;
+    final owner = _functionAround(call);
+    bool startsHere(Expression at) {
+      final starter = _starter(at);
+      return starter != null &&
+          starter.ctx == ctx &&
+          _functionAround(starter.call) == owner;
+    }
+
+    if (startsHere(made)) return true;
     final parent = made.parent;
     if (parent is! VariableDeclaration ||
         !identical(parent.initializer, made)) {
@@ -607,7 +671,7 @@ final class _BodyGraph {
     var started = false;
     for (final read in _names.reads[variable] ?? const <SimpleIdentifier>[]) {
       final outer = _outerParentheses(read);
-      if (_starter(outer)?.ctx == ctx) {
+      if (startsHere(outer)) {
         started = true;
       } else if (!_readsAChild(outer)) {
         return false;
@@ -668,22 +732,46 @@ final class _BodyGraph {
       );
     }
     if (parent is ListLiteral || parent is RecordLiteral) {
-      final group = _groupOf(parent! as Expression);
-      return group != null &&
-          waitedTogether(group).any((part) => identical(part, at)) &&
-          _waited(group, owner, seen);
+      // The list or the record given right there, or held in a final
+      // variable a group reads.
+      final literal = _outerParentheses(parent! as Expression);
+      final holder = literal.parent;
+      final given = <Expression>[literal];
+      if (holder is VariableDeclaration &&
+          identical(holder.initializer, literal)) {
+        final variable = holder.declaredFragment?.element;
+        if (variable is! LocalVariableElement || !variable.isFinal) {
+          return false;
+        }
+        given
+          ..clear()
+          ..addAll(_names.reads[variable] ?? const <SimpleIdentifier>[]);
+      }
+      for (final each in given) {
+        final group = _groupOf(each);
+        if (group != null &&
+            waitedTogether(group).any((part) => identical(part, at)) &&
+            _waited(group, owner, seen)) {
+          return true;
+        }
+      }
     }
     return false;
   }
 
   /// The group [literal] is the futures of: `Future.wait(literal)` or
-  /// `literal.wait`.
+  /// `literal.wait`, [literal] a list or a record or a name holding one.
   static Expression? _groupOf(Expression literal) {
     final outer = _outerParentheses(literal);
     final parent = outer.parent;
     if (parent is PropertyAccess &&
         identical(parent.target, outer) &&
         parent.propertyName.name == 'wait') {
+      return parent;
+    }
+    if (parent is PrefixedIdentifier &&
+        identical(parent.prefix, outer) &&
+        parent.identifier.name == 'wait') {
       return parent;
     }
     final call = parent?.parent;

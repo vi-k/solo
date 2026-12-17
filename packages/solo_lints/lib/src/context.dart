@@ -158,8 +158,15 @@ enum QueueLane {
 ///
 /// [byGraph] takes the waiting body and a held call as [runningOf] and
 /// [queueWaitOf] take them with the graph of the unit too, so the answer is
-/// [QueueLane.own] wherever it is without the graph and more often.
-QueueLane queueLaneOf(Expression waited, {bool byGraph = false}) {
+/// [QueueLane.own] wherever it is without the graph and more often. [site],
+/// with [byGraph], is where the wait is when [waited] is written elsewhere, a
+/// future of a group held in a variable: the lane of the function around
+/// [site] is the lane of the waiting body.
+QueueLane queueLaneOf(
+  Expression waited, {
+  bool byGraph = false,
+  AstNode? site,
+}) {
   final wait = queueWaitOf(waited, byGraph: byGraph);
   if (wait == null) return QueueLane.unknown;
   final call = wait.call;
@@ -172,7 +179,7 @@ QueueLane queueLaneOf(Expression waited, {bool byGraph = false}) {
     final lane = jobOf ? _laneQueuedBy(call) : null;
     return lane == null
         ? QueueLane.unknown
-        : _laneAgainst(lane, waited, byGraph: byGraph);
+        : _laneAgainst(lane, site ?? waited, byGraph: byGraph);
   }
   final own = _ownMethodOf(call);
   if (own == null) return QueueLane.unknown;
@@ -192,7 +199,7 @@ QueueLane queueLaneOf(Expression waited, {bool byGraph = false}) {
   final lane = _laneOfMethod(call, method);
   return lane == null
       ? QueueLane.unknown
-      : _laneAgainst(lane, waited, byGraph: byGraph);
+      : _laneAgainst(lane, site ?? waited, byGraph: byGraph);
 }
 
 /// [QueueLane.own] when the job body that waits for [waited] runs in

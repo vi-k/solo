@@ -163,10 +163,10 @@ shows. A job of another lane or pool runs on its own pump, and where the lane
 is not seen, as with a lane from a getter, a lane the controller takes rather
 than declares by `lane(...)` or `pool(...)` in its constructor body, a lane
 declared in another file (a superclass there or another part of the library), a
-job from a field or a parameter, a body of a child or a handler of an
-accumulator, the rule is quiet. A body that names its context `_` is a body
-all the same. A job of the own queue held in a final local variable,
-`final job = sync(item);` and later `job.value`, or its future,
+job from a field or a parameter, a body of a child written right there or a
+handler of an accumulator, the rule is quiet. A body that names its context
+`_` is a body all the same. A job of the own queue held in a final local
+variable, `final job = sync(item);` and later `job.value`, or its future,
 `final outcome = sync(item).done;` and later `await outcome`, is a wait all the
 same, and so are the futures of `Future.wait([...])` and of a list or record
 before `.wait`, an element `?future` among them; the rule reports such a wait
@@ -199,14 +199,14 @@ every place of it does, and so do the bodies written in it; bodies that start
 each other run here when every way into them from outside does, and bodies that
 only start each other, with no way in, are left alone. A job or a future held
 in a variable counts in such a body where one of the bodies that start it makes
-it, or where it is held in a `late` variable of the function that gives the
-body in its one place, outside a loop, and read only in the body. Where one
-place of a name is not seen or is not of this queue, as with a body given to a
-method of your own, a name written in a way the file does not show, a child
-handed to a helper or a waiting call nobody waits for, the rule keeps quiet,
-about a deadlock too. A job made by `job(...)` and held in a variable is left
-alone, since the body may start it anywhere, unless the variable is final and
-the body only starts it through its context, reads it or cancels it. So is
+it, or where the initializer of a `late` variable of the function that gives
+the body in its one place makes it, outside a loop, and read only in the body.
+Where one place of a name is not seen or is not of this queue, as with a body
+given to a method of your own, a name written in a way the file does not show,
+a child handed to a helper or a waiting call nobody waits for, the rule keeps
+quiet, about a deadlock too. A job made by `job(...)` and held in a variable is
+left alone, since the body may start it anywhere, unless the variable is final
+and the body only starts it through its context, reads it or cancels it. So is
 `Future.wait` with an `eagerError` other than `false`, as the literal or a
 constant, which a failure of another future may end. `bare_await`, which
 reports the other plain waits of a body, is quiet on the waits this rule

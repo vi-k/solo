@@ -403,6 +403,206 @@ final class Feed extends SoloLanes<int> {
 }
 ''';
 
+/// The forms of the first round of review of task 27: a future held in a
+/// condition or a group is judged by the function that waits for it, a
+/// `late` variable holds the call itself, an assignment used as a value, a
+/// start in another function, two starts, a list held for a group, a literal
+/// job held, names a condition picks, the same name returned twice, and the
+/// pairs that tell apart every way into a body and a child handed on.
+const _roundOne =
+    '''
+$_desk
+  Job<void> laterInStep(bool flag) {
+    Future<void> step(SoloContext<int, int> c) async {
+      final task = flag ? save(1).done : save(2).done;
+      Future<void> later() => task;
+      unawaited(later());
+    }
+
+    return enqueue<int, void>(step);
+  }
+
+  Job<void> groupInHelper() => enqueue<int, void>((ctx) async {
+    final group = Future.wait([save(3).value]);
+    Future<void> inspect() async {
+      await group;
+    }
+
+    unawaited(inspect());
+  });
+
+  Job<void> groupInClosure() => enqueue<int, void>((ctx) async {
+    final group = Future.wait([save(4).value]);
+    unawaited(() async {
+      await group;
+    }());
+  });
+
+  Job<void> lateOfHeld() {
+    final j = save(5);
+    late final finished = j.done;
+    Future<void> step(SoloContext<int, int> c) async {
+      await finished;
+    }
+
+    return enqueue<int, void>(step);
+  }
+
+  Job<void> assignedAndCalled() => enqueue<int, void>((ctx) async {
+    Future<void> finish() async {
+      await save(6).done;
+    }
+
+    Future<void> Function() pending;
+    unawaited((pending = finish)());
+    pending = () async {};
+    await ctx.join(pending);
+  });
+
+  Job<void> startedLater() => enqueue<int, void>((ctx) async {
+    Future<void> step(SoloContext<int, int> c) async {
+      await save(7).done;
+    }
+
+    final kid = ctx.child<void>(step);
+    unawaited(ctx.join(() async {
+      ctx.start(kid);
+    }));
+  });
+
+  Job<void> twoStarts(bool flag) => enqueue<int, void>((ctx) async {
+    Future<void> step(SoloContext<int, int> c) async {
+      await save(8).done;
+    }
+
+    final kid = job<int, void>(step);
+    if (flag) {
+      await ctx.run(kid);
+    } else {
+      ctx.start(kid);
+    }
+  });
+
+  Job<void> listHeld() => enqueue<int, void>((ctx) async {
+    Future<void> finish() async {
+      await save(9).done;
+    }
+
+    final calls = [ctx.join(finish)];
+    await Future.wait(calls);
+  });
+
+  Job<void> lateGroup() {
+    late final group = Future.wait([save(10).value]);
+    Future<void> step(SoloContext<int, int> c) async {
+      await group;
+    }
+
+    return enqueue<int, void>(step);
+  }
+
+  Job<void> heldLiteralJob() => enqueue<int, void>((ctx) async {
+    final done = save(11).done;
+    final kid = job<int, void>((c) async {
+      await done;
+    });
+    await ctx.run(kid);
+  });
+
+  Job<void> groupInTidy() => enqueue<int, void>((ctx) async {
+    final group = Future.wait([save(12).value]);
+    Future<void> tidy() async {
+      await group;
+    }
+
+    ctx.onDispose(tidy);
+  });
+
+  Job<void> eitherName(bool flag) => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> first() => save(13).done;
+    Future<Outcome<void>> second() => save(14).done;
+    await ctx.join(flag ? first : second);
+  });
+
+  Job<void> twoReturns(bool flag) => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> finish() => save(15).done;
+    Future<Outcome<void>> forward() {
+      if (flag) return ctx.join(finish);
+      return ctx.join(finish);
+    }
+
+    await ctx.uncancellable(forward);
+  });
+
+  Job<void> heldNamedJob() => enqueue<int, void>((ctx) async {
+    Future<void> step(SoloContext<int, int> c) async {
+      await save(16).done;
+    }
+
+    final kid = job<int, void>(step);
+    await ctx.run(kid);
+  });
+
+  Job<void> heldNamedJobHandedOn() => enqueue<int, void>((ctx) async {
+    Future<void> step(SoloContext<int, int> c) async {
+      await save(17).done;
+    }
+
+    final kid = job<int, void>(step);
+    _keep(kid);
+  });
+
+  Job<void> twoWays(bool child) => enqueue<int, void>((ctx) async {
+    final f = save(18).done;
+    Future<void> step(SoloContext<int, int> c) async {
+      await f;
+    }
+
+    if (child) {
+      await ctx.run(ctx.child<void>(step));
+    } else {
+      unawaited(enqueue<int, void>(step).done);
+    }
+  });
+
+  Job<void> startedOrHanded(bool local) => enqueue<int, void>((ctx) async {
+    Future<void> step(SoloContext<int, int> c) async {
+      await save(19).done;
+    }
+
+    final kid = ctx.child<void>(step);
+    if (local) {
+      ctx.start(kid);
+    } else {
+      _keep(kid);
+    }
+  });
+
+  Job<void> jobStartedLater() => enqueue<int, void>((ctx) async {
+    Future<void> step(SoloContext<int, int> c) async {
+      await save(20).done;
+    }
+
+    final kid = job<int, void>(step);
+    unawaited(ctx.join(() async {
+      ctx.start(kid);
+    }));
+  });
+
+  Job<void> jobStartedAndHandedOn() => enqueue<int, void>((ctx) async {
+    Future<void> step(SoloContext<int, int> c) async {
+      await save(21).done;
+    }
+
+    final kid = job<int, void>(step);
+    _keep(kid);
+    await ctx.run(kid);
+  });
+
+  void _keep(Object kid) {}
+}
+''';
+
 /// `await_own_queue` on bodies and parts given by their names: the graph of
 /// the file adds the waits of the forms below and none of the pairs without
 /// a deadlock. Task 27 of the tracker.
@@ -475,6 +675,33 @@ class BodyGraphTest extends RuleTest {
           )
         else
           lint(_places.indexOf(span), span.length, correctionContains: text),
+    ]);
+  }
+
+  Future<void> test_round_one() async {
+    const cleanup = "Don't wait for 'save' in a cleanup";
+    const run = "Run the job with 'ctx.run' instead of the queue";
+    const advice = {
+      'save(8)': run,
+      'save(9)': run,
+      'group;\n    }\n\n    return': run,
+      'done;\n    });': run,
+      'group;\n    }\n\n    ctx.onDispose': cleanup,
+      'save(13)': run,
+      'save(14)': run,
+      'save(15)': run,
+      'save(16)': run,
+    };
+    await assertDiagnostics(_roundOne, [
+      for (final MapEntry(key: span, value: text) in advice.entries)
+        if (span.startsWith('save'))
+          lint(_roundOne.indexOf(span), span.length, correctionContains: text)
+        else
+          lint(
+            _roundOne.indexOf('await $span') + 'await '.length,
+            span.indexOf(';'),
+            correctionContains: text,
+          ),
     ]);
   }
 
@@ -556,6 +783,17 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
 
   Future<void> test_literals() =>
       assertAt(_literals, ['[[await]] group;\n    }\n\n    return']);
+
+  Future<void> test_round_one() => assertAt(_roundOne, [
+    '[[await]] finished',
+    '[[await]] save(7)',
+    '[[await]] Future.wait(calls)',
+    '[[await]] save(17)',
+    '[[await]] f;',
+    '[[await]] save(19)',
+    '[[await]] save(20)',
+    '[[await]] save(21)',
+  ]);
 }
 
 /// `discarded_outcome` keeps quiet where `await_own_queue` reports a wait the
@@ -576,6 +814,22 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
       assertAt(_cycles, ['save(4).[[done]]', 'save(5).[[done]]']);
 
   Future<void> test_returned() => assertAt(_returned, ['=> [[task]]']);
+
+  // A wait the graph does not take keeps its report: a condition a helper
+  // nobody waits for returns, a `late` variable reading a job made before, a
+  // name also called through an assignment, a child or a job started
+  // elsewhere or also handed on.
+  Future<void> test_round_one() => assertAt(_roundOne, [
+    '=> [[task]]',
+    'await [[finished]]',
+    'save(6).[[done]]',
+    'save(7).[[done]]',
+    'save(17).[[done]]',
+    'await [[f]];',
+    'save(19).[[done]]',
+    'save(20).[[done]]',
+    'save(21).[[done]]',
+  ]);
 
   Future<void> test_places() => assertAt(_places, [
     'save(2).[[done]]',
