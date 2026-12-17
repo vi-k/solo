@@ -90,17 +90,23 @@ final class _Place {
     : owner = null,
       ctx = null,
       cleanup = false,
-      part = false;
+      part = false,
+      waited = false,
+      call = false;
 
   /// A place in [owner] on its context [ctx], where the function runs where
   /// [owner] does: [part] when it is given there as an action of a waiting
-  /// call or a cleanup, and [cleanup] when it runs as a cleanup.
+  /// call or a cleanup, and [cleanup] when it runs as a cleanup; [waited]
+  /// while [owner] waits for it there, and [call] when [owner] calls it with
+  /// [ctx] itself.
   _Place.on(
     this.owner,
     this.ctx,
     this.at, {
     this.part = false,
     this.cleanup = false,
+    this.waited = true,
+    this.call = false,
   }) : fixed = null;
 
   final AstNode? owner;
@@ -109,6 +115,8 @@ final class _Place {
   final bool cleanup;
   final AstNode? at;
   final bool part;
+  final bool waited;
+  final bool call;
 }
 
 final class _BodyGraph {
@@ -292,11 +300,27 @@ final class _BodyGraph {
     _ => null,
   };
 
+  /// Whether [place] is on a context whose job runs while its owner does. A
+  /// call needs no more of the context than that its job runs the owner: the
+  /// function runs there even when the job of [_Place.ctx] has ended.
+  bool _isLive(_Place place) =>
+      _lives(place.ctx, place.owner!, {}, ended: place.call);
+
   /// Whether the job of the context [ctx] runs while [owner] does, by every
   /// way to it: [ctx] is the one [owner] runs on, or that of a function that
-  /// runs it, as the context of a body is in the bodies of its children. [seen]
-  /// holds the functions asked on the way: a ring is told by the ways into it.
-  bool _lives(Element? ctx, AstNode owner, Set<AstNode> seen) {
+  /// waits for it, as the context of a body is in the bodies of its children.
+  ///
+  /// A cleanup, and a child nobody waits for where it is started, run while
+  /// the job they are given to does, and not while the function that gave
+  /// them: the way goes on from the body of that job. With [ended] it goes on
+  /// from that function, whose job may have ended by then. [seen] holds the
+  /// functions asked on the way: a ring is told by the ways into it.
+  bool _lives(
+    Element? ctx,
+    AstNode owner,
+    Set<AstNode> seen, {
+    required bool ended,
+  }) {
     bodyGraphSteps++;
     if (_contextOf(owner) == ctx) return true;
     if (ctx == null || owner is! FunctionExpression) return false;
@@ -304,9 +328,23 @@ final class _BodyGraph {
     final places = _places[owner]!;
     return places.isNotEmpty &&
         places.every((place) {
-          final around = place.owner;
-          return around != null && _lives(ctx, around, seen);
+          final around = place.waited || ended
+              ? place.owner
+              : _bodyAround(place.at, place.ctx);
+          return around != null && _lives(ctx, around, seen, ended: ended);
         });
+  }
+
+  /// The body around [node] that takes the context [ctx].
+  static AstNode? _bodyAround(AstNode? node, Element? ctx) {
+    for (
+      var at = node == null ? null : _functionAround(node);
+      at != null;
+      at = _functionAround(at)
+    ) {
+      if (_contextOfBody(at) == ctx) return at;
+    }
+    return null;
   }
 
   /// What [place] gives, when the answers of the functions before it are
@@ -315,7 +353,7 @@ final class _BodyGraph {
     bodyGraphSteps++;
     final owner = place.owner;
     if (owner == null) return place.fixed;
-    if (!_lives(place.ctx, owner, {})) return null;
+    if (!_isLive(place)) return null;
     final run = runOf(owner);
     if (run == null) return null;
     return (lane: run.lane, cleanup: run.cleanup || place.cleanup);
@@ -335,7 +373,7 @@ final class _BodyGraph {
         if (owner is FunctionExpression && members.contains(owner)) {
           bodyGraphSteps++;
           inside = true;
-          if (!_lives(place.ctx, owner, {})) known = false;
+          if (!_isLive(place)) known = false;
           cleanup = cleanup || place.cleanup;
           continue;
         }
@@ -538,7 +576,7 @@ final class _BodyGraph {
         }
         return name == 'child'
             ? _madePlaces(call, ctx)
-            : [_Place.on(_functionAround(call), ctx, call)];
+            : [_startAt(call, ctx, call)];
       }
       final here = _onThisController(call) || _laneField(target) != null;
       if (here && call.methodName.name == 'job') {
@@ -567,8 +605,7 @@ final class _BodyGraph {
       if (cleanup != null && registered) {
         // It is the job's from a callback of a cancellation too, as
         // [queuedBodyOf] takes it.
-        while (owner is FunctionExpression &&
-            _registeringCallback(owner) == part) {
+        while (owner is FunctionExpression && _registers(owner, part)) {
           owner = _functionAround(owner);
         }
       } else if (owner == null || !_waited(waitingCall, owner)) {
@@ -581,6 +618,7 @@ final class _BodyGraph {
           waitingCall,
           part: true,
           cleanup: cleanup != null,
+          waited: cleanup == null,
         ),
       ];
     }
@@ -590,7 +628,7 @@ final class _BodyGraph {
         final owner = _functionAround(invocation);
         final ctx = _contextGiven(invocation);
         if (owner != null && ctx != null && _waited(invocation, owner)) {
-          return [_Place.on(owner, ctx, invocation)];
+          return [_Place.on(owner, ctx, invocation, call: true)];
         }
       }
     }
@@ -625,6 +663,31 @@ final class _BodyGraph {
     return starts.isEmpty ? unknown : starts;
   }
 
+  /// The place of the body of a child [call] starts on [ctx]; [at] makes it.
+  _Place _startAt(MethodInvocation call, Element ctx, MethodInvocation at) {
+    final owner = _functionAround(call);
+    return _Place.on(
+      owner,
+      ctx,
+      at,
+      waited: owner != null && _waited(call, owner),
+    );
+  }
+
+  /// Whether a cleanup [callback] registers on [ctx] is the job's of [ctx]:
+  /// [callback] runs right at `unattended`, on any context, or when the job
+  /// of [ctx] or one that runs in it, as that of a child does, is cancelled.
+  static bool _registers(FunctionExpression callback, Element ctx) {
+    final on = _registeringCallback(callback);
+    if (on == null) return false;
+    if (on == ctx ||
+        _callOfArgument(callback)?.methodName.name == 'unattended') {
+      return true;
+    }
+    final body = _bodyAround(callback, on);
+    return body != null && _bodyAround(body, ctx) != null;
+  }
+
   /// The place [given], the job [made] makes or a name of it, starts it at:
   /// in the job whose context runs or starts it, in the function that does,
   /// or, a job made by no [parent], in the queue `enqueueJob` of this
@@ -634,7 +697,7 @@ final class _BodyGraph {
     if (starter != null) {
       return parent != null && parent != starter.ctx
           ? null
-          : _Place.on(_functionAround(starter.call), starter.ctx, made);
+          : _startAt(starter.call, starter.ctx, made);
     }
     final call = _callTaking(given);
     if (parent != null ||

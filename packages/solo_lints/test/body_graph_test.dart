@@ -1293,6 +1293,169 @@ $_desk
 }
 ''';
 
+/// Where the job of a context runs while a cleanup is registered on it, round
+/// one of the review of task 24 of the tracker. A form named `Free` ends,
+/// mostly with a `StateError`, `Unknown` is one the rule does not tell; on a
+/// real queue every other one never ends.
+const _alive =
+    '''
+$_desk
+  Job<void> fromUnattended() => enqueue<int, void>((ctx) async {
+    final group = Future.wait([save(1).value]);
+    await ctx.run(
+      ctx.child<void>((child) async {
+        child.unattended(() {
+          ctx.onDispose(() async {
+            await group;
+          });
+        });
+      }),
+    );
+  });
+
+  Job<void> fromUnattendedNamed() => enqueue<int, void>((ctx) async {
+    Future<void> tidy() async {
+      await save(2).done;
+    }
+
+    await ctx.run(
+      ctx.child<void>((child) async {
+        child.unattended(() {
+          ctx.onDispose(tidy);
+        });
+      }),
+    );
+  });
+
+  Job<void> ofChildFromParents() => enqueue<int, void>((ctx) async {
+    await ctx.run(
+      ctx.child<void>((child) async {
+        ctx.unattended(() {
+          child.onDispose(() => save(3).done);
+        });
+      }),
+    );
+  });
+
+  Job<void> fromCancelOfChild() => enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((child) async {
+      child.onCancel(() {
+        ctx.onDispose(() => save(4).done);
+      });
+      await child.pause(const Duration(milliseconds: 2));
+    });
+    ctx.start(kid);
+    await ctx.pause(const Duration(milliseconds: 1));
+    kid.cancel();
+  });
+
+  Job<void> ofChildFromCancelUnknown() => enqueue<int, void>((ctx) async {
+    await ctx.run(
+      ctx.child<void>((child) async {
+        ctx.onCancel(() {
+          child.onDispose(() => save(5).done);
+        });
+      }),
+    );
+  });
+
+  Job<void> ofEndedChildFree() => enqueue<int, void>((ctx) async {
+    await ctx.run(
+      ctx.child<void>((child) async {
+        ctx.onDispose(() {
+          child.onDispose(() => save(6).done);
+        });
+      }),
+    );
+  });
+
+  Job<void> ofEndedChildNamedFree() => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> finish() => save(7).done;
+    await ctx.run(
+      ctx.child<void>((child) async {
+        Future<void> late() async {
+          await child.join(finish);
+        }
+
+        ctx.onDispose(late);
+      }),
+    );
+  });
+
+  Job<void> ofEndedSiblingFree() => enqueue<int, void>((ctx) async {
+    await ctx.run(
+      ctx.child<void>((child) async {
+        ctx.start(
+          ctx.child<void>((c) async {
+            await c.pause(const Duration(milliseconds: 1));
+            child.onDispose(() => save(8).done);
+          }),
+        );
+      }),
+    );
+  });
+
+  Job<void> ofParentFromChilds() => enqueue<int, void>((ctx) async {
+    await ctx.run(
+      ctx.child<void>((child) async {
+        child.onDispose(() {
+          ctx.onDispose(() => save(9).done);
+        });
+      }),
+    );
+  });
+
+  Job<void> stepOfEndedChild() => enqueue<int, void>((ctx) async {
+    Future<void> step(SoloContext<int, int> c) async {
+      await save(10).done;
+    }
+
+    await ctx.run(
+      ctx.child<void>((child) async {
+        ctx.onDispose(() async {
+          await step(child);
+        });
+      }),
+    );
+  });
+
+  Job<void> ofWaitingSibling() => enqueue<int, void>((ctx) async {
+    await ctx.run(
+      ctx.child<void>((child) async {
+        await ctx.run(
+          ctx.child<void>((c) async {
+            child.onDispose(() => save(11).done);
+          }),
+        );
+      }),
+    );
+  });
+
+  Job<void> ofParentFromStarted() => enqueue<int, void>((ctx) async {
+    await ctx.run(
+      ctx.child<void>((child) async {
+        child.start(
+          child.child<void>((c) async {
+            child.onDispose(() => save(12).done);
+            ctx.onDispose(() => save(13).done);
+          }),
+        );
+      }),
+    );
+  });
+
+  Job<void> queuedFromCancelUnknown() => enqueue<int, void>((ctx) async {
+    unawaited(
+      enqueue<int, void>((next) async {
+        next.onCancel(() {
+          ctx.onDispose(() => save(14).done);
+        });
+      }).done,
+    );
+  });
+}
+''';
+
 /// `await_own_queue` on bodies and parts given by their names: the graph of
 /// the file adds the waits of the forms below and none of the pairs without
 /// a deadlock. Task 27 of the tracker.
@@ -1443,6 +1606,18 @@ class BodyGraphTest extends RuleTest {
     '=> [[save(12)]]',
     '=> [[save(15)]]',
     'await [[Future.wait([g5, t4])]]',
+  ]);
+
+  Future<void> test_alive() => assertAt(_alive, [
+    'await [[group]]',
+    '[[save(2)]]',
+    '[[save(3)]]',
+    '[[save(4)]]',
+    '[[save(9)]]',
+    '[[save(10)]]',
+    '[[save(11)]]',
+    '[[save(12)]]',
+    '[[save(13)]]',
   ]);
 
   Future<void> test_round_three() => assertAt(_roundThree, [
@@ -1650,6 +1825,9 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] save(11)',
   ]);
 
+  Future<void> test_alive() =>
+      assertAt(_alive, ['[[await]] ctx.run(\n       ']);
+
   Future<void> test_round_three() => assertAt(_roundThree, [
     '[[await]] save(2)',
     '[[await]] Future.wait(before)',
@@ -1743,6 +1921,14 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
   ]);
 
   // Another queue in one of the branches keeps the outcome of the call.
+  Future<void> test_alive() => assertAt(_alive, [
+    '5).[[done]]',
+    '6).[[done]]',
+    '[[child.join(finish)]]',
+    '8).[[done]]',
+    '14).[[done]]',
+  ]);
+
   Future<void> test_round_three() => assertAt(_roundThree, [
     'save(1).[[done]]',
     'save(2).[[done]]',
