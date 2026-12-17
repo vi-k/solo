@@ -1,5 +1,9 @@
 ## Unreleased
 
+- `stale_emit` sees a body in a lane the same whichever is declared first, when
+  bodies start each other as children and give a method to a child: a method
+  they all run in a lane runs there too. Before, one order of the declarations
+  lost the write of that method.
 - `await_own_queue` sees a wait for the own queue in a branch of a condition,
   `await (flag ? save(1).value : save(2).value)`, the same held in a final
   variable of the job or handed back by a cleanup, an action or a cleanup a

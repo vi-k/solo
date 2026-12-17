@@ -123,51 +123,99 @@ FunctionBody _functionBodyOf(AstNode body) => switch (body) {
 /// is queued on the controller around, a child's or a handler's included, and
 /// that is a `SoloLanes`.
 bool _runsInLanes(MethodInvocation emit, AstNode body, Element ctx) =>
-    _bodyRunsInLanes(body, {});
+    _LaneBodies(body).runsInLanes;
 
-/// Whether [body] runs in a lane of a `SoloLanes`, as [_runsInLanes] says.
-/// [asked] holds the answers for the bodies asked about, and `null` for one
-/// still being asked: a body that gives itself to its own child does not
-/// run in a lane by that path.
-bool _bodyRunsInLanes(AstNode body, Map<AstNode, bool?> asked) {
-  if (asked.containsKey(body)) return asked[body] ?? false;
-  asked[body] = null;
-  return asked[body] = _bodyRunsInLanesOnce(body, asked);
-}
+/// A place a body is given at, as [_LaneBodies] takes it: in a lane by
+/// itself (`always`), or where the job `around` runs, a child of it.
+typedef _Place = ({bool always, AstNode? around});
 
-bool _bodyRunsInLanesOnce(AstNode body, Map<AstNode, bool?> asked) {
-  // A body is a positional argument or, by its name, a named one.
-  final parent = body.parent;
-  final list = parent is ArgumentList ? parent : parent?.parent;
-  final call = list?.parent;
-  if (list is ArgumentList &&
-      call is MethodInvocation &&
-      isSoloQueueOwner(call.realTarget?.staticType)) {
-    return true;
+/// What makes a body run in a lane: being given to a lane or a pool, or
+/// queued on a `SoloLanes` (`base`); any place of a body kept under a local
+/// name (`anyOf`); every place of a method (`allOf`), `null` when it has
+/// none or one the rule cannot follow.
+typedef _Rule = ({bool base, List<_Place> anyOf, List<_Place>? allOf});
+
+/// Whether a body runs in a lane, for a body and the bodies it depends on.
+///
+/// The answers are the least fixed point of the rules of the bodies: each
+/// starts as not in a lane and turns into one while its rule holds on the
+/// answers so far. The rules only join places with `or` and `and`, so the
+/// answers only grow, the point is reached in at most as many rounds as there
+/// are bodies, and it does not depend on the order the bodies are declared
+/// in. Bodies that give each other to children and have no place in a lane
+/// from outside stay out of lanes.
+class _LaneBodies {
+  final AstNode body;
+
+  final _rules = <AstNode, _Rule>{};
+
+  _LaneBodies(this.body);
+
+  bool get runsInLanes {
+    final pending = [body];
+    while (pending.isNotEmpty) {
+      final next = pending.removeLast();
+      if (_rules.containsKey(next)) continue;
+      final rule = _ruleOf(next);
+      _rules[next] = rule;
+      for (final place in [...rule.anyOf, ...?rule.allOf]) {
+        if (place.around case final around?) pending.add(around);
+      }
+    }
+    final inLane = <AstNode>{};
+    bool holds(_Place place) =>
+        place.always || (place.around != null && inLane.contains(place.around));
+    for (var grew = true; grew;) {
+      grew = false;
+      for (final MapEntry(key: at, value: rule) in _rules.entries) {
+        if (inLane.contains(at)) continue;
+        if (rule.base ||
+            rule.anyOf.any(holds) ||
+            (rule.allOf?.every(holds) ?? false)) {
+          inLane.add(at);
+          grew = true;
+        }
+      }
+    }
+    return inLane.contains(body);
   }
-  // A child runs where its parent does.
-  bool inLane(MethodInvocation call) {
-    if (isSoloQueueOwner(call.realTarget?.staticType)) return true;
+
+  static _Rule _ruleOf(AstNode body) {
+    // A body is a positional argument or, by its name, a named one.
+    final parent = body.parent;
+    final list = parent is ArgumentList ? parent : parent?.parent;
+    final call = list?.parent;
+    final given =
+        list is ArgumentList &&
+        call is MethodInvocation &&
+        isSoloQueueOwner(call.realTarget?.staticType);
+    final queued =
+        queuedBodyOf(_functionBodyOf(body)) != null &&
+        isSoloLanes(controllerAround(body));
+    return (
+      base: given || queued,
+      // A body kept under a local name runs where the name is given.
+      anyOf: [
+        if (body is Expression) ...[
+          if (call is MethodInvocation && list is ArgumentList) _place(call),
+          for (final at in callsGivenTheName(body)) _place(at),
+        ],
+      ],
+      // A method runs in a lane where every place gives it to one.
+      allOf: body is MethodDeclaration
+          ? callsGivenTheMethod(body)?.map(_place).toList()
+          : null,
+    );
+  }
+
+  /// The place [call] gives a body at: a child runs where its parent does.
+  static _Place _place(MethodInvocation call) {
+    if (isSoloQueueOwner(call.realTarget?.staticType)) {
+      return (always: true, around: null);
+    }
     final outer = childStartedBy(call);
-    final around = outer == null ? null : _bodyOf(call, outer);
-    return around != null && _bodyRunsInLanes(around, asked);
+    return (always: false, around: outer == null ? null : _bodyOf(call, outer));
   }
-
-  if (body is Expression) {
-    // A body kept under a local name runs where the name is given.
-    final given = [
-      if (call is MethodInvocation && list is ArgumentList) call,
-      ...callsGivenTheName(body),
-    ];
-    if (given.any(inLane)) return true;
-  }
-  // A method runs in a lane where every place gives it to one.
-  if (body is MethodDeclaration &&
-      (callsGivenTheMethod(body)?.every(inLane) ?? false)) {
-    return true;
-  }
-  return queuedBodyOf(_functionBodyOf(body)) != null &&
-      isSoloLanes(controllerAround(body));
 }
 
 /// Whether [node] reads the state: `ctx.state` or `ctx.stateAs<T>()` of a

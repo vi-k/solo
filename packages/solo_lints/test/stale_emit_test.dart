@@ -134,6 +134,125 @@ $_feed
     ['ctx.emit(feed.confirm(post))', 'ctx.emit(feed.confirm(post))'],
   );
 
+  // Two local bodies that start each other as children, each giving the
+  // same method to a child, run in a lane when one of them is queued there,
+  // and so does the method, whichever body is declared first. Task 31 of the
+  // tracker.
+  Future<void> test_bodies_that_start_each_other() => assertAt(
+    '''
+$_feed
+  Future<void> step(SoloContext<Feed, Feed> c) async {
+    final kept = c.state;
+    await c.join(() => send('step'));
+    c.emit(kept.settled);
+  }
+
+  Future<void> other(SoloContext<Feed, Feed> c) async {
+    final held = c.state;
+    await c.join(() => send('other'));
+    c.emit(held.settled);
+  }
+
+  Job<void> pingFirst(int depth) {
+    late final Future<void> Function(SoloContext<Feed, Feed>) pong;
+    Future<void> ping(SoloContext<Feed, Feed> ctx) async {
+      await ctx.run(ctx.child<void>(step));
+      if (depth-- > 0) await ctx.run(ctx.child<void>(pong));
+    }
+
+    pong = (SoloContext<Feed, Feed> ctx) async {
+      await ctx.run(ctx.child<void>(step));
+      if (depth-- > 0) await ctx.run(ctx.child<void>(ping));
+    };
+    return _likes.enqueue<Feed, void>(ping);
+  }
+
+  Job<void> pongFirst(int depth) {
+    late final Future<void> Function(SoloContext<Feed, Feed>) ping;
+    final pong = (SoloContext<Feed, Feed> ctx) async {
+      await ctx.run(ctx.child<void>(other));
+      if (depth-- > 0) await ctx.run(ctx.child<void>(ping));
+    };
+    ping = (SoloContext<Feed, Feed> ctx) async {
+      await ctx.run(ctx.child<void>(other));
+      if (depth-- > 0) await ctx.run(ctx.child<void>(pong));
+    };
+    return _likes.enqueue<Feed, void>(ping);
+  }
+}
+''',
+    ['c.emit(kept.settled)', 'c.emit(held.settled)'],
+  );
+
+  // Bodies that start each other as children with no place in a lane from
+  // outside stay out of lanes, and so does a method only they give: here the
+  // ring is handed to a method of the user's own. Task 31 of the tracker.
+  Future<void> test_ring_of_bodies_with_no_way_in() => assertAt('''
+$_feed
+  Future<void> step(SoloContext<Feed, Feed> c) async {
+    final kept = c.state;
+    await c.join(() => send('step'));
+    c.emit(kept.settled);
+  }
+
+  Job<void> ring(int depth) {
+    late final Future<void> Function(SoloContext<Feed, Feed>) pong;
+    Future<void> ping(SoloContext<Feed, Feed> ctx) async {
+      await ctx.run(ctx.child<void>(step));
+      if (depth-- > 0) await ctx.run(ctx.child<void>(pong));
+    }
+
+    pong = (SoloContext<Feed, Feed> ctx) async {
+      await ctx.run(ctx.child<void>(step));
+      if (depth-- > 0) await ctx.run(ctx.child<void>(ping));
+    };
+    return _start(ping);
+  }
+
+  Job<void> _start(Future<void> Function(SoloContext<Feed, Feed>) body) =>
+      _reload.enqueue<Feed, void>((ctx) async {});
+}
+''', []);
+
+  // Many bodies that start each other as children cost the rule a number of
+  // steps that grows with their count, not with the paths between them.
+  // Task 31 of the tracker.
+  Future<void> test_many_bodies_that_start_each_other() {
+    const count = 40;
+    final names = [for (var i = 0; i < count; i++) 'f$i'];
+    final code = StringBuffer('''
+$_feed
+  Future<void> step(SoloContext<Feed, Feed> c) async {
+    final kept = c.state;
+    await c.join(() => send('step'));
+    c.emit(kept.settled);
+  }
+
+  Job<void> chain(int depth) {
+''');
+    for (final name in names) {
+      code.writeln(
+        '    late final Future<void> Function(SoloContext<Feed, Feed>) $name;',
+      );
+    }
+    for (var i = 0; i < count; i++) {
+      final a = names[(i + 1) % count];
+      final b = names[(i + 2) % count];
+      code.writeln('''
+    ${names[i]} = (SoloContext<Feed, Feed> ctx) async {
+      await ctx.run(ctx.child<void>(step));
+      if (depth-- > 0) await ctx.run(ctx.child<void>($a));
+      if (depth-- > 0) await ctx.run(ctx.child<void>($b));
+    };''');
+    }
+    code.write('''
+    return _likes.enqueue<Feed, void>(f0);
+  }
+}
+''');
+    return assertAt(code.toString(), ['c.emit(kept.settled)']);
+  }
+
   // A child of a body that runs in a lane runs there too: a literal child
   // of a body given under its local name, a method or a local function given
   // to `child`, and a handler given to `each`. Task 23 of the tracker, round
