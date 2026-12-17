@@ -331,27 +331,195 @@ AstNode? _parentRunning(FunctionExpression body) {
   return around;
 }
 
-/// The context that starts [start] as a child: `ctx.child(start)`,
-/// `ctx.each(stream, start)` or `ctx.run(job(start))` with `job` of this
-/// controller or of a lane field of it.
+/// The context that starts [start] as a child: `ctx.each(stream, start)`,
+/// or `ctx.child(start)` or `job(start)` of this controller or of a lane
+/// field of it when [_startsOf] sees the job it makes started in the job of
+/// the body around, `ctx.run(...)` and the like. A job only queued by
+/// `enqueueJob` is a job of its own: the body around does not run it.
 Element? _contextStarting(Expression start) {
   final call = _callTaking(start);
   if (call == null || !_takesBody(call)) return null;
   final target = call.realTarget?.unParenthesized;
   final name = call.methodName.name;
-  if (_startingChildren.contains(name)) return contextNamed(target);
-  if (name != 'job' ||
-      firstPositional(call.argumentList) != start ||
-      (!_onThisController(call) && _laneField(target) == null)) {
+  if (name == 'each') return contextNamed(target);
+  final Element? ctx;
+  if (name == 'child') {
+    ctx = contextNamed(target);
+  } else if (name == 'job' &&
+      firstPositional(call.argumentList) == start &&
+      (_onThisController(call) || _laneField(target) != null)) {
+    final around = _jobBodyAround(call);
+    ctx = around == null ? null : _contextOfBody(around);
+  } else {
     return null;
   }
-  final made = _outerParentheses(call);
-  final run = _callTaking(made);
-  return run != null &&
-          run.methodName.name == 'run' &&
-          firstPositional(run.argumentList) == made
-      ? contextNamed(run.realTarget?.unParenthesized)
+  if (ctx == null) return null;
+  final starts = _startsOf(call);
+  return starts != null && starts.any((start) => _startsInTheJob(start, call))
+      ? ctx
       : null;
+}
+
+/// A start of a job the file shows, at `call`: `run`, `start` or `runAll`
+/// of the context `ctx`, or, `queued`, `enqueueJob` of this controller or of
+/// a lane field.
+typedef _Start = ({MethodInvocation call, Element? ctx, bool queued});
+
+/// The starts of the job [made] makes, `ctx.child(...)` or `job(...)`:
+/// [made] given right there to a start, or held in a local final variable
+/// every read of which is a start or a read of the job itself, its value,
+/// outcome or state, a cancel or a comparison of identity; `null` when
+/// there is none or [made] goes anywhere else.
+List<_Start>? _startsOf(MethodInvocation made) {
+  if (!_askingStarts.add(made)) return null;
+  try {
+    final outer = _outerParentheses(made);
+    final holder = outer.parent;
+    if (holder is! VariableDeclaration ||
+        !identical(holder.initializer, outer)) {
+      final start = _startGiven(outer);
+      return start == null ? null : [start];
+    }
+    final variable = holder.declaredFragment?.element;
+    if (variable is! LocalVariableElement || !variable.isFinal) return null;
+    final starts = <_Start>[];
+    for (final read in _readsOf(variable, holder)) {
+      final given = _outerParentheses(read);
+      final start = _startGiven(given);
+      if (start != null) {
+        starts.add(start);
+      } else if (!_readsTheJob(given)) {
+        return null;
+      }
+    }
+    return starts.isEmpty ? null : starts;
+  } finally {
+    _askingStarts.remove(made);
+  }
+}
+
+/// The jobs [_startsOf] is asked about: one asked again on the way, as a
+/// child started in its own body, has no starts known.
+final _askingStarts = <AstNode>{};
+
+/// The start [given], a job or a name of it, is: the first argument of
+/// `run` or `start` of a context, an element of a list literal given right
+/// there to `runAll`, under `if` and `for` too, or the first argument of
+/// `enqueueJob` of this controller or of a lane field. Parentheses around
+/// the context change nothing.
+_Start? _startGiven(Expression given) {
+  final parent = given.parent;
+  if (parent is ArgumentList) {
+    final call = parent.parent;
+    if (call is! MethodInvocation || firstPositional(parent) != given) {
+      return null;
+    }
+    final name = call.methodName.name;
+    if (name == 'enqueueJob') {
+      return _takesBody(call) &&
+              (_onThisController(call) || _laneField(call.realTarget) != null)
+          ? (call: call, ctx: null, queued: true)
+          : null;
+    }
+    return _startedOn(call, const {'run', 'start'});
+  }
+  AstNode element = given;
+  var at = parent;
+  while (at is IfElement || at is ForElement) {
+    final inside = switch (at) {
+      IfElement(:final thenElement, :final elseElement) =>
+        identical(thenElement, element) || identical(elseElement, element),
+      ForElement(:final body) => identical(body, element),
+      _ => false,
+    };
+    if (!inside) return null;
+    element = at!;
+    at = at.parent;
+  }
+  if (at is! ListLiteral) return null;
+  final list = _outerParentheses(at);
+  final arguments = list.parent;
+  final call = arguments?.parent;
+  if (arguments is! ArgumentList ||
+      call is! MethodInvocation ||
+      firstPositional(arguments) != list) {
+    return null;
+  }
+  return _startedOn(call, const {'runAll'});
+}
+
+/// [call] as a start when it calls one of [names] of async_job or solo on a
+/// context, the context in parentheses too.
+_Start? _startedOn(MethodInvocation call, Set<String> names) {
+  if (!names.contains(call.methodName.name) ||
+      !isFromJobPackages(call.methodName.element)) {
+    return null;
+  }
+  final ctx = contextNamed(call.realTarget?.unParenthesized);
+  return ctx == null ? null : (call: call, ctx: ctx, queued: false);
+}
+
+/// Whether [read], a job held in a variable, only reads the job: its value,
+/// outcome or state, a cancel, or a comparison of identity, as
+/// `identical(taken, mine)` after `enqueueJob` with `Policy.droppable`.
+bool _readsTheJob(Expression read) {
+  final parent = read.parent;
+  final member = switch (parent) {
+    PrefixedIdentifier(:final prefix, :final identifier)
+        when identical(prefix, read) =>
+      identifier.name,
+    PropertyAccess(:final target, :final propertyName)
+        when identical(target, read) =>
+      propertyName.name,
+    MethodInvocation(:final target, :final methodName)
+        when identical(target, read) =>
+      methodName.name,
+    _ => null,
+  };
+  if (member != null) return _readsOfAJob.contains(member);
+  if (parent is BinaryExpression) {
+    final operator = parent.operator.lexeme;
+    return operator == '==' || operator == '!=';
+  }
+  final call = parent is ArgumentList ? parent.parent : null;
+  return call is MethodInvocation &&
+      call.methodName.name == 'identical' &&
+      (call.methodName.element?.library?.isDartCore ?? false);
+}
+
+/// The members of a job that read it and give it nowhere.
+const _readsOfAJob = {
+  'value',
+  'done',
+  'outcome',
+  'ignoreFailure',
+  'cancel',
+  'key',
+  'level',
+  'isChild',
+  'isRunning',
+  'isFinished',
+  'isCancelled',
+  'isQueued',
+  'lane',
+};
+
+/// Whether [start] runs the job [made] makes in the job of the body that
+/// makes it: a start on the context of that body, or on the context of a
+/// body that runs in the same job, a child written right there and started
+/// in place, `ctx.run(ctx.child((inner) async { await inner.run(kid); }))`.
+bool _startsInTheJob(_Start start, MethodInvocation made) {
+  if (start.queued) return false;
+  final maker = _jobBodyAround(made);
+  if (maker == null) return false;
+  if (start.ctx == _contextOfBody(maker)) return true;
+  var inChain = false;
+  var ctxInChain = false;
+  for (final body in _bodiesOfTheJob(start.call)) {
+    if (identical(body, maker)) inChain = true;
+    if (_contextOfBody(body) == start.ctx) ctxInChain = true;
+  }
+  return inChain && ctxInChain;
 }
 
 /// Whether [call] calls a member of solo that takes a job body: `child` or
@@ -961,11 +1129,22 @@ class _References extends RecursiveAstVisitor<void> {
   final target = call.realTarget;
   if (target != null && isJobContext(target.staticType)) {
     // `outer.child(...)`: here when `outer` is the context of a body queued
-    // here, not of a job of another controller.
+    // here, not of a job of another controller, and the child is seen
+    // started: in that job, or queued by `enqueueJob`, in the lane it is
+    // queued in when every start queues it there.
     final outer = queuedBodyOf(call);
-    return outer != null && contextNamed(target.unParenthesized) == outer.ctx
-        ? (ctx: ctx, lane: null)
-        : null;
+    if (outer == null || contextNamed(target.unParenthesized) != outer.ctx) {
+      return null;
+    }
+    if (call.methodName.name != 'child') return (ctx: ctx, lane: null);
+    final starts = _startsOf(call);
+    if (starts == null) return null;
+    final lanes = {
+      for (final start in starts)
+        if (start.queued) _laneQueuedBy(start.call),
+    };
+    final queued = lanes.length == 1 && starts.every((start) => start.queued);
+    return (ctx: ctx, lane: queued ? lanes.single : null);
   }
   return _queuedOnController(given, ctx);
 }
@@ -979,11 +1158,26 @@ class _References extends RecursiveAstVisitor<void> {
 ) {
   final call = _callTaking(_asGiven(given));
   if (call == null || !_takesBody(call)) return null;
+  // A job `job(...)` makes runs here once started; one a function returns
+  // its caller starts, as a method of the controller has it.
+  if (call.methodName.name == 'job' &&
+      !_isReturned(call) &&
+      _startsOf(call) == null) {
+    return null;
+  }
   if (_onThisController(call)) return (ctx: ctx, lane: null);
   final target = call.realTarget;
   if (_laneField(target) == null) return null;
   return (ctx: ctx, lane: _laneQueuedBy(call));
 }
+
+/// Whether the function around [made] returns what it makes:
+/// `SoloJob<void> close() => job(...)` or `return job(...);`.
+bool _isReturned(MethodInvocation made) =>
+    switch (_outerParentheses(made).parent) {
+      ExpressionFunctionBody() || ReturnStatement() => true,
+      _ => false,
+    };
 
 /// The context whose child [call] starts with the body given to it: a
 /// member of solo on a context that takes a body, `child` or `each`; `null`

@@ -608,8 +608,8 @@ $_desk
 /// own by where the call that queues its job is written, whatever group,
 /// condition or second name holds it; a child runs where it is started; what
 /// a function waits for, through any name. A form that ends has `Free` in its
-/// name, and one the graph does not know `Unknown`: a job handed on or also
-/// started in an action nobody waits for, a body given on by a call. On a real
+/// name, and one the graph does not know `Unknown`: a job handed on, a body
+/// given on by a call. On a real
 /// queue every other one never ends.
 const _roundTwo =
     '''
@@ -900,7 +900,7 @@ $_desk
     }
   }
 
-  Job<void> alsoInUnawaitedUnknown(bool flag) =>
+  Job<void> alsoInUnawaited(bool flag) =>
       enqueue<int, void>((ctx) async {
         final done7 = save(35).done;
         final kid = job<int, void>((c) async {
@@ -2295,6 +2295,265 @@ extension on Future<void> Function() {
 }
 ''';
 
+/// The forms of task 28 of the tracker: a child or a job made in the text of
+/// its parent runs in the job of the parent when the file shows it started
+/// there, by `run`, `start` or `runAll` of a context of that job, and as a
+/// job of its own when `enqueueJob` queues it; a job made there counts for it
+/// only in the first case. A form named `Free` ends, one named `Unknown` the
+/// rule does not know; on a real queue every other one never ends.
+const _started =
+    '''
+$_desk
+  Job<void>? held;
+
+  void keep(Object job) {}
+
+  Job<void> queuedLaterFree() => enqueue<int, void>((ctx) async {
+    final saving1 = save(1);
+    final kid = ctx.child<void>((c) async {
+      await saving1.done;
+    });
+    enqueueJob(kid);
+  });
+
+  Job<void> queuedLaterFresh() => enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(2).done;
+    });
+    enqueueJob(kid);
+  });
+
+  Job<void> runInPlace() => enqueue<int, void>((ctx) async {
+    final saving3 = save(3);
+    await ctx.run(
+      ctx.child<void>((c) async {
+        await saving3.done;
+      }),
+    );
+  });
+
+  Job<void> heldRun() => enqueue<int, void>((ctx) async {
+    final saving4 = save(4);
+    final kid = ctx.child<void>((c) async {
+      await saving4.done;
+    });
+    await ctx.run(kid);
+  });
+
+  Job<void> runAllList() => enqueue<int, void>((ctx) async {
+    final saving5 = save(5);
+    final kid = ctx.child<void>((c) async {
+      await saving5.done;
+    });
+    await ctx.runAll([kid]);
+  });
+
+  Job<void> heldStart() => enqueue<int, void>((ctx) async {
+    final saving6 = save(6);
+    final kid = ctx.child<void>((c) async {
+      await saving6.done;
+    });
+    ctx.start(kid);
+  });
+
+  Job<void> runOrQueueFresh(bool flag) => enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(7).done;
+    });
+    if (flag) {
+      await ctx.run(kid);
+    } else {
+      enqueueJob(kid);
+    }
+  });
+
+  Job<void> runOrQueue(bool flag) => enqueue<int, void>((ctx) async {
+    final saving8 = save(8);
+    final kid = ctx.child<void>((c) async {
+      await saving8.done;
+    });
+    if (flag) {
+      await ctx.run(kid);
+    } else {
+      enqueueJob(kid);
+    }
+  });
+
+  Job<void> stateRead() => enqueue<int, void>((ctx) async {
+    final saving9 = save(9);
+    final kid = ctx.child<void>((c) async {
+      await saving9.done;
+    });
+    ctx.start(kid);
+    if (kid.isRunning && !kid.isFinished) keep(kid.level);
+  });
+
+  Job<void> innerRun() => enqueue<int, void>((ctx) async {
+    final saving10 = save(10);
+    final kid = ctx.child<void>((c) async {
+      await saving10.done;
+    });
+    await ctx.run(
+      ctx.child<void>((inner) async {
+        await inner.run(kid);
+      }),
+    );
+  });
+
+  Job<void> innerQueuedFree() => enqueue<int, void>((ctx) async {
+    final saving11 = save(11);
+    final kid = ctx.child<void>((c) async {
+      await saving11.done;
+    });
+    enqueueJob(
+      ctx.child<void>((inner) async {
+        await inner.run(kid);
+      }),
+    );
+  });
+
+  Job<void> runAllIf(bool flag) => enqueue<int, void>((ctx) async {
+    final saving12 = save(12);
+    final kid = ctx.child<void>((c) async {
+      await saving12.done;
+    });
+    await ctx.runAll([if (flag) kid]);
+  });
+
+  Job<void> runAllFor() => enqueue<int, void>((ctx) async {
+    final saving13 = save(13);
+    final kid = ctx.child<void>((c) async {
+      await saving13.done;
+    });
+    await ctx.runAll([for (var i = 0; i < 1; i++) kid]);
+  });
+
+  Job<void> startInParentheses() => enqueue<int, void>((ctx) async {
+    final saving14 = save(14);
+    final kid = ctx.child<void>((c) async {
+      await saving14.done;
+    });
+    (ctx).start(kid);
+  });
+
+  Job<void> runInParentheses() => enqueue<int, void>((ctx) async {
+    final saving15 = save(15);
+    final kid = ctx.child<void>((c) async {
+      await saving15.done;
+    });
+    await (ctx).run(kid);
+  });
+
+  Job<void> runAllInParentheses() => enqueue<int, void>((ctx) async {
+    final saving16 = save(16);
+    final kid = ctx.child<void>((c) async {
+      await saving16.done;
+    });
+    await (ctx).runAll([kid]);
+  });
+
+  Job<void> fieldFree() => enqueue<int, void>((ctx) async {
+    final saving18 = save(18);
+    held = ctx.child<void>((c) async {
+      await saving18.done;
+    });
+  });
+
+  Job<void> notFinalUnknown() => enqueue<int, void>((ctx) async {
+    final saving19 = save(19);
+    var kid = ctx.child<void>((c) async {
+      await saving19.done;
+    });
+    await ctx.run(kid);
+  });
+
+  Job<void> lateRun() => enqueue<int, void>((ctx) async {
+    final saving20 = save(20);
+    late final kid = ctx.child<void>((c) async {
+      await saving20.done;
+    });
+    await ctx.run(kid);
+  });
+
+  Job<void> startOrRun(bool flag) => enqueue<int, void>((ctx) async {
+    final saving21 = save(21);
+    final kid = ctx.child<void>((c) async {
+      await saving21.done;
+    });
+    if (flag) {
+      ctx.start(kid);
+    } else {
+      await ctx.run(kid);
+    }
+  });
+
+  Job<void> returnedJob() => enqueue<int, void>((ctx) async {
+    await ctx.run(made);
+  });
+
+  SoloJob<void> get made => job<int, void>((c) async {
+    await save(22).done;
+  });
+
+  Job<void> jobHandedOnFree() => enqueue<int, void>((ctx) async {
+    final made = job<int, void>((c) async {
+      await save(23).done;
+    });
+    keep(made);
+  });
+
+  Job<void> mine() => enqueue<int, void>((ctx) async {
+    final mine = job<int, void>(key: 'mine', (c) async {
+      await save(24).done;
+    });
+    final taken = enqueueJob(mine, policy: Policy.droppable);
+    if (!identical(taken, mine)) keep(taken);
+  });
+
+  Job<void> firstUnknown() => enqueue<int, void>((ctx) async {
+    final saving25 = save(25);
+    final kid = ctx.child<void>((c) async {
+      await saving25.done;
+    });
+    enqueueJob(kid, first: true);
+  });
+
+  Job<void> finishQueuedFree() => enqueue<int, void>((ctx) async {
+    final saving26 = save(26);
+    final kid = ctx.child<void>((c) async {
+      Future<void> finish() async => await saving26.done;
+      await c.join(finish);
+    });
+    enqueueJob(kid);
+  });
+
+  Job<void> queuedReadFree() => enqueue<int, void>((ctx) async {
+    final saving27 = save(27);
+    final kid = ctx.child<void>((c) async {
+      await saving27.done;
+    });
+    enqueueJob(kid);
+    if (kid.isQueued || kid == held) keep(kid.done);
+  });
+  Job<void> childHandedOnFree() => enqueue<int, void>((ctx) async {
+    keep(
+      ctx.child<void>((c) async {
+        await save(28).done;
+      }),
+    );
+  });
+
+  Job<void> comparedStart() => enqueue<int, void>((ctx) async {
+    final saving29 = save(29);
+    final kid = ctx.child<void>((c) async {
+      await saving29.done;
+    });
+    ctx.start(kid);
+    keep(kid == held);
+  });
+}
+''';
+
 /// A chain of [depth] groups held in variables, each naming the one before it
 /// twice, the last one dropped: no report, in steps that grow with [depth].
 String _droppedChain(int depth) =>
@@ -2432,6 +2691,7 @@ class BodyGraphTest extends RuleTest {
       'both',
       'done3',
       'group2',
+      'done7',
     ];
     await assertDiagnostics(_roundTwo, [
       for (final span in spans)
@@ -2530,6 +2790,29 @@ class BodyGraphTest extends RuleTest {
     'await [[saving19]]',
     'await [[saving20]]',
     'await [[saving21]]',
+  ]);
+
+  // Task 28.
+  Future<void> test_started() => assertAt(_started, [
+    '[[save(2)]]',
+    '[[saving3.done]]',
+    '[[saving4.done]]',
+    '[[saving5.done]]',
+    '[[saving6.done]]',
+    '[[save(7)]]',
+    '[[saving8.done]]',
+    '[[saving9.done]]',
+    '[[saving10.done]]',
+    '[[saving12.done]]',
+    '[[saving13.done]]',
+    '[[saving14.done]]',
+    '[[saving15.done]]',
+    '[[saving16.done]]',
+    '[[saving20.done]]',
+    '[[saving21.done]]',
+    '[[save(22)]]',
+    '[[save(24)]]',
+    '[[saving29.done]]',
   ]);
 
   Future<void> test_round_three() => assertAt(_roundThree, [
@@ -2809,6 +3092,20 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] F',
   ]);
 
+  // Task 28.
+  Future<void> test_started() => assertAt(_started, [
+    '[[await]] saving1.',
+    '[[await]] saving11',
+    '[[await]] (ctx).run(',
+    '[[await]] (ctx).runA',
+    '[[await]] saving18',
+    '[[await]] saving19',
+    '[[await]] save(23',
+    '[[await]] saving25',
+    '[[await]] saving27',
+    '[[await]] save(28',
+  ]);
+
   Future<void> test_round_three() => assertAt(_roundThree, [
     '[[await]] save(2)',
     '[[await]] Future.wait(before)',
@@ -2831,7 +3128,6 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] done4',
     '[[await]] done5',
     '[[await]] done6',
-    '[[await]] done7',
     '[[await]] save(36)',
   ]);
 
@@ -2883,7 +3179,6 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'await [[done4]]',
     'await [[done5]]',
     'await [[done6]]',
-    'await [[done7]]',
     'save(36).[[done]]',
   ]);
 
@@ -2968,6 +3263,19 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'await [[saving17]]',
     'await [[saving22]]',
     'await [[saving23]]',
+  ]);
+
+  // Task 28.
+  Future<void> test_started() => assertAt(_started, [
+    'saving1.[[done]]',
+    'saving11.[[done]]',
+    'saving18.[[done]]',
+    'saving19.[[done]]',
+    '23).[[done]]',
+    'saving25.[[done]]',
+    'saving26.[[done]]',
+    'saving27.[[done]]',
+    '28).[[done]]',
   ]);
 
   Future<void> test_round_three() => assertAt(_roundThree, [

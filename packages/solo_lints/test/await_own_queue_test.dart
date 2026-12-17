@@ -1774,6 +1774,65 @@ $_feed
     'enqueue',
   );
 
+  // A child its parent queues by `enqueueJob` runs as a job of its own,
+  // after what the parent queued before it, which is not its own: only a
+  // child the parent runs itself waits for that. Task 28 of the tracker.
+  Future<void> test_child_queued_by_its_parent() => assertAt(
+    '''
+$_syncer
+  Job<void> queued() => enqueue<int, void>((ctx) async {
+    final syncing = sync(1);
+    final kid = ctx.child<void>((c) async {
+      await syncing.done;
+    });
+    enqueueJob(kid);
+  });
+
+  Job<void> queuedFresh() => enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await sync(2).done;
+    });
+    enqueueJob(kid);
+  });
+
+  Job<void> run() => enqueue<int, void>((ctx) async {
+    final syncing = sync(3);
+    final kid = ctx.child<void>((c) async {
+      await syncing.done;
+    });
+    await ctx.run(kid);
+  });
+}
+''',
+    ['await [[sync(2)]]', 'await [[syncing.done]]'],
+  );
+
+  // A child queued by `enqueueJob` of a lane field runs in that lane.
+  Future<void> test_child_queued_in_a_lane() => _assertLane(
+    '''
+$_feed
+  Job<void> likedLater() => _likes.enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await like().done;
+    });
+    _likes.enqueueJob(kid);
+  });
+
+  Job<void> reloadedLater() => _likes.enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await reload().done;
+    });
+    _likes.enqueueJob(kid);
+    _reload.enqueueJob(ctx.child<void>((c) async {
+      await like().done;
+    }));
+  });
+}
+''',
+    'like()',
+    'like',
+  );
+
   // A body that does not name its context waits for its own queue and its
   // own lane all the same. Task 23 of the tracker.
   Future<void> test_body_without_a_name_for_its_context() => assertAt(

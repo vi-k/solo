@@ -1136,20 +1136,35 @@ the reading of literals does not. A generator given as an action whose stream
 the body reads without waiting for it, `unawaited(s.first)` or `s.listen(...)`,
 keeps its report, as before task 37: only a stream nobody reads is one nobody
 waits for, since the list of the ways to hear a stream out grew in every round
-of the review of that task. A false report is known too: `ctx.child(...)` is
-taken for a child started right there even where the file queues it later,
-`enqueueJob(next)`, and a wait in it for a call the parent made is reported.
-Following names without such a proof, through recursion, bodies giving each
-other and direct calls, took four rounds of review in task 23 and still
-reported deadlocks on jobs that end, lost them and looped. A finding that asks
-to follow a name past this border is a repeat of this decision unless it brings
-a design of its own reviewed before code. The owner's decision. (2026-12-16;
-review of task 23, rounds 2, 3, 4 and 5; the graph by the design of task 27,
-reviewed in three rounds: the owner chose that it only adds and leaves tasks 28
-and 31 out, and that a false report under `control_flow_in_finally` is not a
-defect, questions 1, 2 and 3 of that task, 2026-12-16; one question of where a
-job is made in place of a rule for each way to hold it, question 8, 2026-12-17;
-the price of a stream read without a wait, question 3 of task 37, 2026-12-17.)
+of the review of that task. A child written right there, `ctx.child(...)`, and
+a job `job(...)` makes run in the queue only where the file shows them started:
+given right there or held in a final local variable every read of which is a
+start or reads the job, its value, outcome or state, a cancel or a comparison
+of identity, to `run` or `start` of the context of the job that makes them or
+of a body run in place in that job, to `runAll` as an element of a list given
+right there, under `if` and `for` too, or to `enqueueJob` here or of a lane
+field. A job made in the text of the parent counts for a child started in the
+job of the parent; a child only queued by `enqueueJob` is a job of its own, and
+it does not count there. A `job(...)` a function returns stays in the queue, as
+a method of the controller has it. This has its price too: a deadlock goes
+unnamed in a child only queued that waits for a job the queue lets in after it,
+as with `first: true`, a `late` job first read in the child, a group
+`droppable` hands back or a job of the same key in a pool, and in a child or a
+job held in a field or a variable that is not final, handed to a helper or
+never started. Following names without such a proof, through recursion, bodies
+giving each other and direct calls, took four rounds of review in task 23 and
+still reported deadlocks on jobs that end, lost them and looped. A finding that
+asks to follow a name past this border is a repeat of this decision unless it
+brings a design of its own reviewed before code. The owner's decision.
+(2026-12-16; review of task 23, rounds 2, 3, 4 and 5; the graph by the design
+of task 27, reviewed in three rounds: the owner chose that it only adds and
+leaves tasks 28 and 31 out, and that a false report under
+`control_flow_in_finally` is not a defect, questions 1, 2 and 3 of that task,
+2026-12-16; one question of where a job is made in place of a rule for each way
+to hold it, question 8, 2026-12-17; the price of a stream read without a wait,
+question 3 of task 37, 2026-12-17; a child and a job counted where the file
+shows them started by the design of task 28, reviewed in two rounds,
+2026-12-17.)
 
 ## Dependencies and SDK
 

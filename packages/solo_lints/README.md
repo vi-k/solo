@@ -220,12 +220,16 @@ variable, and declared in the function that gives the body to `enqueue` or
 or is not of this queue, as with a body given to a method of your own, a name
 written in a way the file does not show, a child handed to a helper, a waiting
 call nobody waits for or a generator, which runs for the one who listens, the
-rule keeps quiet, about a deadlock too. A job made by `job(...)` and held in a
-variable is left alone, since the body may start it anywhere, unless the
-variable is final and the body only starts it through its context, reads it or
-cancels it. So is `Future.wait` with an `eagerError` other than `false`, as the
-literal or a constant, which a failure of another future may end. `bare_await`,
-which reports the other plain waits of a body, is quiet on the waits this rule
+rule keeps quiet, about a deadlock too. A child written right there and a job
+made by `job(...)` run in the queue only where the file shows them started: by
+`run`, `start` or `runAll` of the context of the job, or by `enqueueJob` here.
+One held in a variable is left alone, since the body may start it anywhere,
+unless the variable is final and the body only starts it, reads it or cancels
+it. A job the parent made counts for a child the parent starts in its own job,
+not for one it only queues with `enqueueJob`: that child runs after it. So is
+`Future.wait` with an `eagerError` other than `false`, as the literal or a
+constant, which a failure of another future may end. `bare_await`, which
+reports the other plain waits of a body, is quiet on the waits this rule
 reports. See
 [Steps as children](https://github.com/vi-k/solo/blob/main/packages/solo/doc/mistakes.md#steps-as-children).
 

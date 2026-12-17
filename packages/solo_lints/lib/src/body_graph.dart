@@ -75,9 +75,6 @@ AstNode? _functionAround(AstNode node) => node.parent?.thisOrAncestorMatching(
   (at) => at is FunctionExpression || at is MethodDeclaration,
 );
 
-/// The members of a child that read it without handing it on.
-const _readsOfAChild = {'value', 'done', 'outcome', 'ignoreFailure', 'cancel'};
-
 /// The members of a controller, a lane or a pool that run the body given to
 /// them once; a handler of an accumulator runs for every group.
 const _runningOnce = {'enqueue', 'job'};
@@ -660,7 +657,7 @@ final class _BodyGraph {
       final start = _startOf(given, made, parent);
       if (start != null) {
         starts.add(start);
-      } else if (!_readsAChild(given)) {
+      } else if (!_readsTheJob(given)) {
         return unknown;
       }
     }
@@ -692,44 +689,27 @@ final class _BodyGraph {
     return body != null && _bodyAround(body, ctx) != null;
   }
 
-  /// The place [given], the job [made] makes or a name of it, starts it at:
-  /// in the job whose context runs or starts it, in the function that does,
-  /// or, a job made by no [parent], in the queue `enqueueJob` of this
-  /// controller or of a lane field puts it in.
+  /// The place [given], the job [made] makes or a name of it, starts it at,
+  /// as [_startGiven] tells the start: in the job whose context runs or
+  /// starts it, in the function that does, or in the queue `enqueueJob` of
+  /// this controller or of a lane field puts it in, as a job of its own. A
+  /// child of [parent] is started in its job by its context or by that of a
+  /// body run in place in the same job.
   _Place? _startOf(Expression given, MethodInvocation made, Element? parent) {
-    final starter = _starter(given);
-    if (starter != null) {
-      return parent != null && parent != starter.ctx
+    final start = _startGiven(given);
+    if (start == null) return null;
+    final ctx = start.ctx;
+    if (ctx != null) {
+      return parent != null && parent != ctx && !_startsInTheJob(start, made)
           ? null
-          : _startAt(starter.call, starter.ctx, made);
+          : _startAt(start.call, ctx, made);
     }
-    final call = _callTaking(given);
-    if (parent != null ||
-        call == null ||
-        firstPositional(call.argumentList) != given ||
-        call.methodName.name != 'enqueueJob' ||
-        !_takesBody(call)) {
-      return null;
-    }
+    final call = start.call;
     if (_onThisController(call)) {
       return _Place.fixed((lane: null, cleanup: false), made);
     }
-    return _laneField(call.realTarget) == null
-        ? null
-        : _Place.fixed((lane: _laneQueuedBy(call), cleanup: false), made);
+    return _Place.fixed((lane: _laneQueuedBy(call), cleanup: false), made);
   }
-
-  /// Whether [read], a child or a job held in a variable, is only read for
-  /// its value, its outcome or to cancel it.
-  static bool _readsAChild(Expression read) => switch (read.parent) {
-    PrefixedIdentifier(:final prefix, :final identifier) =>
-      identical(prefix, read) && _readsOfAChild.contains(identifier.name),
-    PropertyAccess(:final target, :final propertyName) =>
-      identical(target, read) && _readsOfAChild.contains(propertyName.name),
-    MethodInvocation(:final target, :final methodName) =>
-      identical(target, read) && _readsOfAChild.contains(methodName.name),
-    _ => false,
-  };
 
   /// The call [given] calls: `step(ctx)` or `(step)(ctx)`.
   static InvocationExpression? _invocationOf(Expression given) =>
@@ -777,36 +757,6 @@ final class _BodyGraph {
     final list = _argumentOf(given).parent;
     final call = list?.parent;
     return list is ArgumentList && call is MethodInvocation ? call : null;
-  }
-
-  /// The context that starts [made] and the call that does: `run` or
-  /// `start` it is given to right there, or `runAll` of a list literal it is
-  /// put in.
-  static ({Element ctx, MethodInvocation call})? _starter(Expression made) {
-    final parent = made.parent;
-    if (parent is ArgumentList) {
-      final call = parent.parent;
-      if (call is! MethodInvocation || firstPositional(parent) != made) {
-        return null;
-      }
-      final ctx = contextNamed(call.realTarget);
-      return ctx != null && callsOn(call, ctx, const {'run', 'start'})
-          ? (ctx: ctx, call: call)
-          : null;
-    }
-    if (parent is! ListLiteral) return null;
-    final list = _outerParentheses(parent);
-    final arguments = list.parent;
-    final call = arguments?.parent;
-    if (arguments is! ArgumentList ||
-        call is! MethodInvocation ||
-        firstPositional(arguments) != list) {
-      return null;
-    }
-    final ctx = contextNamed(call.realTarget);
-    return ctx != null && callsOn(call, ctx, const {'runAll'})
-        ? (ctx: ctx, call: call)
-        : null;
   }
 
   final _waitedBy = <AstNode, Set<Expression>>{};

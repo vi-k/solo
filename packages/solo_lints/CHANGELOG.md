@@ -20,6 +20,11 @@
   The rule only adds: no report it gave before goes, and `bare_await` and
   `discarded_outcome` keep quiet on such a wait only where `await_own_queue`
   reports it.
+- `await_own_queue` takes a child its parent queues with `enqueueJob` for a job
+  of its own: a wait there for a job the parent made before it is no deadlock,
+  and the rule reported one. A child and a job made in a body count only where
+  the file shows them started; one never started, held in a field or handed on
+  is left alone.
 - `discarded_outcome` advises no wait on an outcome of the own queue, lane or
   pool dropped in a body queued there, `save().done;`: it advises to leave
   `done` unread or to call `ignoreFailure()`. It advised to await `value`, a
