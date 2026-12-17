@@ -20,10 +20,12 @@
 - `await_own_queue` is quiet on a wait in a function nobody waits for: the
   action of a dropped `join`, `abandonable` or `uncancellable`, alone or in a
   group, `unawaited(ctx.join(() async {...}))` or `unawaited([...].wait)`, a
-  generator given as an action whose stream is never read, a local function
-  every call of which is dropped, a callback of a timer. The job ends without
-  it, and the rule reported a deadlock. `discarded_outcome` reports the outcome
-  dropped there.
+  generator given as an action whose stream nobody reads, a cleanup of the call
+  included, what `Future.microtask`, `Future.delayed` or `then` runs for a
+  dropped future, a literal called and dropped right there, a callback of a
+  timer, and a local function whose name is used only in these ways. The job
+  ends without it, and the rule reported a deadlock. `discarded_outcome`
+  reports the outcome dropped there.
 - A body that assigns to its context, `ctx = parent;`, has no context for the
   rules: the name may stand for the context of another job. `await_own_queue`
   reported a deadlock in a cleanup or a child given to it; a wait of the body

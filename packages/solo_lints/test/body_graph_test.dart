@@ -2021,6 +2021,280 @@ $_desk
 }
 ''';
 
+/// Functions nobody waits for given by their names and to calls of dart:async,
+/// and streams a cleanup reads, round 1 of the review of task 40 of the
+/// tracker. A form named `Free` ends, `Unknown` is one the rule does not
+/// tell; on a real queue every other one never ends.
+const _unwaitedNames =
+    '''
+$_desk
+  Job<void> unreadThenAwaited(bool flag) => enqueue<int, void>((ctx) async {
+    final saving1 = flag ? save(1).done : save(101).done;
+    Future<void> later() async {
+      await saving1;
+    }
+
+    await ctx.join<Stream<int>>(() async* {
+      await later();
+      yield 1;
+    });
+    await later();
+  });
+
+  Job<void> awaitedThenUnread(bool flag) => enqueue<int, void>((ctx) async {
+    final saving2 = flag ? save(2).done : save(102).done;
+    Future<void> later() async {
+      await saving2;
+    }
+
+    await later();
+    await ctx.join<Stream<int>>(() async* {
+      await later();
+      yield 1;
+    });
+  });
+
+  Job<void> onlyUnreadFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving3 = flag ? save(3).done : save(103).done;
+    Future<void> later() async {
+      await saving3;
+    }
+
+    await ctx.join<Stream<int>>(() async* {
+      await later();
+      yield 1;
+    });
+  });
+
+  Job<void> readByTheCleanup() => enqueue<int, void>((ctx) async {
+    await ctx.join<Stream<int>>(
+      () async* {
+        await save(4).done;
+        yield 1;
+      },
+      dispose: (s) async {
+        await s.first;
+      },
+    );
+  });
+
+  Job<void> droppedReadByTheCleanup() => enqueue<int, void>((ctx) async {
+    unawaited(
+      ctx.join<Stream<int>>(
+        () async* {
+          await save(5).done;
+          yield 1;
+        },
+        dispose: (s) async {
+        await s.first;
+      },
+      ),
+    );
+    await ctx.pause();
+  });
+
+  Job<void> readByTheDiscard() => enqueue<int, void>((ctx) async {
+    await ctx.join<Stream<int>>(
+      () async* {
+        await save(6).done;
+        yield 1;
+      },
+      discard: (s) async {
+        await s.first;
+      },
+    );
+    throw Exception();
+  });
+
+  Job<void> timerFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving7 = flag ? save(7).done : save(107).done;
+    Future<void> later() async {
+      await saving7;
+    }
+
+    Timer.run(later);
+  });
+
+  Job<void> namedActionsFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving8 = flag ? save(8).done : save(108).done;
+    Future<void> later() async {
+      await saving8;
+    }
+
+    unawaited(ctx.join(later));
+    unawaited(ctx.abandonable(later));
+    unawaited(ctx.uncancellable(later));
+  });
+
+  Job<void> namedActionAwaited(bool flag) => enqueue<int, void>((ctx) async {
+    final saving9 = flag ? save(9).done : save(109).done;
+    Future<void> later() async {
+      await saving9;
+    }
+
+    unawaited(ctx.join(later));
+    await ctx.uncancellable(later);
+  });
+
+  Job<void> calledOtherwiseFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving10 = flag ? save(10).done : save(1010).done;
+    Future<void> later() async {
+      await saving10;
+    }
+
+    unawaited((later)());
+    unawaited(later.call());
+    final second = later;
+    unawaited(second());
+    final third = second;
+    Timer.run(third);
+  });
+
+  Job<void> secondNameAwaited(bool flag) => enqueue<int, void>((ctx) async {
+    final saving11 = flag ? save(11).done : save(1011).done;
+    Future<void> later() async {
+      await saving11;
+    }
+
+    unawaited(later());
+    final second = later;
+    await second();
+  });
+
+  Job<void> parenthesesAwaited(bool flag) => enqueue<int, void>((ctx) async {
+    final saving12 = flag ? save(12).done : save(1012).done;
+    Future<void> later() async {
+      await saving12;
+    }
+
+    await (later)();
+  });
+
+  Job<void> callAwaited(bool flag) => enqueue<int, void>((ctx) async {
+    final saving13 = flag ? save(13).done : save(1013).done;
+    Future<void> later() async {
+      await saving13;
+    }
+
+    await later.call();
+  });
+
+  Job<void> futuresFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving14 = flag ? save(14).done : save(1014).done;
+    Future<void> later() async {
+      await saving14;
+    }
+
+    unawaited(Future.microtask(later));
+    unawaited(Future<void>.delayed(Duration.zero, later));
+    unawaited(Future(later));
+    unawaited(Future<void>.value().then((_) => later()));
+    unawaited(Future<void>.value().whenComplete(later));
+  });
+
+  Job<void> literalsFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving15 = flag ? save(15).done : save(1015).done;
+    unawaited(() async {
+      await saving15;
+    }());
+    unawaited(
+      Future.microtask(() async {
+        await saving15;
+      }),
+    );
+    unawaited(
+      Future<void>.value().then((_) async {
+        await saving15;
+      }),
+    );
+  });
+
+  Job<void> literalAwaited(bool flag) => enqueue<int, void>((ctx) async {
+    final saving16 = flag ? save(16).done : save(1016).done;
+    await () async {
+      await saving16;
+    }();
+  });
+
+  Job<void> thenAwaited(bool flag) => enqueue<int, void>((ctx) async {
+    final saving17 = flag ? save(17).done : save(1017).done;
+    final both = Future<void>.value().then((_) async {
+      await saving17;
+    });
+    await both;
+  });
+
+  Job<void> delayedAwaited(bool flag) => enqueue<int, void>((ctx) async {
+    final saving18 = flag ? save(18).done : save(1018).done;
+    Future<void> later() async {
+      await saving18;
+    }
+
+    unawaited(Future<void>.delayed(Duration.zero, later));
+    await Future<void>.delayed(Duration.zero, later);
+  });
+
+  Job<void> handedOnUnknown(bool flag) => enqueue<int, void>((ctx) async {
+    final saving19 = flag ? save(19).done : save(1019).done;
+    Future<void> later() async {
+      await saving19;
+    }
+
+    final kept = [later];
+    unawaited(kept.first());
+  });
+
+  Job<void> helperKeepsIt(bool flag) => enqueue<int, void>((ctx) async {
+    final saving20 = flag ? save(20).done : save(1020).done;
+    Future<void> later() async {
+      await saving20;
+    }
+
+    Future<void> tidy(Future<void> Function() work) async {
+      ctx.onDispose(work);
+    }
+
+    unawaited(tidy(later));
+  });
+
+  Job<void> extensionKeepsIt(bool flag) => enqueue<int, void>((ctx) async {
+    final saving21 = flag ? save(21).done : save(1021).done;
+    Future<void> later() async {
+      await saving21;
+    }
+
+    later.tidiedBy(ctx);
+  });
+
+  Job<void> namedArgumentFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving22 = flag ? save(22).done : save(1022).done;
+    final failed = Future<void>.error(Exception());
+    unawaited(
+      failed.then(
+        (_) {},
+        onError: (Object _) async {
+          await saving22;
+        },
+      ),
+    );
+  });
+
+  Job<void> onDoneFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving23 = flag ? save(23).done : save(1023).done;
+    Stream.fromIterable([1]).listen(
+      null,
+      onDone: () async {
+        await saving23;
+      },
+    );
+  });
+}
+
+extension on Future<void> Function() {
+  void tidiedBy(SoloContext<int, int> ctx) => ctx.onDispose(this);
+}
+''';
+
 /// A chain of [depth] groups held in variables, each naming the one before it
 /// twice, the last one dropped: no report, in steps that grow with [depth].
 String _droppedChain(int depth) =>
@@ -2238,6 +2512,24 @@ class BodyGraphTest extends RuleTest {
     '[[save(17)]]',
     '[[save(22)]]',
     '[[save(18)]]',
+  ]);
+
+  Future<void> test_unwaited_names() => assertAt(_unwaitedNames, [
+    'await [[saving1]];',
+    'await [[saving2]]',
+    '[[save(4)]]',
+    '[[save(5)]]',
+    '[[save(6)]]',
+    'await [[saving9]]',
+    'await [[saving11]]',
+    'await [[saving12]]',
+    'await [[saving13]]',
+    'await [[saving16]]',
+    'await [[saving17]]',
+    'await [[saving18]]',
+    'await [[saving19]]',
+    'await [[saving20]]',
+    'await [[saving21]]',
   ]);
 
   Future<void> test_round_three() => assertAt(_roundThree, [
@@ -2506,6 +2798,17 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] Future.wait({',
   ]);
 
+  Future<void> test_unwaited_names() => assertAt(_unwaitedNames, [
+    '[[await]] later();\n  }',
+    '[[await]] later();\n    a',
+    '[[await]] se',
+    '[[await]] (l',
+    '[[await]] later.',
+    '[[await]] ()',
+    '[[await]] b',
+    '[[await]] F',
+  ]);
+
   Future<void> test_round_three() => assertAt(_roundThree, [
     '[[await]] save(2)',
     '[[await]] Future.wait(before)',
@@ -2650,6 +2953,21 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     '}).[[done]]',
     '20).[[done]]',
     '21).[[done]]',
+  ]);
+
+  Future<void> test_unwaited_names() => assertAt(_unwaitedNames, [
+    'await [[saving3]]',
+    'await [[saving7]]',
+    'await [[saving8]]',
+    'await [[saving10]]',
+    'await [[saving14]]',
+    'await [[saving15]];\n    }',
+    'await [[saving15]];\n      }),\n    );\n   ',
+    'await [[saving15]];\n      }),\n    );\n  }',
+    'await [[saving16]]',
+    'await [[saving17]]',
+    'await [[saving22]]',
+    'await [[saving23]]',
   ]);
 
   Future<void> test_round_three() => assertAt(_roundThree, [

@@ -3,15 +3,25 @@ part of 'context.dart';
 /// Whether nobody waits for the function [node] is written in, as the file
 /// shows it: a wait there keeps no job.
 ///
-/// Told only of what is seen to be dropped: an action whose waiting call is,
-/// `unawaited(ctx.join(() async {...}))`, a local function every use of which
-/// is a call that is, a function given where one that returns `void` is
-/// expected, as to a timer, and a generator given as an action whose stream is
-/// never read: the call is dropped, or awaited as a statement of its own alone
-/// or through variables only awaited so, and the body of the generator never
-/// runs. Of anything else the answer is `false`, so a rule that keeps quiet
-/// here loses no wait it cannot tell. A body given to `child` and a cleanup
-/// given to `onDispose` are waited for by their job, wherever they are given.
+/// Told only of what is seen to be dropped:
+///
+/// - an action whose waiting call is, `unawaited(ctx.join(() async {...}))`;
+/// - a function whose own call is, `unawaited(() async {...}())`;
+/// - one given to dart:async for a future that is,
+///   `unawaited(Future.microtask(() async {...}))`;
+/// - one given where a function that returns `void` is expected, as to a
+///   timer;
+/// - a local function, or one held in a local variable, every use of whose
+///   name is one of these.
+///
+/// So is a generator given as an action when its stream is never read, by a
+/// cleanup of the call either: the call is dropped, or awaited as a statement
+/// of its own alone or through variables only awaited so, and the body of the
+/// generator never runs.
+///
+/// Of anything else the answer is `false`, so a rule that keeps quiet here
+/// loses no wait it cannot tell. A body given to `child` and a cleanup given
+/// to `onDispose` are waited for by their job, wherever they are given.
 bool nobodyWaitsAt(AstNode node) {
   final function = _functionOfPlace(node);
   return function != null &&
@@ -48,41 +58,95 @@ FunctionExpression? _functionOfPlace(AstNode node) {
 /// function only its own calls wait for is one nobody does.
 bool _isUnwaited(FunctionExpression function, _Search search) {
   if (!search.seen.add(function)) return true;
+  final generator = function.body.isGenerator;
   final parent = function.parent;
-  if (parent is FunctionDeclaration) {
-    return _everyCallDropped(parent.declaredFragment?.element, parent, search);
-  }
-  final given = _asGiven(function);
-  final holder = given.parent;
-  if (holder is VariableDeclaration) {
-    return _everyCallDropped(holder.declaredFragment?.element, holder, search);
-  }
-  if (waitingContext(function) != null) {
-    final call = given.thisOrAncestorOfType<MethodInvocation>()!;
-    return function.body.isGenerator
-        ? _isUnread(call, search)
-        : _isDropped(call, search);
-  }
-  final expected = given.correspondingParameter?.type;
-  return expected is FunctionType && expected.returnType is VoidType;
+  return parent is FunctionDeclaration
+      ? _everyUseUnwaited(parent, search, generator: generator)
+      : _isGivenUnwaited(function, search, generator: generator);
 }
 
-/// Whether [element], a local function or a local variable that holds one
-/// and is declared by [declaration], is used only by calls whose futures
-/// nobody waits for, or by none.
-bool _everyCallDropped(Element? element, AstNode declaration, _Search search) {
-  final uses = _usesOf(element, declaration);
-  return uses != null &&
-      uses.every((use) {
-        final call = use.parent;
-        return switch (call) {
-          MethodInvocation(:final methodName, target: null) =>
-            identical(methodName, use) && _isDropped(call, search),
-          FunctionExpressionInvocation(:final function) =>
-            identical(function, use) && _isDropped(call, search),
-          _ => false,
-        };
-      });
+/// Whether [declaration], of a local function or of a local variable that
+/// holds one, is used only where nobody waits for the function, or nowhere.
+bool _everyUseUnwaited(
+  Declaration declaration,
+  _Search search, {
+  required bool generator,
+}) =>
+    _usesOf(
+      declaration.declaredFragment?.element,
+      declaration,
+    )?.every((use) => _isGivenUnwaited(use, search, generator: generator)) ??
+    false;
+
+/// Whether nobody waits for [function], a literal or a name of one, where it
+/// stands: called, held in a variable or given to a call. [generator] says
+/// whether its body is a generator's.
+bool _isGivenUnwaited(
+  Expression function,
+  _Search search, {
+  required bool generator,
+}) {
+  final given = _asGiven(function);
+  final place = given.parent;
+  switch (place) {
+    case VariableDeclaration():
+      return _everyUseUnwaited(place, search, generator: generator);
+    case MethodInvocation(:final methodName, target: null)
+        when identical(methodName, given):
+      return _isDropped(place, search);
+    case MethodInvocation(:final methodName, :final realTarget)
+        when methodName.name == 'call' && identical(realTarget, given):
+      return _isDropped(place, search);
+    case FunctionExpressionInvocation(:final function)
+        when identical(function, given):
+      return _isDropped(place, search);
+  }
+  if (waitingContext(given) != null) {
+    final call = given.thisOrAncestorOfType<MethodInvocation>()!;
+    return generator ? _isUnread(call, search) : _isDropped(call, search);
+  }
+  final parameter = _parameterOf(given);
+  if (parameter == null) return false;
+  final expected = parameter.type;
+  if (expected is FunctionType && expected.returnType is VoidType) return true;
+  final call = _futureCallTaking(given);
+  return call != null && _isDropped(call, search);
+}
+
+/// The parameter [given] is an argument for, `null` when it is none.
+FormalParameterElement? _parameterOf(Expression given) {
+  final positional = given.correspondingParameter;
+  if (positional != null) return positional;
+  // A named argument is the node between the value and the list, of a class
+  // that differs between the versions of the analyzer.
+  final argument = given.parent;
+  final list = argument?.parent;
+  final member = list is ArgumentList ? _memberCalledWith(list) : null;
+  if (member is! ExecutableElement) return null;
+  final name = argument!.beginToken.lexeme;
+  return member.formalParameters
+      .where((parameter) => parameter.isNamed && parameter.name == name)
+      .firstOrNull;
+}
+
+/// The method or the constructor called with [list].
+Element? _memberCalledWith(ArgumentList list) => switch (list.parent) {
+  MethodInvocation(:final methodName) => methodName.element,
+  InstanceCreationExpression(:final constructorName) => constructorName.element,
+  _ => null,
+};
+
+/// The call of dart:async [given] is an argument of, when it gives a future:
+/// `Future.microtask(given)`, `future.then(given)`. What [given] returns is
+/// waited for through that future alone.
+Expression? _futureCallTaking(Expression given) {
+  final list = given.thisOrAncestorOfType<ArgumentList>();
+  final call = list?.parent;
+  return call is Expression &&
+          _isFuture(call.staticType) &&
+          (_memberCalledWith(list!)?.library?.isDartAsync ?? false)
+      ? call
+      : null;
 }
 
 /// The uses of the local [element] in the body that has [declaration] in it;
@@ -195,10 +259,17 @@ ListLiteral? _listOfElement(AstNode element) {
 }
 
 /// Whether the stream [call], a generator given as an action, gives is never
-/// read: the call is dropped, or [_isNeverRead]. Any other use of the stream
-/// may hear it out, and the answer is then `false`.
-bool _isUnread(Expression call, _Search search) =>
-    _isDropped(call, search) || _isNeverRead(call);
+/// read: the call is dropped, or [_isNeverRead], and it hands the stream to no
+/// cleanup of its own. Any other use of the stream may hear it out, and the
+/// answer is then `false`.
+///
+/// [_isNeverRead] is asked first: a `false` of [_isDropped] leaves in [search]
+/// the functions it went through, and another answer after it would take them
+/// for functions nobody waits for.
+bool _isUnread(MethodInvocation call, _Search search) =>
+    namedValue(call.argumentList, 'dispose') == null &&
+    namedValue(call.argumentList, 'discard') == null &&
+    (_isNeverRead(call) || _isDropped(call, search));
 
 /// Whether [future], of a generator given as an action, is only awaited as a
 /// statement of its own or held in variables every use of which is such: the

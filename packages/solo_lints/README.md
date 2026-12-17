@@ -148,12 +148,14 @@ cleanup, which the queue waits for as well, one registered from `onCancel`,
 from `onCancel:` of `join` or from `unattended` work that is not `async`
 included. A wait in a function nobody waits for keeps no job, and the rule is
 quiet on it: the action of a dropped call,
-`unawaited(ctx.join(() async {...}))`, a local function every call of which is
-dropped so, a callback of a timer. A cleanup and a child written as literals
-right in the action of such a call count all the same: the job waits for both.
-A wait for a condition waits for the branch it takes, and a condition given as
-an action or a cleanup picks one. A mixin `on Solo` is the controller too, and
-for `close()` and `cancelAll()`, which wait for every lane, so is any
+`unawaited(ctx.join(() async {...}))`, what `Future.microtask`,
+`Future.delayed` or `then` runs where the future it gives is dropped, a literal
+called and dropped right there, a callback of a timer, and a local function
+whose name is used only in these ways. A cleanup and a child written as
+literals right in the action of such a call count all the same: the job waits
+for both. A wait for a condition waits for the branch it takes, and a condition
+given as an action or a cleanup picks one. A mixin `on Solo` is the controller
+too, and for `close()` and `cancelAll()`, which wait for every lane, so is any
 `SoloController`. In a `SoloLanes` the deadlock is within one lane: the rule
 reports a body queued by `_likes.enqueue(...)` that waits for a job of
 `_likes`, queued there directly or by a method whose body queues it there, and
