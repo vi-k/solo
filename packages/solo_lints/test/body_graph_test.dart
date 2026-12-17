@@ -4,7 +4,7 @@
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:solo_lints/solo_lints.dart';
 import 'package:solo_lints/src/context.dart'
-    show bodyGraphSteps, heldConditionsRead, unwaitedSteps;
+    show bodyGraphSteps, heldConditionsRead, startsAsked, unwaitedSteps;
 import 'package:solo_lints/src/rules/await_own_queue.dart';
 import 'package:test/test.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
@@ -2701,6 +2701,268 @@ $_desk
 }
 ''';
 
+/// The ways to write a start of a job around it: a condition, a `switch`, a
+/// cascade, a list spread into another, and what only reads the job. Round 1
+/// of the review of task 28 of the tracker. A form named `Free` ends; on a
+/// real queue every other one never ends.
+const _startsAround =
+    '''
+$_desk
+  Job<void> cascade(bool flag) => enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(1).done;
+    })..ignoreFailure();
+    if (flag) ctx.start(kid);
+    await ctx.run(
+      ctx.child<void>((c) async {
+        await save(2).done;
+      })..ignoreFailure(),
+    );
+  });
+
+  Job<void> cascadeJob() => enqueue<int, void>((ctx) async {
+    await ctx.run(
+      job<int, void>((c) async {
+        await save(3).done;
+      })..whenFinished((_) {})..done.then((_) {}),
+    );
+  });
+
+  Job<void> cascadeRead() => enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(4).done;
+    });
+    kid..ignoreFailure();
+    await ctx.run(kid..describe());
+  });
+
+  Job<void> branches(bool flag) => enqueue<int, void>((ctx) async {
+    await ctx.run(
+      flag
+          ? ctx.child<void>((c) async {
+              await save(5).done;
+            })
+          : job<int, void>((c) async {
+              await save(6).done;
+            }),
+    );
+  });
+
+  Job<void> branchesOfNames(bool flag) => enqueue<int, void>((ctx) async {
+    final one = ctx.child<void>((c) async {
+      await save(7).done;
+    });
+    final two = ctx.child<void>((c) async {
+      await save(8).done;
+    });
+    await ctx.run(flag ? one : two);
+  });
+
+  Job<void> heldBranches(bool flag) => enqueue<int, void>((ctx) async {
+    final kid = flag
+        ? ctx.child<void>((c) async {
+            await save(9).done;
+          })
+        : ctx.child<void>((c) async {
+            await save(10).done;
+          });
+    await ctx.run(kid);
+  });
+
+  Job<void> branchesOfSwitch(bool flag) => enqueue<int, void>((ctx) async {
+    await ctx.run(
+      switch (flag) {
+        true => ctx.child<void>((c) async {
+          await save(11).done;
+        }),
+        _ => ctx.child<void>((c) async {
+          await save(12).done;
+        }),
+      },
+    );
+  });
+
+  Job<void> spread(bool flag) => enqueue<int, void>((ctx) async {
+    await ctx.runAll([
+      ...[
+        ctx.child<void>((c) async {
+          await save(13).done;
+        }),
+      ],
+      if (flag)
+        ...flag
+            ? [
+                ctx.child<void>((c) async {
+                  await save(14).done;
+                }),
+              ]
+            : <ChildJob<void>>[],
+    ]);
+  });
+
+  Job<void> listeners() => enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(15).done;
+    });
+    kid.describe();
+    kid.whenFinished((_) {});
+    kid.whenCancelled((_) {});
+    kid.shared().ignoreFailure();
+    ctx.log('\$kid \${kid.toString()}');
+    await ctx.run(kid);
+  });
+
+  SoloJob<void> _make(bool flag) => flag
+      ? job<int, void>((ctx) async {
+          await save(16).done;
+        })
+      : job<int, void>((ctx) async {
+          await save(17).done;
+        });
+
+  Job<void> made(bool flag) => enqueueJob(_make(flag));
+
+  SoloJob<void> _makeSwitch(bool flag) => switch (flag) {
+    true => job<int, void>((ctx) async {
+      await save(18).done;
+    })..ignoreFailure(),
+    _ => job<int, void>((ctx) async {
+      await save(19).done;
+    }),
+  };
+
+  Job<void> madeSwitch(bool flag) => enqueueJob(_makeSwitch(flag));
+
+  SoloJob<void> _makeHeld() {
+    final made = job<int, void>((ctx) async {
+      await save(20).done;
+    });
+    made.ignoreFailure();
+    return made;
+  }
+
+  Job<void> madeHeld() => enqueueJob(_makeHeld());
+
+  Job<void> queuedBranches(bool flag) => enqueueJob(
+    flag
+        ? job<int, void>((ctx) async {
+            await save(21).done;
+          })
+        : job<int, void>((ctx) async {
+            await save(22).done;
+          }),
+  );
+
+  Job<void> queuedBranchFree(bool flag) => enqueue<int, void>((ctx) async {
+    final mine = save(23);
+    enqueueJob(
+      flag
+          ? ctx.child<void>((c) async {
+              await mine.done;
+            })
+          : ctx.child<void>((c) async {}),
+    );
+  });
+
+  Job<void> neverStartedFree(bool flag) => enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(24).done;
+    })..ignoreFailure();
+    kid.whenFinished((_) {});
+    final other = flag
+        ? ctx.child<void>((c) async {
+            await save(25).done;
+          })
+        : null;
+    other?.ignoreFailure();
+    kid.cancel();
+    other?.cancel();
+    unawaited(save(26).done);
+  });
+
+  Job<void> fallback(ChildJob<void>? none) => enqueue<int, void>((ctx) async {
+    await ctx.run(
+      none ??
+          ctx.child<void>((c) async {
+            await save(27).done;
+          }),
+    );
+  });
+
+  Job<void> startedAndReturned() => enqueue<int, Object>((ctx) async {
+    final mine = save(28);
+    final kid = ctx.child<void>((c) async {
+      await mine.done;
+    });
+    ctx.start(kid);
+    return kid;
+  });
+
+  Job<void> ownMemberUnknown() => enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(29).done;
+    })..hand();
+    await ctx.run(kid);
+  });
+
+  Job<void> ownMemberReadUnknown() => enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(30).done;
+    });
+    kid.hand();
+    await ctx.run(kid);
+  });
+
+  Job<void> named(bool flag) => enqueue<int, void>((ctx) async {
+    Future<void> step(JobContext c) async {
+      await save(31).done;
+    }
+
+    Future<void> other(JobContext c) async {
+      await save(32).done;
+    }
+
+    final kid = ctx.child<void>(step)..ignoreFailure();
+    ctx.start(kid);
+    final next = ctx.child<void>(other);
+    await ctx.run(flag ? next : ctx.child<void>((c) async {}));
+  });
+}
+
+extension Handing on Job<void> {
+  void hand() {}
+}
+''';
+
+/// A chain of [depth] children, each started in two places of the one around.
+String _childrenChain(int depth) =>
+    '''
+$_desk
+  Job<void> chain(bool flag) => enqueue<int, void>((c0) async {
+${[for (var i = 1; i <= depth; i++) '    final k$i = c${i - 1}.child<void>((c$i) async {'].join('\n')}
+    unawaited(save(0).done);
+    await save(1).done;
+${[for (var i = depth; i >= 1; i--) '    }); if (flag) { await c${i - 1}.run(k$i); } else { c${i - 1}.start(k$i); }'].join('\n')}
+  });
+}
+''';
+
+/// [depth] children all made by one context, each started in two places of
+/// the one before it.
+String _childrenOfOne(int depth) =>
+    '''
+$_desk
+  Job<void> chain(bool flag) => enqueue<int, void>((c0) async {
+    unawaited(save(0).done);
+    final k$depth = c0.child<void>((c$depth) async {
+      await save(1).done;
+    });
+${[for (var i = depth - 1; i >= 1; i--) '    final k$i = c0.child<void>((c$i) async { if (flag) { await c$i.run(k${i + 1}); } else { c$i.start(k${i + 1}); } });'].join('\n')}
+    await c0.run(k1);
+  });
+}
+''';
+
 /// A chain of [depth] groups held in variables, each naming the one before it
 /// twice, the last one dropped: no report, in steps that grow with [depth].
 String _droppedChain(int depth) =>
@@ -2740,6 +3002,47 @@ class BodyGraphTest extends RuleTest {
     'await [[held]]',
     'await [[save(3)]]',
   ]);
+
+  // The starts of a child ask about the bodies around it, and each body is
+  // asked about once. Round 1 of the review of task 28.
+  Future<void> test_a_chain_of_children() => _assertStarts(_childrenChain);
+
+  Future<void> test_children_of_one() => _assertStarts(_childrenOfOne);
+
+  Future<void> _assertStarts(String Function(int depth) chain) async {
+    const depth = 12;
+    final before = startsAsked;
+    await assertAt(chain(depth), ['await [[save(1)]]']);
+    expect(startsAsked - before, lessThan(5 * depth));
+  }
+
+  // A child that names itself does not compile, and the rule ends on it and
+  // goes on with the file.
+  Future<void> test_a_child_started_in_itself() async {
+    const code =
+        '''
+$_desk
+  Job<void> loop() => enqueue<int, void>((ctx) async {
+    unawaited(save(0).done);
+    late final SoloJob<void> kid = ctx.child<void>((c) async {
+      await save(1).done;
+      await c.run(kid);
+    });
+    await save(2).done;
+  });
+}
+''';
+    newFile(testFile.path, code);
+    final found = (await resolveFile(testFile.path)).diagnostics;
+    expect(
+      [
+        for (final one in found)
+          if (one.diagnosticCode.lowerCaseName == awaitOwnQueue.name)
+            code.substring(one.offset, one.offset + one.length),
+      ],
+      ['save(1)', 'save(2)'],
+    );
+  }
 
   // The answer does not hang on the order of the declarations.
   Future<void> test_cycles_turned() => assertAt(_cyclesTurned, [
@@ -2937,6 +3240,36 @@ class BodyGraphTest extends RuleTest {
     'await [[saving19]]',
     'await [[saving20]]',
     'await [[saving21]]',
+  ]);
+
+  // Round 1 of the review of task 28.
+  Future<void> test_starts_around() => assertAt(_startsAround, [
+    '[[save(1)]]',
+    '[[save(2)]]',
+    '[[save(3)]]',
+    '[[save(4)]]',
+    '[[save(5)]]',
+    '[[save(6)]]',
+    '[[save(7)]]',
+    '[[save(8)]]',
+    '[[save(9)]]',
+    '[[save(10)]]',
+    '[[save(11)]]',
+    '[[save(12)]]',
+    '[[save(13)]]',
+    '[[save(14)]]',
+    '[[save(15)]]',
+    '[[save(16)]]',
+    '[[save(17)]]',
+    '[[save(18)]]',
+    '[[save(19)]]',
+    '[[save(20)]]',
+    '[[save(21)]]',
+    '[[save(22)]]',
+    '[[save(27)]]',
+    'await [[mine.done]];\n    }',
+    '[[save(31)]]',
+    '[[save(32)]]',
   ]);
 
   // Task 28, found while working on task 42.
@@ -3249,6 +3582,15 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] F',
   ]);
 
+  // Round 1 of the review of task 28.
+  Future<void> test_starts_around() => assertAt(_startsAround, [
+    '[[await]] mine.done;\n     ',
+    '[[await]] save(24',
+    '[[await]] save(25',
+    '[[await]] save(29',
+    '[[await]] save(30',
+  ]);
+
   // Task 28, found while working on task 42.
   Future<void> test_conditions_elsewhere() => assertAt(_conditionsElsewhere, [
     '[[await]] saving2',
@@ -3426,6 +3768,15 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'await [[saving17]]',
     'await [[saving22]]',
     'await [[saving23]]',
+  ]);
+
+  // Round 1 of the review of task 28.
+  Future<void> test_starts_around() => assertAt(_startsAround, [
+    '       await mine.[[done]]',
+    '24).[[done]]',
+    '25).[[done]]',
+    '29).[[done]]',
+    '30).[[done]]',
   ]);
 
   // Task 28, found while working on task 42.

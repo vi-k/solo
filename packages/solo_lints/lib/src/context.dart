@@ -337,7 +337,24 @@ AstNode? _parentRunning(FunctionExpression body) {
 /// field of it when [_startsOf] sees the job it makes started in the job of
 /// the body around, `ctx.run(...)` and the like. A job only queued by
 /// `enqueueJob` is a job of its own: the body around does not run it.
+///
+/// It is found once for each body, since the starts of a chain of children
+/// ask about the bodies around again and again. One asked again on the way,
+/// as a child started in its own body, is started by no context known.
 Element? _contextStarting(Expression start) {
+  final found = _contextsStarting[start];
+  if (found != null) return found.ctx;
+  _contextsStarting[start] = (ctx: null);
+  final ctx = _findContextStarting(start);
+  _contextsStarting[start] = (ctx: ctx);
+  return ctx;
+}
+
+/// What [_contextStarting] found for a body, for the time its unit lives.
+final _contextsStarting = Expando<({Element? ctx})>('contexts of children');
+
+Element? _findContextStarting(Expression start) {
+  startsAsked++;
   final call = _callTaking(start);
   if (call == null || !_takesBody(call)) return null;
   final target = call.realTarget?.unParenthesized;
@@ -366,42 +383,110 @@ Element? _contextStarting(Expression start) {
 /// a lane field.
 typedef _Start = ({MethodInvocation call, Element? ctx, bool queued});
 
+/// What [_jobUsesOf] tells of a job.
+typedef _JobUses = ({List<_Start> starts, bool returned});
+
 /// The starts of the job [made] makes, `ctx.child(...)` or `job(...)`:
 /// [made] given right there to a start, or held in a local final variable
-/// every read of which is a start or a read of the job itself, its value,
-/// outcome or state, a cancel or a comparison of identity; `null` when
-/// there is none or [made] goes anywhere else.
+/// every read of which is a start, a return or a read of the job itself, as
+/// [_readsTheJob] tells; `null` when there is none or [made] goes anywhere
+/// else.
 List<_Start>? _startsOf(MethodInvocation made) {
-  if (!_askingStarts.add(made)) return null;
-  try {
-    final outer = _outerParentheses(made);
-    final holder = outer.parent;
-    if (holder is! VariableDeclaration ||
-        !identical(holder.initializer, outer)) {
-      final start = _startGiven(outer);
-      return start == null ? null : [start];
+  final starts = _jobUsesOf(made)?.starts;
+  return starts == null || starts.isEmpty ? null : starts;
+}
+
+/// What becomes of the job [made] makes: its `starts`, and whether the
+/// function around returns it, `SoloJob<void> close() => job(...)` or
+/// `return closing;`; `null` when it goes anywhere else.
+_JobUses? _jobUsesOf(MethodInvocation made) =>
+    (_jobUses[made] ??= (uses: _findJobUses(made))).uses;
+
+/// What [_jobUsesOf] found for a job, for the time its unit lives.
+final _jobUses = Expando<({_JobUses? uses})>('uses of jobs');
+
+_JobUses? _findJobUses(MethodInvocation made) {
+  startsAsked++;
+  final outer = _wholeJob(made);
+  final holder = outer.parent;
+  if (holder is! VariableDeclaration || !identical(holder.initializer, outer)) {
+    final start = _startGiven(outer);
+    if (start != null) return (starts: [start], returned: false);
+    return _isReturned(outer) ? (starts: const [], returned: true) : null;
+  }
+  final variable = holder.declaredFragment?.element;
+  if (variable is! LocalVariableElement || !variable.isFinal) return null;
+  final starts = <_Start>[];
+  var returned = false;
+  for (final read in _readsOf(variable, holder)) {
+    final given = _wholeJob(read);
+    final start = _startGiven(given);
+    if (start != null) {
+      starts.add(start);
+    } else if (_isReturned(given)) {
+      returned = true;
+    } else if (!_readsTheJob(given)) {
+      return null;
     }
-    final variable = holder.declaredFragment?.element;
-    if (variable is! LocalVariableElement || !variable.isFinal) return null;
-    final starts = <_Start>[];
-    for (final read in _readsOf(variable, holder)) {
-      final given = _outerParentheses(read);
-      final start = _startGiven(given);
-      if (start != null) {
-        starts.add(start);
-      } else if (!_readsTheJob(given)) {
-        return null;
-      }
-    }
-    return starts.isEmpty ? null : starts;
-  } finally {
-    _askingStarts.remove(made);
+  }
+  return (starts: starts, returned: returned);
+}
+
+/// How many times a job was asked for its starts or a body for the context
+/// that starts it, and not answered at once: a test reads it to see that a
+/// chain of children is taken apart once.
+int startsAsked = 0;
+
+/// [job], a job or a name of it, as it is given on: with the parentheses
+/// around it, the condition, the `switch` expression or the `??` it is a
+/// branch of, and the cascade that only reads it,
+/// `ctx.child(...)..ignoreFailure()`.
+Expression _wholeJob(Expression job) {
+  var at = job;
+  while (true) {
+    final parent = at.parent;
+    final whole = switch (parent) {
+      ParenthesizedExpression() => parent,
+      ConditionalExpression(:final condition) when condition != at => parent,
+      BinaryExpression(:final operator) when operator.lexeme == '??' => parent,
+      CascadeExpression(:final target, :final cascadeSections)
+          when target == at && cascadeSections.every(_sectionReadsTheJob) =>
+        parent,
+      SwitchExpressionCase(:final expression, parent: final Expression whole)
+          when expression == at =>
+        whole,
+      _ => null,
+    };
+    if (whole == null) return at;
+    at = whole;
   }
 }
 
-/// The jobs [_startsOf] is asked about: one asked again on the way, as a
-/// child started in its own body, has no starts known.
-final _askingStarts = <AstNode>{};
+/// Whether [section] of a cascade on a job only reads the job.
+bool _sectionReadsTheJob(Expression section) {
+  Expression? at = section;
+  while (at != null) {
+    final (target, member) = switch (at) {
+      MethodInvocation(:final target, :final methodName) => (
+        target,
+        methodName,
+      ),
+      PropertyAccess(:final target, :final propertyName) => (
+        target,
+        propertyName,
+      ),
+      _ => (null, null),
+    };
+    if (member == null) return false;
+    if (target == null) return _isReadOfAJob(member);
+    at = target;
+  }
+  return false;
+}
+
+/// Whether the function around returns [given].
+bool _isReturned(Expression given) =>
+    given.parent is ExpressionFunctionBody || given.parent is ReturnStatement;
 
 /// The start [given], a job or a name of it, is: the first argument of
 /// `run` or `start` of a context, an element of a list literal given right
@@ -424,21 +509,8 @@ _Start? _startGiven(Expression given) {
     }
     return _startedOn(call, const {'run', 'start'});
   }
-  AstNode element = given;
-  var at = parent;
-  while (at is IfElement || at is ForElement) {
-    final inside = switch (at) {
-      IfElement(:final thenElement, :final elseElement) =>
-        identical(thenElement, element) || identical(elseElement, element),
-      ForElement(:final body) => identical(body, element),
-      _ => false,
-    };
-    if (!inside) return null;
-    element = at!;
-    at = at.parent;
-  }
-  if (at is! ListLiteral) return null;
-  final list = _outerParentheses(at);
+  final list = _listWithElement(given);
+  if (list == null) return null;
   final arguments = list.parent;
   final call = arguments?.parent;
   if (arguments is! ArgumentList ||
@@ -447,6 +519,31 @@ _Start? _startGiven(Expression given) {
     return null;
   }
   return _startedOn(call, const {'runAll'});
+}
+
+/// The list literal [given] is an element of, under `if` and `for` and in a
+/// list spread into it too, as it is given on, a branch of a condition
+/// included; `null` for none.
+Expression? _listWithElement(Expression given) {
+  AstNode element = given;
+  while (true) {
+    final at = element.parent;
+    final inside = switch (at) {
+      IfElement(:final thenElement, :final elseElement) =>
+        identical(thenElement, element) || identical(elseElement, element),
+      ForElement(:final body) => identical(body, element),
+      SpreadElement() || ListLiteral() => true,
+      _ => false,
+    };
+    if (!inside) return null;
+    if (at is! ListLiteral) {
+      element = at!;
+      continue;
+    }
+    final list = _wholeJob(at);
+    if (list.parent is! SpreadElement) return list;
+    element = list;
+  }
 }
 
 /// [call] as a start when it calls one of [names] of async_job or solo on a
@@ -460,27 +557,31 @@ _Start? _startedOn(MethodInvocation call, Set<String> names) {
   return ctx == null ? null : (call: call, ctx: ctx, queued: false);
 }
 
-/// Whether [read], a job held in a variable, only reads the job: its value,
-/// outcome or state, a cancel, or a comparison of identity, as
-/// `identical(taken, mine)` after `enqueueJob` with `Policy.droppable`.
+/// Whether [read], a job held in a variable, only reads the job: a member of
+/// it, as [_isReadOfAJob] tells, its text, a comparison of identity, as
+/// `identical(taken, mine)` after `enqueueJob` with `Policy.droppable`, or
+/// nothing at all, as `job..ignoreFailure();` leaves it.
 bool _readsTheJob(Expression read) {
   final parent = read.parent;
   final member = switch (parent) {
     PrefixedIdentifier(:final prefix, :final identifier)
         when identical(prefix, read) =>
-      identifier.name,
+      identifier,
     PropertyAccess(:final target, :final propertyName)
         when identical(target, read) =>
-      propertyName.name,
+      propertyName,
     MethodInvocation(:final target, :final methodName)
         when identical(target, read) =>
-      methodName.name,
+      methodName,
     _ => null,
   };
-  if (member != null) return _readsOfAJob.contains(member);
+  if (member != null) return _isReadOfAJob(member);
   if (parent is BinaryExpression) {
     final operator = parent.operator.lexeme;
     return operator == '==' || operator == '!=';
+  }
+  if (parent is ExpressionStatement || parent is InterpolationExpression) {
+    return true;
   }
   final call = parent is ArgumentList ? parent.parent : null;
   return call is MethodInvocation &&
@@ -488,22 +589,14 @@ bool _readsTheJob(Expression read) {
       (call.methodName.element?.library?.isDartCore ?? false);
 }
 
-/// The members of a job that read it and give it nowhere.
-const _readsOfAJob = {
-  'value',
-  'done',
-  'outcome',
-  'ignoreFailure',
-  'cancel',
-  'key',
-  'level',
-  'isChild',
-  'isRunning',
-  'isFinished',
-  'isCancelled',
-  'isQueued',
-  'lane',
-};
+/// Whether [member], named on a job, reads it and gives it nowhere: a member
+/// async_job, solo or `Object` declares, none of which starts the job of
+/// `child` or `job`. One of an extension of the user's own may do anything
+/// with it.
+bool _isReadOfAJob(SimpleIdentifier member) {
+  final element = member.element;
+  return isFromJobPackages(element) || (element?.library?.isDartCore ?? false);
+}
 
 /// Whether [start] runs the job [made] makes in the job of the body that
 /// makes it: a start on the context of that body, or on the context of a
@@ -1161,24 +1254,15 @@ class _References extends RecursiveAstVisitor<void> {
   if (call == null || !_takesBody(call)) return null;
   // A job `job(...)` makes runs here once started; one a function returns
   // its caller starts, as a method of the controller has it.
-  if (call.methodName.name == 'job' &&
-      !_isReturned(call) &&
-      _startsOf(call) == null) {
-    return null;
+  if (call.methodName.name == 'job') {
+    final uses = _jobUsesOf(call);
+    if (uses == null || !uses.returned && uses.starts.isEmpty) return null;
   }
   if (_onThisController(call)) return (ctx: ctx, lane: null);
   final target = call.realTarget;
   if (_laneField(target) == null) return null;
   return (ctx: ctx, lane: _laneQueuedBy(call));
 }
-
-/// Whether the function around [made] returns what it makes:
-/// `SoloJob<void> close() => job(...)` or `return job(...);`.
-bool _isReturned(MethodInvocation made) =>
-    switch (_outerParentheses(made).parent) {
-      ExpressionFunctionBody() || ReturnStatement() => true,
-      _ => false,
-    };
 
 /// The context whose child [call] starts with the body given to it: a
 /// member of solo on a context that takes a body, `child` or `each`; `null`

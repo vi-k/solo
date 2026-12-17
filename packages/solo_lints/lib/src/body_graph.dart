@@ -663,7 +663,7 @@ final class _BodyGraph {
   /// otherwise only be read for its value, its outcome or to cancel it; given
   /// on, it may be started anywhere.
   List<_Place> _madePlaces(MethodInvocation made, Element? parent) {
-    final outer = _outerParentheses(made);
+    final outer = _wholeJob(made);
     final holder = outer.parent;
     if (holder is! VariableDeclaration ||
         !identical(holder.initializer, outer)) {
@@ -674,7 +674,7 @@ final class _BodyGraph {
     if (variable is! LocalVariableElement || !variable.isFinal) return unknown;
     final starts = <_Place>[];
     for (final read in _names.reads[variable] ?? const <SimpleIdentifier>[]) {
-      final given = _outerParentheses(read);
+      final given = _wholeJob(read);
       final start = _startOf(given, made, parent);
       if (start != null) {
         starts.add(start);
