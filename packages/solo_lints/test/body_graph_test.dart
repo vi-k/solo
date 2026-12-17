@@ -3269,6 +3269,27 @@ $_desk
     enqueue<int, void>((c) => c.join(later));
     await ctx.join(later);
   });
+
+  Job<void> arrowAwaits(bool flag) => enqueue<int, void>((ctx) async {
+    final saving61 = flag ? save(61).done : save(161).done;
+    Future<void> later() async => await saving61;
+    await later();
+  });
+
+  Job<void> returnAwaits(bool flag) => enqueue<int, void>((ctx) async {
+    final saving62 = flag ? save(62).done : save(162).done;
+    Future<Outcome<void>> later() async {
+      return await (saving62);
+    }
+
+    await later();
+  });
+
+  Job<void> arrowAwaitsDroppedFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving63 = flag ? save(63).done : save(163).done;
+    Future<void> later() async => await saving63;
+    unawaited(later());
+  });
 }
 ''';
 
@@ -3609,6 +3630,8 @@ $_desk
     '[[save(23)]]',
     '[[save(24)]]',
     '=> [[saving27]]',
+    'await [[saving61]]',
+    '([[saving62]]',
   ]);
 
   // Task 28.
@@ -3933,7 +3956,7 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
   Future<void> test_read_in_text() => assertAt(_readInText, [
     '[[await]] () async {\n      await savi',
     '[[await]] b',
-    '[[await]] l',
+    '[[await]] later();\n  });\n\n  Job<void> l',
     '[[await]] () async {\n      await save(6',
     '[[await]] () async {\n      r',
     '[[await]] Future<',
@@ -4148,6 +4171,7 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     '16).[[done]]',
     '20).[[done]]',
     '21).[[done]]',
+    'await [[saving63]]',
   ]);
 
   // Task 28.

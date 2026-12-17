@@ -54,12 +54,10 @@ final class SoloAnswers extends PluginOnTop {
   /// a cleanup or an action written right there, or by a function the graph
   /// knows.
   static bool _readInText(Expression waited) {
-    AstNode at = waited;
-    while (at.parent is ParenthesizedExpression ||
-        at.parent is AwaitExpression) {
-      at = at.parent!;
+    var parent = waited.parent;
+    while (parent is ParenthesizedExpression) {
+      parent = parent.parent;
     }
-    final parent = at.parent;
     final body = switch (parent) {
       final ExpressionFunctionBody body => body,
       final ReturnStatement statement =>
