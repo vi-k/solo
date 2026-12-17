@@ -641,10 +641,11 @@ Future<void> body(DeskContext ctx) async {
 
   // A done a body returns, and one in a body that does not name its context,
   // are asked about too, as awaited when returned, and so is a done the
-  // action of a waiting call written right there returns; a function that is
-  // no body, a local one inside a body or an action given by its name
-  // included, does not ask. Task 23 of the tracker, round 5 of its review
-  // too.
+  // action of a waiting call written right there returns. A done any other
+  // function returns, a local one inside a body or an action given by its
+  // name included, is asked as well: the plugin may know where such a
+  // function runs. Task 23 of the tracker, round 5 of its review too, and
+  // task 27.
   Future<void> test_returned_and_unnamed() => assertAt(
     '''
 $deskApi
@@ -673,22 +674,23 @@ final job = Job<void>((_) async {
 ''',
     [
       'await other().[[done]]',
-      'helper() async => await own().[[done]]',
-      'local() async => await own().[[done]]',
       'async => await other().[[done]]);',
       '  own().[[done]];\n});',
     ],
   );
 
-  // Outside a job body no job waits, and the plugin is not asked.
+  // Outside a job body the plugin is asked too, as in a body that does not
+  // name its context: it may know the function to run in a job. Task 27 of
+  // the tracker.
   Future<void> test_outside_a_body() => assertAt(
     '''
 $deskApi
 Future<void> run() async {
   await own().done;
+  await other().done;
 }
 ''',
-    ['await own().[[done]]'],
+    ['await other().[[done]]'],
   );
 }
 
@@ -756,8 +758,9 @@ Future<void> named(DeskContext ctx) async {
 
   // The job awaits what a cleanup written right there returns: the outcome
   // it drops is asked about as awaited, and the plugin on top may name the
-  // wait itself. A function given to `unattended` is no cleanup. Task 26 of
-  // the tracker.
+  // wait itself. A function given to `unattended` is no cleanup, but what it
+  // returns is asked about as any function's. Tasks 26 and 27 of the
+  // tracker.
   Future<void> test_cleanup_returns() async {
     await assertAt(
       '''
@@ -773,6 +776,45 @@ Future<void> named(DeskContext ctx) async {
     expect(onTop.questionsIn(result.unit), [
       'silencesOutcome(own().done, awaited: true) -> true',
       'silencesOutcome(other().done, awaited: true) -> false',
+      'silencesOutcome(later().done, awaited: true) -> false',
+    ]);
+  }
+
+  // Each place of the contract: a statement in a body that names its context
+  // asks silencesWait, awaited or not; a done any function returns, a body or
+  // a local function or one out of any body, and a statement out of any body
+  // ask silencesOutcome, awaited when returned or under `await`. Task 27 of
+  // the tracker.
+  Future<void> test_every_place() async {
+    await assertAt(
+      '''
+$deskApi
+Future<void> run() async {
+  await own().done;
+  other().done;
+}
+
+Future<void> helper() async => await other().done;
+
+Future<void> named(DeskContext ctx) async {
+  Future<void> local() async => later().done;
+  await ctx.join(local);
+  own().done;
+}
+''',
+      [
+        'other().[[done]];\n}',
+        'await other().[[done]];\n\n',
+        'later().[[done]]',
+        '  own().[[done]];\n}\n',
+      ],
+    );
+    expect(onTop.questionsIn(result.unit), [
+      'silencesOutcome(own().done, awaited: true) -> true',
+      'silencesOutcome(other().done, awaited: false) -> false',
+      'silencesOutcome(other().done, awaited: true) -> false',
+      'silencesOutcome(later().done, awaited: true) -> false',
+      'silencesWait(own().done, awaited: false) -> false',
     ]);
   }
 }

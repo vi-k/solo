@@ -71,14 +71,13 @@ class _Visitor extends SimpleAstVisitor<void> {
     // A plugin on top may name the wait itself, where the job waits for
     // its own queue. A body that does not name its context is asked apart:
     // the nearest context around counts, a local function's own `_` too.
+    // Out of any body it is asked as one that does not name its context.
     final ctx = bodyContextAround(node, wildcard: true);
-    if (ctx != null) {
-      final named = bodyContextAround(node) == ctx;
-      final silenced = named
-          ? rule.onTop.silencesWait(dropped, awaited: awaited)
-          : rule.onTop.silencesOutcome(dropped, awaited: awaited);
-      if (silenced) return;
-    }
+    final named = ctx != null && bodyContextAround(node) == ctx;
+    final silenced = named
+        ? rule.onTop.silencesWait(dropped, awaited: awaited)
+        : rule.onTop.silencesOutcome(dropped, awaited: awaited);
+    if (silenced) return;
     if (_handsBackSilenced(dropped)) return;
     _check(dropped);
   }
@@ -143,10 +142,10 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (!_isOutcomeFuture(returned.staticType)) return;
     if (!_returnTypesOf(body).any(_isVoid)) return;
     // The job awaits what its body and its cleanup return, and a waiting
-    // call what its action written right there returns: a plugin on top may
-    // name that wait itself.
-    if ((_isBody(body) || _isAction(body) || _isCleanup(body)) &&
-        (rule.onTop.silencesOutcome(returned, awaited: true) ||
+    // call what its action returns: a plugin on top may name that wait
+    // itself, and so where it knows another function to be one of these.
+    if (rule.onTop.silencesOutcome(returned, awaited: true) ||
+        ((_isBody(body) || _isAction(body) || _isCleanup(body)) &&
             _handsBackSilenced(returned))) {
       return;
     }

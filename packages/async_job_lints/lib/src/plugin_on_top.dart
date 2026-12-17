@@ -28,29 +28,33 @@ base class PluginOnTop {
   ///
   /// `discarded_outcome` asks about a `done` that is a statement of its own
   /// where the nearest context around is named, with [awaited] `false` when
-  /// nothing awaits it; where that context is `_`, and for a `done` a body
-  /// returns, it asks [silencesOutcome].
+  /// nothing awaits it; everywhere else it asks [silencesOutcome], which
+  /// lists the places.
   bool silencesWait(Expression waited, {required bool awaited}) => false;
 
   /// Whether `discarded_outcome` keeps quiet on the `done` [waited] that a
-  /// job body drops where the body does not name its context, or that a
-  /// body, a cleanup or an action written right in a waiting call returns,
-  /// because the plugin reports the wait itself.
+  /// function drops or returns, because the plugin reports the wait itself.
   ///
-  /// The rule asks about a `done` that is a statement of its own where the
-  /// nearest context around is `_`, with [awaited] `false` when nothing awaits
-  /// it: in a local function without a context of its own, the context of the
-  /// body around counts.
+  /// The rule asks about every `done` it would report, where it stands:
   ///
-  /// It asks too about a `done` a body returns, `async => job.done` or
-  /// `async => await job.done`, with [awaited] `true`: the job awaits what its
-  /// body returns and what a cleanup written right there returns,
-  /// `ctx.onDispose(() => job.done)`, and so about a `done` the action of a
-  /// waiting call written right there returns, `ctx.join(() => job.done)`,
-  /// also where the outcome the call hands back is dropped or returned,
-  /// through nested waiting calls too. A `done` that another function
-  /// returns, a local one in a body or an action given by its name included,
-  /// is not asked about. By default the answer is [silencesWait]'s.
+  /// - a statement of its own in a body that names its context: it asks
+  ///   [silencesWait], with [awaited] whether it is awaited;
+  /// - a statement of its own in a body whose context is `_`, or out of any
+  ///   body: it asks this, with [awaited] whether it is awaited;
+  /// - returned by a function, a body, a cleanup, an action or any other
+  ///   function, given by its name or written right there, in a body or out
+  ///   of any: it asks this, with [awaited] `true`.
+  ///
+  /// In a local function without a context of its own, the context of the
+  /// body around counts. The job awaits what its body returns and what a
+  /// cleanup returns, `ctx.onDispose(() => job.done)`, and a waiting call
+  /// what its action returns, `ctx.join(() => job.done)`; through an action
+  /// written right there the rule asks also where the outcome the call
+  /// hands back is dropped or returned, through nested waiting calls too.
+  /// Another function, and a statement out of any body, is asked about so
+  /// that a plugin that knows where the function runs can name the wait; one
+  /// that does not answers `false` there. By default the answer is
+  /// [silencesWait]'s.
   bool silencesOutcome(Expression waited, {required bool awaited}) =>
       silencesWait(waited, awaited: awaited);
 
