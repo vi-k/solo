@@ -312,7 +312,8 @@ final class _BodyGraph {
   ///
   /// A cleanup, and a child nobody waits for where it is started, run while
   /// the job they are given to does, and not while the function that gave
-  /// them: the way goes on from the body of that job. With [ended] it goes on
+  /// them: the way goes on from the body of that job. A body queued by itself
+  /// ends the way: it is a job of its own. With [ended] it goes on
   /// from that function, whose job may have ended by then. [seen] holds the
   /// functions asked on the way: a ring is told by the ways into it.
   bool _lives(
@@ -328,6 +329,9 @@ final class _BodyGraph {
     final places = _places[owner]!;
     return places.isNotEmpty &&
         places.every((place) {
+          // A body queued by itself runs as a job of its own: the job of
+          // [ctx] around the call that queues it says nothing of it.
+          if (place.owner == null) return false;
           final around = place.waited || ended
               ? place.owner
               : _bodyAround(place.at, place.ctx);

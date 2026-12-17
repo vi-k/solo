@@ -4,7 +4,7 @@
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:solo_lints/solo_lints.dart';
 import 'package:solo_lints/src/context.dart'
-    show bodyGraphSteps, heldConditionsRead;
+    show bodyGraphSteps, heldConditionsRead, unwaitedSteps;
 import 'package:solo_lints/src/rules/await_own_queue.dart';
 import 'package:test/test.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
@@ -1774,6 +1774,122 @@ $_desk
 }
 ''';
 
+/// The forms of round 1 of the review of task 37 of the tracker: groups that
+/// are dropped, streams that are heard or not, a cleanup a body queued by
+/// itself registers on the context of another queue. A form named `Free`
+/// ends; on a real queue every other one never ends.
+const _dropped =
+    '''
+$_desk
+  Job<void> listWaitFree() => enqueue<int, void>((ctx) async {
+    unawaited([ctx.join(() async { await save(1).done; })].wait);
+  });
+
+  Job<void> recordWaitFree() => enqueue<int, void>((ctx) async {
+    unawaited(
+      (
+        ctx.join(() async { await save(2).done; }),
+        ctx.join(() async {}),
+      ).wait,
+    );
+  });
+
+  Job<void> heldListFree() => enqueue<int, void>((ctx) async {
+    final list = [ctx.join(() async { await save(3).done; })];
+    unawaited(Future.wait(list));
+  });
+
+  Job<void> ifElementFree(bool flag) => enqueue<int, void>((ctx) async {
+    unawaited(
+      Future.wait([if (flag) ctx.join(() async { await save(4).done; })]),
+    );
+  });
+
+  Job<void> forElementFree() => enqueue<int, void>((ctx) async {
+    unawaited(
+      Future.wait([
+        for (var i = 0; i < 1; i++) ctx.join(() async { await save(5).done; }),
+      ]),
+    );
+  });
+
+  Job<void> heldListAwaited() => enqueue<int, void>((ctx) async {
+    final list = [ctx.join(() async { await save(6).done; })];
+    await Future.wait(list);
+  });
+
+  Job<void> listWaitAwaited() => enqueue<int, void>((ctx) async {
+    await [ctx.join(() async { await save(7).done; })].wait;
+  });
+
+  Job<void> heldListAdded() => enqueue<int, void>((ctx) async {
+    final list = [ctx.join(() async { await save(8).done; })];
+    list.add(Future.value());
+    await Future.wait(list);
+  });
+
+  Job<void> eachHeard() => enqueue<int, void>((ctx) async {
+    final s = await ctx.join<Stream<int>>(() async* {
+      await save(9).done;
+      yield 1;
+    });
+    ctx.each(s, (child, event) async {});
+  });
+
+  Job<void> asFutureHeard() => enqueue<int, void>((ctx) async {
+    final s = await ctx.join<Stream<int>>(() async* {
+      await save(10).done;
+      yield 1;
+    });
+    await s.listen((_) {}).asFuture<void>();
+  });
+
+  Job<void> listenOnlyFree() => enqueue<int, void>((ctx) async {
+    final s = await ctx.join<Stream<int>>(() async* {
+      await save(11).done;
+      yield 1;
+    });
+    s.listen((_) {});
+  });
+
+  Job<void> thenOnStreamFutureFree() => enqueue<int, void>((ctx) async {
+    await ctx.join<Stream<int>>(() async* {
+      await save(12).done;
+      yield 1;
+    }).then((_) {});
+  });
+
+  Job<void> cancelAwaited() => enqueue<int, void>((ctx) async {
+    final s = await ctx.join<Stream<int>>(() async* {
+      await save(13).done;
+      yield 1;
+    });
+    await s.listen((_) {}).cancel();
+  });
+
+  Job<void> otherCleanupFree() => other.enqueue<int, void>((ctx) async {
+    await ctx.join(() async {
+      await enqueue<int, void>((inner) async {
+        ctx.onDispose(() => save(14).value);
+      }).done;
+    });
+  });
+}
+''';
+
+/// A chain of [depth] groups held in variables, each naming the one before it
+/// twice, the last one dropped: no report, in steps that grow with [depth].
+String _droppedChain(int depth) =>
+    '''
+$_desk
+  Job<void> chain() => enqueue<int, void>((ctx) async {
+    final p0 = ctx.join(() async { await save(0).done; });
+${[for (var i = 1; i <= depth; i++) '    final p$i = Future.wait<void>([p${i - 1}, p${i - 1}]);'].join('\n')}
+    unawaited(p$depth);
+  });
+}
+''';
+
 /// `await_own_queue` on bodies and parts given by their names: the graph of
 /// the file adds the waits of the forms below and none of the pairs without
 /// a deadlock. Task 27 of the tracker.
@@ -1961,6 +2077,16 @@ class BodyGraphTest extends RuleTest {
     '[[save(57)]]',
   ]);
 
+  // Round 1 of the review of task 37.
+  Future<void> test_dropped() => assertAt(_dropped, [
+    '[[save(6)]]',
+    '[[save(7)]]',
+    '[[save(8)]]',
+    '[[save(9)]]',
+    '[[save(10)]]',
+    '[[save(13)]]',
+  ]);
+
   Future<void> test_round_three() => assertAt(_roundThree, [
     'await [[Future.wait(calls)]]',
     'await [[pair.wait]]',
@@ -2016,6 +2142,16 @@ class BodyGraphTest extends RuleTest {
     this,
     spans: ['await [[f39]]', '=> [[save(1)]]'],
   );
+
+  // A chain of groups in variables, each naming the one before twice, the
+  // last one dropped, is walked once for each variable, not once for each way
+  // to it. Round 1 of the review of task 37 of the tracker.
+  Future<void> test_scale_of_dropped_groups() async {
+    const depth = 16;
+    final before = unwaitedSteps;
+    await assertAt(_droppedChain(depth), []);
+    expect(unwaitedSteps - before, lessThan(40 * depth));
+  }
 
   // A group whose futures are read again and again by the groups after it is
   // taken apart once for each reading of it, not for each way to it.
@@ -2188,6 +2324,15 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] s.f',
   ]);
 
+  // Round 1 of the review of task 37.
+  Future<void> test_dropped() => assertAt(_dropped, [
+    '[[await]] Future.wait(list);',
+    '[[await]] Future.wait(list);',
+    '[[await]] s.listen((_) {}).asFuture',
+    '[[await]] ctx.join<Stream<int>>(() async* {\n      await save(12',
+    '[[await]] s.listen((_) {}).cancel',
+  ]);
+
   Future<void> test_round_three() => assertAt(_roundThree, [
     '[[await]] save(2)',
     '[[await]] Future.wait(before)',
@@ -2311,6 +2456,18 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     '50).[[done]]',
     'await [[task]];\n    }\n ',
     '       await [[task]]',
+  ]);
+
+  // Round 1 of the review of task 37.
+  Future<void> test_dropped() => assertAt(_dropped, [
+    'save(1).[[done]]',
+    'save(2).[[done]]',
+    'save(3).[[done]]',
+    '4).[[done]]',
+    '5).[[done]]',
+    '11).[[done]]',
+    '12).[[done]]',
+    '}).[[done]]',
   ]);
 
   Future<void> test_round_three() => assertAt(_roundThree, [

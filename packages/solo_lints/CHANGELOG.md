@@ -18,11 +18,12 @@
   `discarded_outcome` keep quiet on such a wait only where `await_own_queue`
   reports it.
 - `await_own_queue` is quiet on a wait in a function nobody waits for: the
-  action of a dropped `join`, `abandonable` or `uncancellable`,
-  `unawaited(ctx.join(() async {...}))`, a generator given as an action whose
-  stream the body does not hear out, a local function every call of which is
-  dropped, a callback of a timer. The job ends without it, and the rule
-  reported a deadlock. `discarded_outcome` reports the outcome dropped there.
+  action of a dropped `join`, `abandonable` or `uncancellable`, alone or in a
+  group, `unawaited(ctx.join(() async {...}))` or `unawaited([...].wait)`, a
+  generator given as an action whose stream the body does not hear out, a local
+  function every call of which is dropped, a callback of a timer. The job ends
+  without it, and the rule reported a deadlock. `discarded_outcome` reports the
+  outcome dropped there.
 - `stale_emit` sees a body in a lane the same whichever is declared first, when
   bodies start each other as children and give a method to a child: a method
   they all run in a lane runs there too. Before, one order of the declarations
