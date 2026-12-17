@@ -3072,6 +3072,206 @@ ${[for (var i = depth - 1; i >= 1; i--) '    final k$i = c0.child<void>((c$i) as
 }
 ''';
 
+/// The forms of task 42 of the tracker: a wait `await_own_queue` reports by the
+/// reading without the graph, in a cleanup of an action nobody waits for or in
+/// a function that is no body, is left to it by `discarded_outcome`. A form
+/// named `Free` ends, one named `Unknown` the rule does not know; on a real
+/// queue every other one never ends.
+const _readInText =
+    '''
+$_desk
+  Job<void> droppedCleanup() => enqueue<int, void>((ctx) async {
+    unawaited(
+      ctx.join(() async {
+        ctx.onDispose(() async {
+          await save(1).done;
+        });
+      }),
+    );
+    await ctx.pause();
+  });
+
+  Job<void> droppedCleanupReturns() => enqueue<int, void>((ctx) async {
+    unawaited(
+      ctx.join(() async {
+        ctx.onDispose(() async => save(2).done);
+      }),
+    );
+    await ctx.pause();
+  });
+
+  Job<void> literalAwaited(bool flag) => enqueue<int, void>((ctx) async {
+    final saving3 = flag ? save(3).done : save(103).done;
+    await () async {
+      await saving3;
+    }();
+  });
+
+  Job<void> thenAwaited(bool flag) => enqueue<int, void>((ctx) async {
+    final saving4 = flag ? save(4).done : save(104).done;
+    final both = Future<void>.value().then((_) async {
+      await saving4;
+    });
+    await both;
+  });
+
+  Job<void> helperUnknown() => enqueue<int, void>((ctx) async {
+    Future<void> later() async {
+      await save(5).done;
+    }
+
+    await later();
+  });
+
+  Job<void> literalCallUnknown() => enqueue<int, void>((ctx) async {
+    await () async {
+      await save(6).done;
+    }();
+  });
+
+  Job<void> literalReturnsUnknown() => enqueue<int, void>((ctx) async {
+    await () async {
+      return save(7).done;
+    }();
+  });
+
+  Job<void> thenReturnsUnknown() => enqueue<int, void>((ctx) async {
+    await Future<void>.value().then((_) => save(8).done);
+  });
+
+  Job<void> literalStatementFree() => enqueue<int, void>((ctx) async {
+    await () async {
+      save(9).done;
+    }();
+  });
+
+  Job<void> literalDroppedFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving10 = flag ? save(10).done : save(110).done;
+    unawaited(() async {
+      await saving10;
+    }());
+  });
+
+  Job<void> literalValueUnknown() => enqueue<int, void>((ctx) async {
+    await () async {
+      await save(11).value;
+    }();
+  });
+
+  Job<void> cleanupInHelperUnknown() => enqueue<int, void>((ctx) async {
+    void register() {
+      ctx.onDispose(() async {
+        await save(12).done;
+      });
+    }
+
+    register();
+  });
+
+  Job<void> otherFree() => enqueue<int, void>((ctx) async {
+    await () async {
+      await other.save(13).done;
+    }();
+  });
+
+  Job<void> groupInLiteralUnknown() => enqueue<int, void>((ctx) async {
+    await () async {
+      await Future.wait([save(14).done, other.save(15).done]);
+    }();
+  });
+
+  Job<void> mapUnknown() => enqueue<int, void>((ctx) async {
+    await Future.wait([1, 2].map((i) async {
+      await save(16).done;
+    }));
+  });
+
+  Job<void> childInDroppedHolds() => enqueue<int, void>((ctx) async {
+    unawaited(
+      ctx.join(() async {
+        await ctx.run(
+          ctx.child<void>((child) async {
+            final held = child.join(() => save(17).done);
+            await held;
+          }),
+        );
+      }),
+    );
+  });
+
+  Job<void> childInDroppedNames() => enqueue<int, void>((ctx) async {
+    unawaited(
+      ctx.join(() async {
+        await ctx.run(
+          ctx.child<void>((child) async {
+            Future<Object?> finish() => save(18).done;
+            await child.join(finish);
+          }),
+        );
+      }),
+    );
+  });
+
+  Job<void> childInDroppedReturns() => enqueue<int, void>((ctx) async {
+    unawaited(
+      ctx.join(() async {
+        await ctx.run(ctx.child<void>((child) => save(19).done));
+      }),
+    );
+  });
+
+  Job<void> childStatementFree() => enqueue<int, void>((ctx) async {
+    unawaited(
+      ctx.join(() async {
+        await ctx.run(
+          ctx.child<void>((child) async {
+            save(20).done;
+          }),
+        );
+      }),
+    );
+  });
+
+  Job<void> cleanupStatementFree() => enqueue<int, void>((ctx) async {
+    unawaited(
+      ctx.join(() async {
+        ctx.onDispose(() async {
+          save(21).done;
+        });
+      }),
+    );
+  });
+
+  Job<void> cleanupHolds() => enqueue<int, void>((ctx) async {
+    unawaited(
+      ctx.join(() async {
+        ctx.onDispose(() async {
+          final held = save(22).done;
+          await held;
+        });
+      }),
+    );
+  });
+
+  Job<void> cleanupPicks(bool flag) => enqueue<int, void>((ctx) async {
+    unawaited(
+      ctx.join(() async {
+        ctx.onDispose(() async {
+          await (flag ? save(23).done : save(24).done);
+        });
+      }),
+    );
+  });
+
+  Job<void> bothWaysReturns(bool flag) => enqueue<int, void>((ctx) async {
+    final saving27 = flag ? save(27).done : save(127).done;
+    Future<void> later() => saving27;
+    enqueue<int, void>((c) => c.join(later));
+    await ctx.join(later);
+  });
+}
+''';
+
 /// A chain of [depth] groups held in variables, each naming the one before it
 /// twice, the last one dropped: no report, in steps that grow with [depth].
 String _droppedChain(int depth) =>
@@ -3396,6 +3596,21 @@ $_desk
     'await [[saving13]]',
   ]);
 
+  // Task 42.
+  Future<void> test_read_in_text() => assertAt(_readInText, [
+    '[[save(1)]]',
+    '[[save(2)]]',
+    'await [[saving3]]',
+    'await [[saving4]]',
+    '[[save(17)]]',
+    '[[save(18)]]',
+    '[[save(19)]]',
+    'await [[held]];\n        }',
+    '[[save(23)]]',
+    '[[save(24)]]',
+    '=> [[saving27]]',
+  ]);
+
   // Task 28.
   Future<void> test_started() => assertAt(_started, [
     '[[save(2)]]',
@@ -3714,6 +3929,21 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] saving9',
   ]);
 
+  // Task 42.
+  Future<void> test_read_in_text() => assertAt(_readInText, [
+    '[[await]] () async {\n      await savi',
+    '[[await]] b',
+    '[[await]] l',
+    '[[await]] () async {\n      await save(6',
+    '[[await]] () async {\n      r',
+    '[[await]] Future<',
+    '[[await]] () async {\n      s',
+    '[[await]] () async {\n      await save(1',
+    '[[await]] () async {\n      await o',
+    '[[await]] () async {\n      await F',
+    '[[await]] Future.wait([1',
+  ]);
+
   // Task 28.
   Future<void> test_started() => assertAt(_started, [
     '[[await]] saving1.',
@@ -3843,7 +4073,6 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'save(7).[[done]]',
     'await [[task]];\n    }\n\n    unawaited(later());\n  }',
     'await [[task]];\n    });\n  });\n\n  Job<void> c',
-    'await [[task]];\n    }))',
     'await [[task]];\n    }\n\n    Future<void> outer() => later();\n    u',
     'await [[task]];\n    }\n\n    unawaited(w',
     'await [[task]];\n    };',
@@ -3851,7 +4080,6 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     '38).[[done]]',
     '39).[[done]]',
     '40).[[done]]',
-    'await [[task]];\n    });\n  });\n\n  Job<void> g',
     '47).[[done]]',
     '50).[[done]]',
     'await [[task]];\n    }\n ',
@@ -3879,8 +4107,6 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'await [[saving15]];\n    }',
     'await [[saving15]];\n      }),\n    );\n   ',
     'await [[saving15]];\n      }),\n    );\n  }',
-    'await [[saving16]]',
-    'await [[saving17]]',
     'await [[saving22]]',
     'await [[saving23]]',
   ]);
@@ -3907,6 +4133,21 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'await [[saving9]]',
     'await [[saving14]]',
     'await [[saving15]]',
+  ]);
+
+  // Task 42.
+  Future<void> test_read_in_text() => assertAt(_readInText, [
+    'save(5).[[done]]',
+    'save(6).[[done]]',
+    '[[() async {\n      return save(7).done;\n    }()]]',
+    '[[Future<void>.value().then((_) => save(8).done)]]',
+    'save(9).[[done]]',
+    'await [[saving10]]',
+    '12).[[done]]',
+    '13).[[done]]',
+    '16).[[done]]',
+    '20).[[done]]',
+    '21).[[done]]',
   ]);
 
   // Task 28.

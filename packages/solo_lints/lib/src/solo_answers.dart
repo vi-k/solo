@@ -28,18 +28,18 @@ final class SoloAnswers extends PluginOnTop {
   ///
   /// The graph of the unit adds waits in functions given by a closed local
   /// name and in literals under them, as `await_own_queue` adds them
-  /// (`runningOf`). Where the core rules asked before, the answer is the one
-  /// without the graph or the one with it; where they ask only now, about a
-  /// `done` another function returns or one out of any body, it is the one
-  /// the graph adds. A waiting call or a call of a body that hands back what
-  /// a function given by its name returns, `await ctx.join(finish)` or a
-  /// final variable that holds it, is silenced when each value the function
-  /// returns is, or is such a call itself: `await_own_queue` reports the
-  /// value.
+  /// ([graphRunOf]). The answer is the one without the graph or the one with
+  /// it where `await_own_queue` reads the wait both ways, and the one the
+  /// graph adds for a `done` another function returns.
+  ///
+  /// A waiting call or a call of a body that hands back what a function given
+  /// by its name returns, `await ctx.join(finish)` or a final variable that
+  /// holds it, is silenced when each value the function returns is, or is
+  /// such a call itself: `await_own_queue` reports the value.
   @override
   bool silencesWait(Expression waited, {required bool awaited}) {
     if (!awaited || nobodyWaitsAt(waited)) return false;
-    return _silences(waited, {}, site: waited, inText: _askedBefore(waited)) ||
+    return _silences(waited, {}, site: waited, inText: _readInText(waited)) ||
         _handsBack(waited, {});
   }
 
@@ -49,19 +49,17 @@ final class SoloAnswers extends PluginOnTop {
   bool waitNeverEnds(Expression dropped) =>
       silencesWait(dropped, awaited: true);
 
-  /// Whether the core rules asked about [waited] before the graph: a wait or
-  /// a statement in a job body, or a value a body, or a cleanup or an action
-  /// written right there, returns.
-  static bool _askedBefore(Expression waited) {
+  /// Whether `await_own_queue` reads [waited] without the graph too, once it
+  /// is awaited there: an `await` anywhere, and a value returned by a body, by
+  /// a cleanup or an action written right there, or by a function the graph
+  /// knows.
+  static bool _readInText(Expression waited) {
     AstNode at = waited;
     while (at.parent is ParenthesizedExpression ||
         at.parent is AwaitExpression) {
       at = at.parent!;
     }
     final parent = at.parent;
-    if (parent is ExpressionStatement) {
-      return bodyContextAround(parent, wildcard: true) != null;
-    }
     final body = switch (parent) {
       final ExpressionFunctionBody body => body,
       final ReturnStatement statement =>
@@ -73,7 +71,8 @@ final class SoloAnswers extends PluginOnTop {
       final FunctionExpression function =>
         jobContextOf(function, wildcard: true) != null ||
             waitingContext(function) != null ||
-            cleanupContext(function) != null,
+            cleanupContext(function) != null ||
+            graphRunOf(function.body) != null,
       final MethodDeclaration method =>
         jobContextOfMethod(method, wildcard: true) != null,
       _ => false,
@@ -87,8 +86,7 @@ final class SoloAnswers extends PluginOnTop {
   ///
   /// [site] is where the wait is, which the graph of the unit judges a future
   /// written elsewhere by, as `await_own_queue` does. [inText] is whether the
-  /// reading without the graph takes [waited], as there; it answers only where
-  /// the core rules asked before the graph.
+  /// reading without the graph takes [waited], as there.
   static bool _silences(
     Expression waited,
     Set<Object> seen, {
@@ -212,7 +210,7 @@ final class SoloAnswers extends PluginOnTop {
                 returned,
                 {},
                 site: returned,
-                inText: _askedBefore(returned),
+                inText: _readInText(returned),
               ) ||
               _handsBack(returned, answers);
         });

@@ -26,6 +26,10 @@
   the file shows them started; one never started, held in a field or handed on
   is left alone. So is a held condition of the parent waited for in a function
   it gives by its name to other jobs alone.
+- `bare_await` and `discarded_outcome` leave every wait `await_own_queue`
+  reports to it: one in a cleanup of an action nobody waits for and one for a
+  held condition in a function that is no body, `await () async {...}()`, got
+  two warnings.
 - `discarded_outcome` advises no wait on an outcome of the own queue, lane or
   pool dropped in a body queued there, `save().done;`: it advises to leave
   `done` unread or to call `ignoreFailure()`. It advised to await `value`, a

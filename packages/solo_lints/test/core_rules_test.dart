@@ -707,6 +707,13 @@ final class Desk extends Solo<int> {
     save().done.then((o) => o);
     ctx.join(() => save().done);
     ctx.join(() => other.save().done);
+    unawaited(
+      ctx.join(() async {
+        ctx.onDispose(() async {
+          save().done; // The job waits for this cleanup. Task 42.
+        });
+      }),
+    );
   });
 }
 ''';
@@ -717,6 +724,7 @@ final class Desk extends Solo<int> {
         ('save().done;', noWait),
         ('save().done));', value),
         ('other.save().done;', value),
+        ('save().done; // The', noWait),
       ])
         lint(
           code.indexOf(at) + at.indexOf('done'),
