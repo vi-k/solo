@@ -39,6 +39,10 @@ decision N”.
   that place in the code, is forbidden and reported by another rule, is a
   defect, Minor (2026-12-16): the user follows the advice and trades one
   warning for another, or for a deadlock.
+- A README of a package that says a rule keeps quiet where it reports, or
+  reports where it keeps quiet, while the rule itself behaves right, is a
+  defect, Minor (2026-12-17): the README is the contract of the rule with its
+  user, as the dartdoc is with the author of a plugin.
 
 ## Not a defect
 
