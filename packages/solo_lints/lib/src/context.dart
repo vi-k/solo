@@ -895,6 +895,16 @@ Expression _wholeName(SimpleIdentifier use) => switch (use.parent) {
   _ => use,
 };
 
+/// [method] as [queuedBodyOf] gives it, when it assigns to its context,
+/// `ctx = parent;`: its own waits are the queue's, but what its context names
+/// is not known.
+({Element ctx, Element? lane})? queuedAssigning(MethodDeclaration method) {
+  final around = controllerAround(method.body);
+  if (!isSolo(around) && !isSoloController(around)) return null;
+  final ctx = jobContextOfMethod(method, wildcard: true, assigned: true);
+  return ctx == null ? null : _queuedByName(method, ctx);
+}
+
 /// The calls the name of [method] is given to in its file, `step`,
 /// `this.step` or `step<int>`; `null` when a place names it otherwise, on
 /// another object or by `super` included, or when no place names it.

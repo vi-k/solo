@@ -100,12 +100,13 @@ bool takesCancelled(DartType? type) {
 ///
 /// A parameter named `_` is given only with [wildcard]: such a body cannot
 /// call on its context, but its waits are a job's all the same. One the body
-/// assigns to, `ctx = parent;`, is not given: its name may stand for the
-/// context of another job.
+/// assigns to, `ctx = parent;`, is given only with [assigned]: its name may
+/// stand for the context of another job, but the body is a job's all the same.
 FormalParameterElement? jobContextOf(
   FunctionExpression node, {
   bool wildcard = false,
-}) => _contextIn(node.parameters, wildcard: wildcard);
+  bool assigned = false,
+}) => _contextIn(node.parameters, wildcard: wildcard, assigned: assigned);
 
 /// The context of [node] when it is a method that is a job body: its first
 /// parameter, if that is typed `JobContext` or a subtype.
@@ -114,12 +115,17 @@ FormalParameterElement? jobContextOf(
 /// function declared at the top level does for [jobContextOf]. A method whose
 /// context may be `null` is not a body: a body is always handed one. A
 /// context named `_` is given only with [wildcard], and one the body assigns
-/// to is not given, as for [jobContextOf].
+/// to only with [assigned], as for [jobContextOf].
 FormalParameterElement? jobContextOfMethod(
   MethodDeclaration node, {
   bool wildcard = false,
+  bool assigned = false,
 }) {
-  final ctx = _contextIn(node.parameters, wildcard: wildcard);
+  final ctx = _contextIn(
+    node.parameters,
+    wildcard: wildcard,
+    assigned: assigned,
+  );
   return ctx != null && !isNullable(ctx.type) ? ctx : null;
 }
 
@@ -130,6 +136,7 @@ bool isNullable(DartType type) =>
 FormalParameterElement? _contextIn(
   FormalParameterList? list, {
   required bool wildcard,
+  required bool assigned,
 }) {
   final parameters = list?.parameters;
   if (parameters == null || parameters.isEmpty) return null;
@@ -137,41 +144,53 @@ FormalParameterElement? _contextIn(
   if (!wildcard && parameters.first.name?.lexeme == '_') return null;
   final element = parameters.first.declaredFragment?.element;
   if (element == null || !isJobContext(element.type)) return null;
-  return _isAssigned(element, list!) ? null : element;
+  return !assigned && _isAssigned(element, list!) ? null : element;
 }
 
 /// Whether the function of [list] assigns to its parameter [parameter].
 bool _isAssigned(FormalParameterElement parameter, FormalParameterList list) =>
-    _assigned[list] ??= () {
-      final finder = _AssignmentFinder(parameter);
+    (_written[list] ??= () {
+      final finder = _WriteFinder();
       list.parent?.accept(finder);
       return finder.found;
-    }();
+    }()).contains(parameter);
 
-/// The answers of [_isAssigned] by the list of parameters.
-final _assigned = Expando<bool>();
+/// What the function of a list of parameters writes, by that list.
+final _written = Expando<Set<Element>>();
 
-class _AssignmentFinder extends RecursiveAstVisitor<void> {
-  final Element element;
+class _WriteFinder extends RecursiveAstVisitor<void> {
+  final found = <Element>{};
 
-  bool found = false;
-
-  _AssignmentFinder(this.element);
+  void _add(Element? element) {
+    if (element != null) found.add(element);
+  }
 
   @override
   void visitAssignmentExpression(AssignmentExpression node) {
-    if (node.writeElement == element) found = true;
+    _add(node.writeElement);
     super.visitAssignmentExpression(node);
   }
 
+  /// `++ctx`, with an operator `+` of the user's own.
   @override
-  void visitAssignedVariablePattern(AssignedVariablePattern node) {
-    if (node.element == element) found = true;
+  void visitPrefixExpression(PrefixExpression node) {
+    _add(node.writeElement);
+    super.visitPrefixExpression(node);
   }
 
   @override
+  void visitPostfixExpression(PostfixExpression node) {
+    _add(node.writeElement);
+    super.visitPostfixExpression(node);
+  }
+
+  @override
+  void visitAssignedVariablePattern(AssignedVariablePattern node) =>
+      _add(node.element);
+
+  @override
   void visitForEachPartsWithIdentifier(ForEachPartsWithIdentifier node) {
-    if (node.identifier.element == element) found = true;
+    _add(node.identifier.element);
     super.visitForEachPartsWithIdentifier(node);
   }
 }
@@ -180,7 +199,9 @@ class _AssignmentFinder extends RecursiveAstVisitor<void> {
 /// `JobContext` or a subtype, otherwise `null`.
 ///
 /// A final local variable that holds another name of a context,
-/// `final own = child;`, names that context.
+/// `final own = child;`, names that context. A parameter its function assigns
+/// to, `ctx = parent;`, names none: it may stand for the context of another
+/// job.
 Element? contextNamed(Expression? target) {
   if (target is! SimpleIdentifier || !isJobContext(target.staticType)) {
     return null;
@@ -194,7 +215,26 @@ Element? contextNamed(Expression? target) {
     if (value is! SimpleIdentifier || !isJobContext(value.staticType)) break;
     element = value.element;
   }
-  return element;
+  return element is FormalParameterElement && _isAssignedAround(element, target)
+      ? null
+      : element;
+}
+
+/// Whether the function around [use] that declares [parameter] assigns to it.
+bool _isAssignedAround(FormalParameterElement parameter, AstNode use) {
+  for (AstNode? at = use; at != null; at = at.parent) {
+    final list = switch (at) {
+      FunctionExpression() => at.parameters,
+      MethodDeclaration() => at.parameters,
+      ConstructorDeclaration() => at.parameters,
+      _ => null,
+    };
+    final declares = list?.parameters.any(
+      (declared) => declared.declaredFragment?.element == parameter,
+    );
+    if (declares ?? false) return _isAssigned(parameter, list!);
+  }
+  return false;
 }
 
 /// The initializer of the local variable [variable], declared in [root].
@@ -429,7 +469,8 @@ Element? waitingContext(Expression node) {
 /// where a checkpoint throws `StateError`, or in a function that runs on its
 /// own: unattended work, a listener, a timer.
 ///
-/// A context named `_` is given only with [wildcard].
+/// A context named `_` is given only with [wildcard]. In a body that assigns
+/// to its context there is none, whatever body is around it.
 Element? bodyContextAround(AstNode node, {bool wildcard = false}) {
   for (var at = node.parent; at != null; at = at.parent) {
     if (at is MethodDeclaration) {
@@ -439,6 +480,7 @@ Element? bodyContextAround(AstNode node, {bool wildcard = false}) {
     if (cleanupContext(at) != null) return null;
     final ctx = jobContextOf(at, wildcard: wildcard);
     if (ctx != null) return ctx;
+    if (jobContextOf(at, assigned: true) != null) return null;
     // A local function runs when the body calls it, and the action of a
     // waiting call while the body waits for it.
     if (at.parent is! FunctionDeclaration && waitingContext(at) == null) {

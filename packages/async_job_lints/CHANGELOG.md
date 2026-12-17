@@ -1,8 +1,12 @@
 ## Unreleased
 
-- The rules leave alone a body that assigns to its context, `ctx = parent;`:
-  the name may stand for the context of another job. They took it for the
-  context of the body.
+- A body that assigns to its context, `ctx = parent;`, has no context for the
+  rules: the name may stand for the context of another job, and what goes
+  through it is left alone. They took it for the context of the body.
+  `contextNamed` gives `null` for such a parameter, `jobContextOf` and
+  `jobContextOfMethod` give it with `assigned:`, and `discarded_outcome`, which
+  reports in such a body all the same, asks the plugin on top there as in one
+  that names its context `_`.
 - `discarded_outcome` asks the plugin on top about every place it would report
   a dropped outcome: `silencesWait` about a `done` dropped in a body that names
   its context, `silencesOutcome` about one dropped anywhere else, in a body

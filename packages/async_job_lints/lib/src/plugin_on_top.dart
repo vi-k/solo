@@ -27,9 +27,9 @@ base class PluginOnTop {
   /// expression that stands there.
   ///
   /// `discarded_outcome` asks about a `done` that is a statement of its own
-  /// where the nearest context around is named, with [awaited] `false` when
-  /// nothing awaits it; everywhere else it asks [silencesOutcome], which
-  /// lists the places.
+  /// where the nearest context around is named and the body does not assign to
+  /// it, with [awaited] `false` when nothing awaits it; everywhere else it asks
+  /// [silencesOutcome], which lists the places.
   bool silencesWait(Expression waited, {required bool awaited}) => false;
 
   /// Whether `discarded_outcome` keeps quiet on the `done` [waited] that a
@@ -39,8 +39,9 @@ base class PluginOnTop {
   ///
   /// - a statement of its own in a body that names its context: it asks
   ///   [silencesWait], with [awaited] whether it is awaited;
-  /// - a statement of its own in a body whose context is `_`, or out of any
-  ///   body: it asks this, with [awaited] whether it is awaited;
+  /// - a statement of its own in a body whose context is `_` or that assigns
+  ///   to its context, `ctx = parent;`, or out of any body: it asks this, with
+  ///   [awaited] whether it is awaited;
   /// - returned by a function, a body, a cleanup, an action or any other
   ///   function, given by its name or written right there, in a body or out
   ///   of any: it asks this, with [awaited] `true`.

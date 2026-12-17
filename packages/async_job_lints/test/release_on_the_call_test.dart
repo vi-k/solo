@@ -39,6 +39,23 @@ final job = Job<void>((ctx) async {
     ['ctx.onDispose(db.close)'],
   );
 
+  // The release is the parent's: on the call it would be the child's. Round 1
+  // of the review of task 38.
+  Future<void> test_context_assigned_to() => assertAt('''
+$_core
+final job = Job<void>((parent) async {
+  await parent.run(
+    parent.child<void>((ctx) async {
+      final db = await ctx.join(() {
+        ctx = parent;
+        return Database.open();
+      });
+      ctx.onDispose(db.close);
+    }),
+  );
+});
+''', []);
+
   Future<void> test_release_on_the_call() => assertAt('''
 $_core
 final job = Job<void>((ctx) async {

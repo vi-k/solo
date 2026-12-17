@@ -171,20 +171,21 @@ declared in another file (a superclass there or another part of the library), a
 job from a field or a parameter, a body of a child written right there or a
 handler of an accumulator, the rule is quiet. A body that names its context
 `_` is a body all the same; one that assigns to its context, `ctx = parent;`,
-is left alone, since the name may stand for the context of another job. A job
-of the own queue held in a final local variable, `final job = sync(item);` and
-later `job.value`, or its future, `final outcome = sync(item).done;` and later
-`await outcome`, is a wait all the same, and so are the futures of
-`Future.wait([...])` and of a list or record before `.wait`, an element
-`?future` among them; the rule reports such a wait at the wait. The group, the
-list or the record may be held in a final local variable of the body,
-`final both = Future.wait([...]);` and later `await both`, also under a second
-name, `final b = both;`, and the rule reports the wait for it once, at the
-wait. A list counts only when the wait is the one place each of its names is
-named. A job or a future held in a variable counts only where it is made within
-the waiting job: in the text of the waiting body, its actions and cleanup, or
-of a body that runs the waiting one right there as a child,
-`ctx.child((child) async {...})`,
+runs in the queue too, but what it gives to that context, a cleanup, a child or
+an action, is not seen, since the name may stand for the context of another
+job. A job of the own queue held in a final local variable,
+`final job = sync(item);` and later `job.value`, or its future,
+`final outcome = sync(item).done;` and later `await outcome`, is a wait all the
+same, and so are the futures of `Future.wait([...])` and of a list or record
+before `.wait`, an element `?future` among them; the rule reports such a wait
+at the wait. The group, the list or the record may be held in a final local
+variable of the body, `final both = Future.wait([...]);` and later
+`await both`, also under a second name, `final b = both;`, and the rule reports
+the wait for it once, at the wait. A list counts only when the wait is the one
+place each of its names is named. A job or a future held in a variable counts
+only where it is made within the waiting job: in the text of the waiting body,
+its actions and cleanup, or of a body that runs the waiting one right there as
+a child, `ctx.child((child) async {...})`,
 `ctx.each(stream, (child, event) async {...})` or
 `ctx.run(job((child) async {...}))` with `job` of the controller or of its
 lane. One made anywhere else may be made before the body is queued, and the
@@ -312,10 +313,12 @@ the job suspends and is not reported. A read in the `emit` itself,
 own message: await into a local variable before the `emit`, and read
 `ctx.state` in the `emit` after it.
 
-A `Solo` has no other lane, and the rule is quiet there. It is a heuristic, and
-a lint rather than a warning: a copy written back on purpose looks the same to
-it, and so does a part read before the wait and applied to the fresh state
-after it: `final pending = ctx.state.pending;` before the wait and
+A `Solo` has no other lane, and the rule is quiet there, as it is in a body
+that assigns to its context, `ctx = parent;`: the name may stand for the
+context of another job. It is a heuristic, and a lint rather than a warning: a
+copy written back on purpose looks the same to it, and so does a part read
+before the wait and applied to the fresh state after it:
+`final pending = ctx.state.pending;` before the wait and
 `ctx.emit(pending.applyTo(ctx.state))` after it are reported, so read
 `ctx.state.pending` after the wait as well. It does not see the answer of a
 server written whole, `ctx.emit(await ctx.abandonable(api.fetchFeed))`, which

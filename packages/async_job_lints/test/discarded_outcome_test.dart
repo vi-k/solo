@@ -718,6 +718,34 @@ final job = Job<void>((_) async {
 ''',
     ['=> await own().[[done]]', '  await own().[[done]];\n});'],
   );
+
+  // A body that assigns to its context is asked about apart, whatever the body
+  // around names its own. Round 1 of the review of task 38.
+  Future<void> test_context_assigned_to() => assertAt(
+    '''
+$deskApi
+Job<void> unnamed(JobContext other) => Job<void>((_) async {
+  Future<void> step(JobContext ctx) async {
+    await own().done;
+    ctx = other;
+    ctx.check();
+  }
+
+  await Job<void>(step).value;
+});
+
+Job<void> named(JobContext other) => Job<void>((outer) async {
+  Future<void> step(JobContext ctx) async {
+    await own().done;
+    ctx = other;
+    ctx.check();
+  }
+
+  await Job<void>(step).value;
+});
+''',
+    ['own().[[done]]', 'own().[[done]]'],
+  );
 }
 
 /// What [DiscardedOutcome] asks the plugin on top.

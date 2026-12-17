@@ -38,6 +38,22 @@ class CtxInCleanupTest extends RuleTest {
   @override
   AbstractAnalysisRule get underTest => CtxInCleanup();
 
+  // The cleanup of the child checks the parent, which runs. Round 1 of the
+  // review of task 38.
+  Future<void> test_context_assigned_to() => assertAt('''
+$_core
+final job = Job<void>((parent) async {
+  await parent.run(
+    parent.child<void>((ctx) async {
+      ctx.onDispose(() {
+        ctx.check();
+      });
+      ctx = parent;
+    }),
+  );
+});
+''', []);
+
   Future<void> test_join_in_on_dispose() => assertAt(
     '''
 $_core

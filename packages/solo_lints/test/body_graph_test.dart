@@ -1351,6 +1351,47 @@ $_desk
     ctx.onDispose(() => save(6).done);
     own.state;
   });
+
+  Future<void> _step(SoloContext<int, int> ctx) async {
+    ctx = shared;
+    await save(7).done;
+  }
+
+  Job<void> method() => other.enqueue<int, void>((parent) async {
+    shared = parent;
+    await enqueue<int, void>(_step).value;
+  });
+
+  Job<void> literal() => other.enqueue<int, void>((parent) async {
+    await enqueue<int, void>((ctx) async {
+      ctx = parent;
+      await save(8).done;
+    }).value;
+  });
+
+  Job<void> incrementedFree() => other.enqueue<int, void>((parent) async {
+    shared = parent;
+    await enqueue<int, void>((ctx) async {
+      ctx++;
+      ctx.onDispose(() => save(9).done);
+    }).value;
+  });
+
+  Job<void> decrementedFree() => other.enqueue<int, void>((parent) async {
+    shared = parent;
+    await enqueue<int, void>((ctx) async {
+      --ctx;
+      ctx.onDispose(() => save(10).done);
+    }).value;
+  });
+}
+
+late SoloContext<int, int> shared;
+
+extension on SoloContext<int, int> {
+  SoloContext<int, int> operator +(int _) => shared;
+
+  SoloContext<int, int> operator -(int _) => shared;
 }
 ''';
 
@@ -2144,7 +2185,8 @@ class BodyGraphTest extends RuleTest {
     '=> [[save(15)]]',
   ]);
 
-  Future<void> test_assigned() => assertAt(_assigned, ['[[save(6)]]']);
+  Future<void> test_assigned() =>
+      assertAt(_assigned, ['[[save(6)]]', '[[save(7)]]', '[[save(8)]]']);
 
   Future<void> test_alive() => assertAt(_alive, [
     'await [[group]]',
@@ -2421,6 +2463,10 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] enqueue<int, void>(s',
     '[[await]] enqueue<int, void>((ctx) async {\n      ctx = parent;\n      a',
     '[[await]] save(5',
+    '[[await]] enqueue<int, void>(_',
+    '[[await]] enqueue<int, void>((ctx) async {\n      ctx = parent;\n      a',
+    '[[await]] enqueue<int, void>((ctx) async {\n      ctx+',
+    '[[await]] enqueue<int, void>((ctx) async {\n      --',
   ]);
 
   Future<void> test_alive() =>
@@ -2559,6 +2605,8 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     '3).[[done]]',
     '4).[[done]]',
     '5).[[done]]',
+    '9).[[done]]',
+    '10).[[done]]',
   ]);
 
   Future<void> test_alive() => assertAt(_alive, [

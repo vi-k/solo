@@ -151,7 +151,7 @@ final class _BodyGraph {
   GraphRun? runOf(AstNode function) {
     if (function is FunctionExpression) return _runs[function];
     final known = function is MethodDeclaration
-        ? queuedBodyOf(function.body)
+        ? queuedBodyOf(function.body) ?? queuedAssigning(function)
         : null;
     return known == null ? null : (lane: known.lane, cleanup: false);
   }

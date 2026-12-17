@@ -111,6 +111,10 @@ checks.
 | `discarded_outcome` | warning | an outcome of `done` that is awaited and dropped |
 | `outcome_after_await` | warning | the first read of a job's result that comes after a wait |
 
+A job body that assigns to its context, `ctx = parent;`, has no context for the
+rules: the name may stand for the context of another job, and what goes through
+it is left alone. `discarded_outcome` reports there all the same.
+
 ### ctx_in_cleanup
 
 ```dart

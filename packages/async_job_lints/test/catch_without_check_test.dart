@@ -61,6 +61,28 @@ $_solo
     ['on [[Object]] catch'],
   );
 
+  // The body around is another job's, and so is its context. Round 1 of the
+  // review of task 38.
+  Future<void> test_context_assigned_to_in_a_local_body() => assertAt('''
+import 'package:async_job/async_job.dart';
+
+$_hardware
+final job = Job<void>((parent) async {
+  Future<void> step(JobContext ctx) async {
+    try {
+      await ctx.join(hw.open);
+    } on Object {
+      ctx.check();
+      await hw.reset();
+    }
+    ctx = parent;
+    ctx.check();
+  }
+
+  await parent.run(parent.child<void>(step));
+});
+''', []);
+
   // A method whose first parameter is the context is a body too.
   Future<void> test_method_body() => assertAt(
     '''
