@@ -66,3 +66,7 @@ decision N”.
   `package:lints` already flags, such as `control_flow_in_finally` for a
   `return` in `finally` that overrides the one in `try` (2026-12-16). Such code
   is wrong already, and the rules do not follow which `return` wins.
+- A false report of `await_own_queue` on a cleanup the body itself always takes
+  back before it could run, `remove()` in a `finally` over the whole body
+  (2026-12-17). Such a registration does nothing, and silence at any `remove()`
+  would lose the deadlock of a cleanup taken back only on success.
