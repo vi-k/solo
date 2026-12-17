@@ -37,9 +37,10 @@
   variable of the same function, a list only where the wait is the one place
   its variable is named, `.wait` on a name, an element `?future`, and an
   `eagerError` given by a constant `false`; a variable holding another such
-  variable, `final b = a;`, is followed to the group. `bare_await` asks the
-  plugin on top about the futures of such groups one by one, about a final
-  variable named again only once for each type it is read with.
+  variable, `final b = a;`, is followed to the group. With `anywhere: true` the
+  variable may be one of a function around. `bare_await` asks the plugin on top
+  about the futures of such groups one by one, about a final variable named
+  again only once for each type it is read with.
 - `catch_without_check` sees a getter read in a cascade or with `?.` in the try
   block, and takes a catch that begins with `ctx.state++` or a compound
   assignment of a getter the plugin on top names for one that asks the job; a

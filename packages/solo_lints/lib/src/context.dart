@@ -245,20 +245,16 @@ Expression? heldValue(SimpleIdentifier name) {
   return value;
 }
 
-/// The futures a group held in a final local variable [waited] waits for
-/// together, when `waitedTogether` leaves it alone because another function
-/// makes it: a group of the parent waited for in its child, say.
+/// The futures [waited] waits for together, when `waitedTogether` leaves it
+/// alone because another function holds them: a group of the parent waited
+/// for in its child, or a list or a record of the parent the child groups.
 ///
 /// Where the group is made does not tell whose its futures are: each of them
 /// is asked about by itself ([ownWaitByGraph]). Empty for anything else.
-List<Expression> heldGroupOf(Expression waited) {
-  final node = waited.unParenthesized;
-  if (node is! SimpleIdentifier || waitedTogether(node).isNotEmpty) {
-    return const [];
-  }
-  final value = heldValue(node);
-  return value == null ? const [] : waitedTogether(value);
-}
+List<Expression> heldGroupOf(Expression waited) =>
+    waitedTogether(waited).isEmpty
+    ? waitedTogether(waited, anywhere: true)
+    : const [];
 
 /// The condition a final local variable [waited] holds, `final task = flag ?
 /// sync(1).done : sync(2).done;` and then `await task`: each of its branches

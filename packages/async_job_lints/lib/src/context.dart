@@ -480,10 +480,16 @@ Expression? finalLocalValue(SimpleIdentifier node) {
 /// variable is named, so nothing could change it; a future or a record
 /// cannot change. The futures given are then those of the declaration, not
 /// parts of [waited].
-List<Expression> waitedTogether(Expression waited) {
+///
+/// With [anywhere] the variable may be one of a function around too: a list
+/// the body makes and a child of it waits for, say. The function that makes
+/// the futures is then not the one that waits for them.
+List<Expression> waitedTogether(Expression waited, {bool anywhere = false}) {
+  Expression? heldBy(SimpleIdentifier name) =>
+      _heldValue(name, anywhere: anywhere);
   var node = waited.unParenthesized;
   if (node is SimpleIdentifier) {
-    final held = _heldValue(node);
+    final held = heldBy(node);
     if (held == null) return const [];
     node = held;
   }
@@ -493,7 +499,7 @@ List<Expression> waitedTogether(Expression waited) {
     final eager = namedValue(node.argumentList, 'eagerError');
     if (eager != null && !_isConstantFalse(eager)) return const [];
     var list = firstPositional(node.argumentList)?.unParenthesized;
-    if (list is SimpleIdentifier) list = _heldValue(list);
+    if (list is SimpleIdentifier) list = heldBy(list);
     return list is ListLiteral ? _expressionsOf(list.elements) : const [];
   }
   final (target, name) = switch (node) {
@@ -510,7 +516,7 @@ List<Expression> waitedTogether(Expression waited) {
   // `.wait` of a list or record: the extension of dart:async waits for every
   // element, and an extension of another library for what it says.
   if (name != 'wait' || !_ofDartAsync(node)) return const [];
-  final value = target is SimpleIdentifier ? _heldValue(target) : target;
+  final value = target is SimpleIdentifier ? heldBy(target) : target;
   if (value is ListLiteral) return _expressionsOf(value.elements);
   if (value is RecordLiteral) {
     final List<AstNode> fields = value.fields;
@@ -521,16 +527,17 @@ List<Expression> waitedTogether(Expression waited) {
 
 /// The value the final local variable [name] names holds, through a chain
 /// of such variables, `final b = a;`, when each is declared before in the
-/// same function and, for a literal list, each name of the chain is named in
-/// one place only.
-Expression? _heldValue(SimpleIdentifier name) {
-  final body = name.thisOrAncestorOfType<FunctionBody>();
+/// same function, or [anywhere] around, and, for a literal list, each name of
+/// the chain is named in one place only.
+Expression? _heldValue(SimpleIdentifier name, {required bool anywhere}) {
+  final body = anywhere ? name.root : name.thisOrAncestorOfType<FunctionBody>();
   if (body == null) return null;
   final chain = <Element>[];
   Expression? value;
   for (SimpleIdentifier? at = name; at != null;) {
     value = finalLocalValue(at)?.unParenthesized;
-    if (value == null || value.thisOrAncestorOfType<FunctionBody>() != body) {
+    if (value == null ||
+        !anywhere && value.thisOrAncestorOfType<FunctionBody>() != body) {
       return null;
     }
     chain.add(at.element!);

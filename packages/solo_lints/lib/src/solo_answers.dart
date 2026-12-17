@@ -125,12 +125,13 @@ final class SoloAnswers extends PluginOnTop {
     );
   }
 
-  /// Whether [waited] hands back what a function given by a closed name
-  /// returns, a condition picking such names included, and each value each
-  /// of them returns is silenced or hands back so in turn. A condition of
-  /// such calls hands back when each of them does. [answers] holds the names
-  /// and the conditions answered, so one met again on another way is answered
-  /// once, and `null` for one still being answered, so a ring ends.
+  /// Whether [waited] hands back what a function given by a closed name or
+  /// written right there returns, a condition picking such functions included,
+  /// and each value each of them returns is silenced or hands back so in turn.
+  /// A condition of such calls hands back when each of them does. [answers]
+  /// holds the functions and the conditions answered, so one met again on
+  /// another way is answered once, and `null` for one still being answered, so
+  /// a ring ends.
   static bool _handsBack(Expression waited, Map<Object, bool?> answers) {
     var node = waited.unParenthesized;
     if (node is SimpleIdentifier) {
@@ -155,51 +156,55 @@ final class SoloAnswers extends PluginOnTop {
       FunctionExpressionInvocation(:final function) => function.unParenthesized,
       _ => null,
     };
-    final names = <SimpleIdentifier>[];
+    final functions = <FunctionExpression>{};
     return given != null &&
-        _namesPicked(given, names) &&
-        names.every((name) => _nameHandsBack(name, answers));
+        _functionsPicked(given, functions) &&
+        functions.every((function) => _returnsBack(function, answers));
   }
 
-  /// Adds to [names] the names [given] is or picks by a condition; `false`
-  /// when it picks anything else.
-  static bool _namesPicked(Expression given, List<SimpleIdentifier> names) {
-    final node = given.unParenthesized;
-    if (node is SimpleIdentifier) {
-      names.add(node);
-      return true;
+  /// Adds to [functions] those [given] is, names or picks by a condition,
+  /// with type arguments or without; `false` when it gives anything else.
+  static bool _functionsPicked(
+    Expression given,
+    Set<FunctionExpression> functions,
+  ) {
+    switch (given.unParenthesized) {
+      case final FunctionExpression literal:
+        functions.add(literal);
+        return true;
+      case final SimpleIdentifier name:
+        final named = functionsNamed(name);
+        functions.addAll(named);
+        return named.isNotEmpty;
+      case FunctionReference(:final function):
+        return _functionsPicked(function, functions);
+      case ConditionalExpression(:final thenExpression, :final elseExpression):
+        return _functionsPicked(thenExpression, functions) &&
+            _functionsPicked(elseExpression, functions);
+      default:
+        return false;
     }
-    return node is ConditionalExpression &&
-        _namesPicked(node.thenExpression, names) &&
-        _namesPicked(node.elseExpression, names);
   }
 
-  /// Whether each function the closed name [given] holds returns only
-  /// values silenced or handing back so, as [_handsBack] asks.
-  static bool _nameHandsBack(
-    SimpleIdentifier given,
+  /// Whether [function] returns only values silenced or handing back so, as
+  /// [_handsBack] asks.
+  static bool _returnsBack(
+    FunctionExpression function,
     Map<Object, bool?> answers,
   ) {
-    final name = given.element;
-    if (name == null) return false;
-    if (answers.containsKey(name)) return answers[name] ?? false;
-    answers[name] = null;
-    final functions = functionsNamed(given);
-    final answer =
-        functions.isNotEmpty &&
-        functions.every((function) {
-          final values = returnedValues(function.body);
-          return values.isNotEmpty &&
-              values.every((value) {
-                var returned = value.unParenthesized;
-                if (returned is AwaitExpression) {
-                  returned = returned.expression.unParenthesized;
-                }
-                return _silences(returned, {}, site: returned, inText: false) ||
-                    _handsBack(returned, answers);
-              });
+    if (answers.containsKey(function)) return answers[function] ?? false;
+    answers[function] = null;
+    final values = returnedValues(function.body);
+    return answers[function] =
+        values.isNotEmpty &&
+        values.every((value) {
+          var returned = value.unParenthesized;
+          if (returned is AwaitExpression) {
+            returned = returned.expression.unParenthesized;
+          }
+          return _silences(returned, {}, site: returned, inText: false) ||
+              _handsBack(returned, answers);
         });
-    return answers[name] = answer;
   }
 
   /// `emit`, `state` and `stateAs` of a `SoloContext`; a `state` declared

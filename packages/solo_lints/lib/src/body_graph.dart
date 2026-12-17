@@ -229,6 +229,13 @@ final class _BodyGraph {
     return found;
   }
 
+  /// The function [write] gives a variable: itself, or the one it gives type
+  /// arguments to, `step<int>`.
+  static Expression? _functionWritten(Expression? write) {
+    final value = write?.unParenthesized;
+    return value is FunctionReference ? value.function.unParenthesized : value;
+  }
+
   void _heldBy(
     Element name,
     List<FunctionExpression> found,
@@ -238,7 +245,7 @@ final class _BodyGraph {
     final local = _names.localFunctions[name];
     if (local != null) found.add(local);
     for (final write in _names.writes[name] ?? const <Expression?>[]) {
-      final value = write?.unParenthesized;
+      final value = _functionWritten(write);
       if (value is FunctionExpression) found.add(value);
       if (value is SimpleIdentifier && value.element != null) {
         _heldBy(value.element!, found, seen);
@@ -392,6 +399,8 @@ final class _BodyGraph {
         ? declaration.declaredFragment?.element
         : _writtenTo(outer);
     if (_assignedAndUsed(outer)) places.add(_Place.fixed(null, outer));
+    // A call of a generator runs nothing: its body runs for who listens.
+    if (function.body.isGenerator) places.add(_Place.fixed(null, outer));
     if (kept == null) {
       places.addAll(_classify(outer, function, named: false));
     } else if (kept is LocalFunctionElement || kept is LocalVariableElement) {
@@ -483,7 +492,7 @@ final class _BodyGraph {
     if (!seen.add(name)) return false;
     var closed = true;
     for (final write in _names.writes[name] ?? const <Expression?>[]) {
-      final value = write?.unParenthesized;
+      final value = _functionWritten(write);
       if (value is FunctionExpression) continue;
       final element = value is SimpleIdentifier ? value.element : null;
       if (element != null && _closed(element, seen)) continue;
@@ -696,7 +705,7 @@ final class _BodyGraph {
       if (call is! MethodInvocation || firstPositional(parent) != made) {
         return null;
       }
-      final ctx = contextNamed(call.realTarget?.unParenthesized);
+      final ctx = contextNamed(call.realTarget);
       return ctx != null && callsOn(call, ctx, const {'run', 'start'})
           ? (ctx: ctx, call: call)
           : null;
@@ -710,7 +719,7 @@ final class _BodyGraph {
         firstPositional(arguments) != list) {
       return null;
     }
-    final ctx = contextNamed(call.realTarget?.unParenthesized);
+    final ctx = contextNamed(call.realTarget);
     return ctx != null && callsOn(call, ctx, const {'runAll'})
         ? (ctx: ctx, call: call)
         : null;

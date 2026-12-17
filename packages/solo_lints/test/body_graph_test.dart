@@ -1039,6 +1039,130 @@ $_desk
 }
 ''';
 
+/// Generators, lists and records a child groups, functions given type
+/// arguments, and actions picked of a name and a literal. A form named `Free`
+/// ends; on a real queue every other one never does.
+const _roundThree =
+    '''
+$_desk
+  Job<void> generatorFree() => enqueue<int, void>((ctx) async {
+    Stream<int> events() async* {
+      await save(1).done;
+      yield 1;
+    }
+
+    Stream<int> ticks(SoloContext<int, int> c) async* {
+      await save(2).done;
+      yield 2;
+    }
+
+    final both = [
+      await ctx.join<Stream<int>>(events),
+      await ctx.join<Stream<int>>(() => ticks(ctx)),
+    ];
+    both.clear();
+  });
+
+  Job<void> listInChild() => enqueue<int, void>((ctx) async {
+    final calls = [save(3).done];
+    Future<void> step(SoloContext<int, int> c) async {
+      await Future.wait(calls);
+    }
+
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> recordInChild() => enqueue<int, void>((ctx) async {
+    final pair = (save(4).done, other.save(5).done);
+    await ctx.run(
+      ctx.child<void>((c) async {
+        await pair.wait;
+      }),
+    );
+  });
+
+  Job<void> listInAction() => enqueue<int, void>((ctx) async {
+    final items = [save(6).value];
+    final same = items;
+    await ctx.join(() => same.wait);
+  });
+
+  Job<void> listBeforeFree() {
+    final before = [save(7).done];
+    return enqueue<int, void>((ctx) async {
+      Future<void> step(SoloContext<int, int> c) async {
+        await Future.wait(before);
+      }
+
+      await ctx.run(ctx.child<void>(step));
+    });
+  }
+
+  Job<void> listClearedFree() => enqueue<int, void>((ctx) async {
+    final cleared = [save(8).done];
+    Future<void> step(SoloContext<int, int> c) async {
+      await Future.wait(cleared);
+    }
+
+    cleared.clear();
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> genericAlias() => enqueue<int, void>((ctx) async {
+    Future<void> step<T>(SoloContext<int, int> c) async {
+      await save(9).done;
+    }
+
+    final body = step<int>;
+    await ctx.run(ctx.child<void>(body));
+  });
+
+  Job<void> genericTyped() => enqueue<int, void>((ctx) async {
+    Future<void> step<T>(SoloContext<int, int> c) async {
+      await save(10).done;
+    }
+
+    final Future<void> Function(SoloContext<int, int>) body = (step);
+    await ctx.run(ctx.child<void>(body));
+  });
+
+  Job<void> genericTheirsFree() => enqueue<int, void>((ctx) async {
+    Future<void> step<T>(SoloContext<int, int> c) async {
+      await save(11).done;
+    }
+
+    final body = step<int>;
+    unawaited(other.enqueue<int, void>(body).done);
+  });
+
+  Job<void> nameOrLiteral(bool flag) => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> finish() => save(12).done;
+    await ctx.join(flag ? finish : () => save(13).done);
+  });
+
+  Job<void> genericAction() => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> finish<T>() => save(14).done;
+    await ctx.join(finish<int>);
+  });
+
+  Job<void> genericSecondName() => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> finish<T>() => save(18).done;
+    final act = finish<int>;
+    await ctx.join(act);
+  });
+
+  Job<void> literalInNamed() => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> finish() => ctx.join(() => save(15).done);
+    await ctx.join(finish);
+  });
+
+  Job<void> literalTheirs(bool flag) => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> finish() => save(16).done;
+    await ctx.join(flag ? finish : () => other.save(17).done);
+  });
+}
+''';
+
 /// `await_own_queue` on bodies and parts given by their names: the graph of
 /// the file adds the waits of the forms below and none of the pairs without
 /// a deadlock. Task 27 of the tracker.
@@ -1191,6 +1315,20 @@ class BodyGraphTest extends RuleTest {
     'await [[Future.wait([g5, t4])]]',
   ]);
 
+  Future<void> test_round_three() => assertAt(_roundThree, [
+    'await [[Future.wait(calls)]]',
+    'await [[pair.wait]]',
+    '=> [[same.wait]]',
+    'await [[save(9)]]',
+    'await [[save(10)]]',
+    '=> [[save(12)]]',
+    '=> [[save(13)]]',
+    '=> [[save(14)]]',
+    '=> [[save(18)]]',
+    '=> [[save(15)]]',
+    '=> [[save(16)]]',
+  ]);
+
   Future<void> test_lanes() => assertAt(_lanes, [
     'await [[like()]]',
     'await [[like()]].done;\n    }\n\n    await ctx.run',
@@ -1228,7 +1366,7 @@ class BodyGraphTest extends RuleTest {
   Future<void> test_scale_of_groups() async {
     const depth = 40;
     final before = bodyGraphSteps;
-    await assertAt(_groups(depth), []);
+    await assertAt(_groups(depth), ['await [[save(1)]]']);
     expect(bodyGraphSteps - before, lessThan(_stepsPerBody * depth));
   }
 }
@@ -1320,7 +1458,7 @@ ${[for (var i = 1; i < depth; i++) '    final g$i = Future.wait([g${i - 1}, g${i
 ''';
 
 /// [depth] records of the parent, each reading `.wait` of the one before
-/// twice; nothing waits for the last of them.
+/// twice; the body waits for the last of them, and so for the first.
 String _groups(int depth) =>
     '''
 $_desk
@@ -1332,7 +1470,7 @@ $_desk
 
     final Pair r0 = (ctx.join(finish), Future<int>.value(2));
 ${[for (var i = 1; i < depth; i++) '    final Pair r$i = (r${i - 1}.wait, r${i - 1}.wait);'].join('\n')}
-    unawaited(r${depth - 1}.wait);
+    await r${depth - 1}.wait;
   });
 }
 
@@ -1366,6 +1504,13 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
   ]);
 
   Future<void> test_held() => assertAt(_held, ['[[await]] f6']);
+
+  Future<void> test_round_three() => assertAt(_roundThree, [
+    '[[await]] save(2)',
+    '[[await]] Future.wait(before)',
+    '[[await]] Future.wait(cleared)',
+    '[[await]] save(11)',
+  ]);
 
   // Where the graph reports nothing the rule speaks as before, and on a group
   // itself, whose future is none of the context's.
@@ -1444,6 +1589,14 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
   ]);
 
   Future<void> test_scale_of_conditions() => _expectConditionsReadOnce(this);
+
+  // Another queue in one of the branches keeps the outcome of the call.
+  Future<void> test_round_three() => assertAt(_roundThree, [
+    'save(1).[[done]]',
+    'save(2).[[done]]',
+    'save(11).[[done]]',
+    'await [[ctx.join(flag ? finish : () => other.save(17).done)]]',
+  ]);
 
   Future<void> test_places() => assertAt(_places, [
     'save(2).[[done]]',
