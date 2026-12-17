@@ -184,6 +184,31 @@ $_feed
     ['c.emit(kept.settled)', 'c.emit(held.settled)'],
   );
 
+  // A body the queue around takes for its own though no argument list holds
+  // it right there, a literal in parentheses or a generic one instantiated,
+  // runs in a lane all the same. Task 31 of the tracker, round 1 of its
+  // review.
+  Future<void> test_body_queued_in_parentheses() => assertAt(
+    '''
+$_feed
+  Job<void> wrapped() => _likes.enqueue<Feed, void>(((ctx) async {
+    final feed = ctx.state;
+    await ctx.join(() => send('wrapped'));
+    ctx.emit(feed.settled);
+  }));
+
+  Job<void> generic() => _likes.enqueue<Feed, void>(
+    (<T>(SoloContext<Feed, Feed> c) async {
+      final kept = c.state;
+      await c.join(() => send('generic'));
+      c.emit(kept.settled);
+    })<int>,
+  );
+}
+''',
+    ['ctx.emit(feed.settled)', 'c.emit(kept.settled)'],
+  );
+
   // Bodies that start each other as children with no place in a lane from
   // outside stay out of lanes, and so does a method only they give: here the
   // ring is handed to a method of the user's own. Task 31 of the tracker.
