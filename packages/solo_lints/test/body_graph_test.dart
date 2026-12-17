@@ -3293,6 +3293,96 @@ $_desk
 }
 ''';
 
+/// The forms of task 43 of the tracker: a group of a set or with `...` in it,
+/// nobody waits for. A form named `Free` ends, one named `Unknown` the rule
+/// does not know; on a real queue every other one never ends.
+const _setsAndSpreads =
+    '''
+$_desk
+  Job<void> setFree() => enqueue<int, void>((ctx) async {
+    unawaited({ctx.join(() => save(1).done)}.wait);
+  });
+
+  Job<void> spreadFree(bool flag) => enqueue<int, void>((ctx) async {
+    unawaited(
+      [
+        ...{
+          if (flag)
+            ctx.join(() async {
+              await save(2).done;
+            }),
+        },
+      ].wait,
+    );
+  });
+
+  Job<void> waitOfSetFree() => enqueue<int, void>((ctx) async {
+    unawaited(Future.wait({ctx.join(() => save(3).done)}));
+  });
+
+  Job<void> spreadListFree() => enqueue<int, void>((ctx) async {
+    unawaited(Future.wait([...[ctx.join(() => save(4).done)]]));
+  });
+
+  Job<void> spreadHeldFree() => enqueue<int, void>((ctx) async {
+    final some = [ctx.join(() => save(5).done)];
+    unawaited([...some].wait);
+  });
+
+  Job<void> heldSetFree() => enqueue<int, void>((ctx) async {
+    final all = {ctx.join(() => save(6).done)};
+    unawaited(all.wait);
+  });
+
+  Job<void> forInSetFree() => enqueue<int, void>((ctx) async {
+    unawaited({for (final i in [1]) ctx.join(() => save(6 + i).done)}.wait);
+  });
+
+  Job<void> nullSpreadFree(bool flag) => enqueue<int, void>((ctx) async {
+    final some = flag ? [ctx.join(() => save(8).done)] : null;
+    unawaited([...?some].wait);
+  });
+
+  Job<void> setAwaited() => enqueue<int, void>((ctx) async {
+    await {ctx.join(() => save(9).done)}.wait;
+  });
+
+  Job<void> spreadAwaited() => enqueue<int, void>((ctx) async {
+    await [...{ctx.join(() => save(10).done)}].wait;
+  });
+
+  Job<void> spreadHeldAwaited() => enqueue<int, void>((ctx) async {
+    final some = {ctx.join(() => save(11).done)};
+    unawaited([...some].wait);
+    await some.wait;
+  });
+
+  Job<void> firstAwaited() => enqueue<int, void>((ctx) async {
+    final some = {ctx.join(() => save(12).done)};
+    unawaited(some.wait);
+    await some.first;
+  });
+
+  Job<void> mapUnknown() => enqueue<int, void>((ctx) async {
+    unawaited({1: ctx.join(() => save(13).done)}.values.wait);
+  });
+
+  Job<void> spreadOfSpreadFree() => enqueue<int, void>((ctx) async {
+    unawaited({...[...{ctx.join(() => save(14).done)}]}.wait);
+  });
+
+  Job<void> addedAwaited() => enqueue<int, void>((ctx) async {
+    final all = <Future<void>>{};
+    all.addAll([...{ctx.join(() => save(15).done)}]);
+    await all.wait;
+  });
+
+  Job<void> droppedSetFree() => enqueue<int, void>((ctx) async {
+    ({ctx.join(() => save(16).done)});
+  });
+}
+''';
+
 /// A chain of [depth] groups held in variables, each naming the one before it
 /// twice, the last one dropped: no report, in steps that grow with [depth].
 String _droppedChain(int depth) =>
@@ -3615,6 +3705,16 @@ $_desk
     'await [[saving8]]',
     'await [[saving10]]',
     'await [[saving13]]',
+  ]);
+
+  // Task 43.
+  Future<void> test_sets_and_spreads() => assertAt(_setsAndSpreads, [
+    '[[save(9)]]',
+    '[[save(10)]]',
+    '[[save(11)]]',
+    '[[save(12)]]',
+    '[[save(13)]]',
+    '[[save(15)]]',
   ]);
 
   // Task 42.
@@ -3952,6 +4052,15 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] saving9',
   ]);
 
+  // Task 43.
+  Future<void> test_sets_and_spreads() => assertAt(_setsAndSpreads, [
+    '[[await]] {',
+    '[[await]] [',
+    '[[await]] some.w',
+    '[[await]] some.f',
+    '[[await]] a',
+  ]);
+
   // Task 42.
   Future<void> test_read_in_text() => assertAt(_readInText, [
     '[[await]] () async {\n      await savi',
@@ -4157,6 +4266,10 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'await [[saving14]]',
     'await [[saving15]]',
   ]);
+
+  // Task 43.
+  Future<void> test_sets_and_spreads() =>
+      assertAt(_setsAndSpreads, ['save(2).[[done]]', '[[some.first]]']);
 
   // Task 42.
   Future<void> test_read_in_text() => assertAt(_readInText, [

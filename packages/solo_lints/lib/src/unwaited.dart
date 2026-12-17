@@ -182,16 +182,21 @@ bool _isDropped(Expression future, _Search search) {
         if (methodName.name == 'ignore') return true;
         if (!_isFuture(parent.staticType)) return false;
         at = parent;
-      // An element of a list or a record goes on with the collection, and
-      // the collection with the group it is waited in.
+      // An element of a list, a set or a record goes on with the collection,
+      // and the collection with the group it is waited in.
       case final ListLiteral group:
+        at = group;
+      case final SetOrMapLiteral group when group.isSet:
         at = group;
       case final RecordLiteral group:
         at = group;
-      case IfElement() || ForElement() || NullAwareElement():
-        final list = _listOfElement(at);
-        if (list == null) return false;
-        at = list;
+      case IfElement() ||
+          ForElement() ||
+          NullAwareElement() ||
+          SpreadElement():
+        final group = _groupOfElement(at);
+        if (group == null) return false;
+        at = group;
       // A named field of a record: its node is named otherwise in each
       // analyzer.
       case AstNode(parent: final RecordLiteral group):
@@ -238,10 +243,10 @@ bool _isGroupWait(Expression of, Expression target, SimpleIdentifier name) =>
 bool _isFuture(DartType? type) =>
     type != null && (type.isDartAsyncFuture || type.isDartAsyncFutureOr);
 
-/// The list literal [element] is put in: through the branches of `if`, the
-/// body of `for` and the value of `?` only, not their conditions, nor a set,
-/// a map or a body around; `null` for anything else.
-ListLiteral? _listOfElement(AstNode element) {
+/// The literal of a list or a set [element] is put in: through the branches of
+/// `if`, the body of `for` and the value of `?` and of `...` only, not their
+/// conditions, nor a map or a body around; `null` for anything else.
+Expression? _groupOfElement(AstNode element) {
   var at = element;
   while (true) {
     final parent = at.parent;
@@ -250,9 +255,11 @@ ListLiteral? _listOfElement(AstNode element) {
         identical(thenElement, at) || identical(elseElement, at),
       ForElement(:final body) => identical(body, at),
       NullAwareElement(:final value) => identical(value, at),
+      SpreadElement(:final expression) => identical(expression, at),
       _ => false,
     };
     if (parent is ListLiteral) return parent;
+    if (parent is SetOrMapLiteral && parent.isSet) return parent;
     if (!inside) return null;
     at = parent!;
   }
