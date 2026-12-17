@@ -1131,20 +1131,25 @@ next to the one place of the body or read outside it keep `await_own_queue`
 quiet; the price is known: a deadlock in these forms goes unnamed. A false
 report on code that `control_flow_in_finally` already flags, a `return` in
 `finally` over the one in `try`, is not a defect: the graph does not tell which
-`return` runs, as the reading of literals does not. A false report is known
-too: `ctx.child(...)` is taken for a child started right there even where the
-file queues it later, `enqueueJob(next)`, and a wait in it for a call the
-parent made is reported. Following names without such a proof, through
-recursion, bodies giving each other and direct calls, took four rounds of
-review in task 23 and still reported deadlocks on jobs that end, lost them and
-looped. A finding that asks to follow a name past this border is a repeat of
-this decision unless it brings a design of its own reviewed before code. The
-owner's decision. (2026-12-16; review of task 23, rounds 2, 3, 4 and 5; the
-graph by the design of task 27, reviewed in three rounds: the owner chose that
-it only adds and leaves tasks 28 and 31 out, and that a false report under
+`return` runs, as the reading of literals does not. A generator given as an
+action whose stream the body reads without waiting for it, `unawaited(s.first)`
+or `s.listen(...)`, keeps its report, as before task 37: only a stream nobody
+reads is one nobody waits for, since the list of the ways to hear a stream out
+grew in every round of the review of that task. A false report is known too:
+`ctx.child(...)` is taken for a child started right there even where the file
+queues it later, `enqueueJob(next)`, and a wait in it for a call the parent
+made is reported. Following names without such a proof, through recursion,
+bodies giving each other and direct calls, took four rounds of review in task
+23 and still reported deadlocks on jobs that end, lost them and looped. A
+finding that asks to follow a name past this border is a repeat of this
+decision unless it brings a design of its own reviewed before code. The owner's
+decision. (2026-12-16; review of task 23, rounds 2, 3, 4 and 5; the graph by
+the design of task 27, reviewed in three rounds: the owner chose that it only
+adds and leaves tasks 28 and 31 out, and that a false report under
 `control_flow_in_finally` is not a defect, questions 1, 2 and 3 of that task,
 2026-12-16; one question of where a job is made in place of a rule for each way
-to hold it, question 8, 2026-12-17.)
+to hold it, question 8, 2026-12-17; the price of a stream read without a wait,
+question 3 of task 37, 2026-12-17.)
 
 ## Dependencies and SDK
 
