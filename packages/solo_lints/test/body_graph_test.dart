@@ -608,7 +608,8 @@ $_desk
 /// own by where the call that queues its job is written, whatever group,
 /// condition or second name holds it; a child runs where it is started; what
 /// a function waits for, through any name. A form that ends has `Free` in its
-/// name, and one that is not known, a job handed on, `Unknown`; on a real
+/// name, and one the graph does not know `Unknown`: a job handed on or also
+/// started in an action nobody waits for, a body given on by a call. On a real
 /// queue every other one never ends.
 const _roundTwo =
     '''
@@ -884,13 +885,56 @@ $_desk
     _keep(items);
   }
 
+  Future<void> lateInLoopFree(int n) async {
+    late final done6 = save(34).done;
+    Future<void> step(SoloContext<int, int> c) async {
+      if (n-- > 1) {
+        unawaited(done6);
+      } else {
+        await done6;
+      }
+    }
+
+    for (var i = 0; i < 2; i++) {
+      await enqueue<int, void>(step).value;
+    }
+  }
+
+  Job<void> alsoInUnawaitedUnknown(bool flag) =>
+      enqueue<int, void>((ctx) async {
+        final done7 = save(35).done;
+        final kid = job<int, void>((c) async {
+          await done7;
+        });
+        if (flag) {
+          await ctx.run(kid);
+        } else {
+          unawaited(ctx.join(() async {
+            ctx.start(kid);
+          }));
+        }
+      });
+
+  Job<void> arrowReturnsUnknown(bool flag) => enqueue<int, void>((ctx) async {
+    Future<void> work(SoloContext<int, int> c) async {
+      await save(36).done;
+    }
+
+    late final Future<void> Function(SoloContext<int, int>) step;
+    Future<void> Function(SoloContext<int, int>) prepare() => step = work;
+    unawaited(other.enqueue<int, void>(prepare()).done);
+    if (flag) await ctx.run(ctx.child<void>(step));
+  });
+
   void _keep(Object kid) {}
 }
 ''';
 
 /// Groups in groups and in conditions, conditions of calls that hand an
 /// outcome back, second names, and a method: the rule that keeps quiet takes
-/// apart what `await_own_queue` does. The last form ends.
+/// apart what `await_own_queue` does. `otherJobRunsFree` ends, and so does
+/// `asBefore`, which the rule reported before the graph and reports still,
+/// task 37 of the tracker.
 const _held =
     '''
 $_desk
@@ -977,6 +1021,20 @@ $_desk
     unawaited(enqueue<int, void>((c2) async {
       await c2.run(kid);
     }).done);
+  });
+
+  Job<void> eitherTheirs(bool flag) => enqueue<int, void>((ctx) async {
+    Future<Outcome<void>> a() => save(15).done;
+    Future<Outcome<void>> b() => other.save(16).done;
+    await (flag ? ctx.join(a) : ctx.join(b));
+  });
+
+  Job<void> asBefore(bool flag) => enqueue<int, void>((ctx) async {
+    final t4 = flag ? save(17).done : save(18).done;
+    final g5 = Future.wait([t4]);
+    unawaited(ctx.join(() async {
+      await Future.wait([g5, t4]);
+    }));
   });
 }
 ''';
@@ -1129,6 +1187,8 @@ class BodyGraphTest extends RuleTest {
     'await [[b]]',
     'await [[g4]]',
     '=> [[save(12)]]',
+    '=> [[save(15)]]',
+    'await [[Future.wait([g5, t4])]]',
   ]);
 
   Future<void> test_lanes() => assertAt(_lanes, [
@@ -1223,7 +1283,8 @@ Future<void> _expectConditionsReadOnce(
 }
 
 /// [depth] conditions of the parent, each naming the two before it, the last
-/// waited for in a child; and the same of calls that hand an outcome back.
+/// waited for in a child; the same of calls that hand an outcome back; and
+/// groups of other futures, each naming the one before twice.
 String _conditions(int depth) =>
     '''
 $_desk
@@ -1244,6 +1305,16 @@ ${[for (var i = 2; i < depth; i++) '    final f$i = flag ? f${i - 1} : f${i - 2}
     final p1 = ctx.join(finish);
 ${[for (var i = 2; i < depth; i++) '    final p$i = flag ? p${i - 1} : p${i - 2};'].join('\n')}
     await p${depth - 1};
+  });
+
+  Job<void> groups() => enqueue<int, void>((ctx) async {
+    final g0 = Future.wait([Future<int>.value(1)]);
+${[for (var i = 1; i < depth; i++) '    final g$i = Future.wait([g${i - 1}, g${i - 1}]);'].join('\n')}
+    Future<void> step(SoloContext<int, int> c) async {
+      await g${depth - 1};
+    }
+
+    await ctx.run(ctx.child<void>(step));
   });
 }
 ''';
@@ -1310,9 +1381,13 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] both1',
     '[[await]] done4',
     '[[await]] done5',
+    '[[await]] done6',
+    '[[await]] done7',
+    '[[await]] save(36)',
   ]);
 
-  Future<void> test_scale_of_conditions() => _expectConditionsReadOnce(this);
+  Future<void> test_scale_of_conditions() =>
+      _expectConditionsReadOnce(this, spans: ['[[await]] g39']);
 }
 
 /// `discarded_outcome` keeps quiet where `await_own_queue` reports a wait the
@@ -1358,9 +1433,15 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'await [[task3]]',
     'await [[done4]]',
     'await [[done5]]',
+    'await [[done6]]',
+    'await [[done7]]',
+    'save(36).[[done]]',
   ]);
 
-  Future<void> test_held() => assertAt(_held, ['await [[f6]]']);
+  Future<void> test_held() => assertAt(_held, [
+    'await [[f6]]',
+    '[[flag ? ctx.join(a) : ctx.join(b)]]);\n  });\n\n  Job<void> asBefore',
+  ]);
 
   Future<void> test_scale_of_conditions() => _expectConditionsReadOnce(this);
 

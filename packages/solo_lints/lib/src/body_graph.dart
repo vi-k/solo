@@ -726,7 +726,7 @@ final class _BodyGraph {
 
   /// What [owner] waits for, down from what stands under an `await` in it and
   /// from what it returns: both branches of a condition, what a final
-  /// variable of [owner] holds, and the futures waited for together, as
+  /// variable holds, and the futures waited for together, as
   /// `waitedTogether` takes a group. Each expression is taken apart once.
   Set<Expression> _waitsOf(AstNode owner) {
     final body = switch (owner) {
@@ -749,7 +749,7 @@ final class _BodyGraph {
           ..add(node.elseExpression);
       } else if (node is SimpleIdentifier) {
         final value = _heldDirectly(node);
-        if (value != null && _functionAround(value) == owner) left.add(value);
+        if (value != null) left.add(value);
       } else {
         left.addAll(waitedTogether(node));
       }
