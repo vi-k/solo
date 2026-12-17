@@ -139,7 +139,10 @@ file whose every returned value is a job of this controller: `enqueue(...)`,
 it makes, or a call of another such method. A method that hands on a job of
 another controller, or one whose body is not seen, is left alone: its type
 `SoloJob` does not tell whose queue the job is in. The rule takes `close()` and
-`cancelAll()` too. It looks at the body of a job queued on this controller,
+`cancelAll()` too, and a child or a job the body makes and queues here itself,
+`enqueueJob(kid)` and then `await kid.done`: it starts after the body. A job
+the body cancels before the wait, `mine.cancel();`, ends at once, and the wait
+for it is left alone. It looks at the body of a job queued on this controller,
 whether it types its context as a `SoloContext` or as a `JobContext` (a method
 whose first parameter is the context is such a body when every place gives it
 by its name to this queue), what the body returns included, at the actions that

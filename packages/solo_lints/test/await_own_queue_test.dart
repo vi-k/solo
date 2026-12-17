@@ -1833,6 +1833,42 @@ $_feed
     'like',
   );
 
+  // A child the body queues itself waits behind the body, in its own lane
+  // only. Task 44 of the tracker.
+  Future<void> test_child_queued_in_the_own_lane_and_awaited() => _assertLane(
+    '''
+$_feed
+  Job<void> liked() => _likes.enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {});
+    _likes.enqueueJob(kid);
+    await kid.done;
+  });
+
+  Job<void> reloaded() => _likes.enqueue<int, void>((ctx) async {
+    final next = _reload.job<int, void>((c) async {});
+    _reload.enqueueJob(next);
+    await next.done;
+  });
+}
+''',
+    'kid.done',
+    'enqueueJob',
+  );
+
+  Future<void> test_child_queued_in_the_own_pool_and_awaited() => _assertPool(
+    '''
+$_pools
+  Job<void> liked() => _likes.enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {});
+    _likes.enqueueJob(kid);
+    await kid.done;
+  });
+}
+''',
+    'kid.done',
+    'enqueueJob',
+  );
+
   // A body that does not name its context waits for its own queue and its
   // own lane all the same. Task 23 of the tracker.
   Future<void> test_body_without_a_name_for_its_context() => assertAt(

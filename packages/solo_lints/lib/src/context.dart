@@ -167,6 +167,7 @@ QueueLane queueLaneOf(Expression waited) {
 /// gives waits for it.
 QueueLane _laneOfWait(QueueWait wait, Element? Function() running) {
   final call = wait.call;
+  if (makesTheJob(call)) return _laneOfMade(call, running);
   final target = call.realTarget;
   if (target != null &&
       target is! ThisExpression &&
@@ -191,6 +192,88 @@ QueueLane _laneOfWait(QueueWait wait, Element? Function() running) {
   if (!isSoloController(owner)) return QueueLane.unknown;
   // A declared SoloJob does not name the lane, so the body is read always.
   return _laneAgainst(_laneOfMethod(call, method), running);
+}
+
+/// Whether [call] makes a job and starts none: `ctx.child(...)`, or `job(...)`
+/// of this controller or of a lane field.
+bool makesTheJob(MethodInvocation call) =>
+    const {'child', 'job'}.contains(call.methodName.name) && _takesBody(call);
+
+/// Whose queue the job [made] makes is in: the one every start of it the file
+/// shows queues it in by `enqueueJob`. A job a context runs, one started
+/// nowhere the file shows, and one cancelled by its name, which may end
+/// without its turn, are [QueueLane.unknown].
+QueueLane _laneOfMade(MethodInvocation made, Element? Function() running) {
+  final starts = _startsOf(made);
+  if (starts == null) return QueueLane.unknown;
+  final variable = _wholeJob(made).parent;
+  if (variable is VariableDeclaration &&
+      _readsOf(variable.declaredFragment!.element, variable).any(_cancels)) {
+    return QueueLane.unknown;
+  }
+  final lanes = {for (final start in starts) _laneOfStart(start.call, running)};
+  return lanes.length == 1 ? lanes.single : QueueLane.unknown;
+}
+
+/// Whose queue [call], a start of a job, queues it in: [QueueLane.unknown] for
+/// any but `enqueueJob` of this controller or of a lane field.
+QueueLane _laneOfStart(MethodInvocation call, Element? Function() running) =>
+    _onThisController(call)
+    ? QueueLane.own
+    : _laneAgainst(_laneQueuedBy(call), running);
+
+/// Whether [read], a name of a job, is there to cancel it, in a cascade too.
+bool _cancels(SimpleIdentifier read) {
+  final job = _outerParentheses(read);
+  return switch (job.parent) {
+    MethodInvocation(:final target, :final methodName) =>
+      target == job && methodName.name == 'cancel',
+    CascadeExpression(:final target, :final cascadeSections) =>
+      target == job && cascadeSections.any(_sectionCancels),
+    _ => false,
+  };
+}
+
+/// Whether [section] of a cascade on a job is `..cancel()`.
+bool _sectionCancels(Expression section) =>
+    section is MethodInvocation &&
+    section.target == null &&
+    section.methodName.name == 'cancel';
+
+/// Whether the job [name] holds is cancelled in every run that comes to
+/// [name]: by a statement of its own, `mine.cancel();`, awaited or given to
+/// `unawaited` too, before [name] in a block around it. A job cancelled in the
+/// queue ends at once, so a wait for it ends as well.
+bool _cancelledBefore(SimpleIdentifier name) {
+  final element = name.element;
+  if (element is! LocalVariableElement) return false;
+  return _readsOf(element, name).any((read) {
+    if (read.offset >= name.offset || !_cancels(read)) return false;
+    final statement = read.thisOrAncestorOfType<Statement>();
+    final block = statement?.parent;
+    if (statement is! ExpressionStatement || block is! Block) return false;
+    var done = statement.expression.unParenthesized;
+    if (done is AwaitExpression) done = done.expression.unParenthesized;
+    if (done is MethodInvocation && done.methodName.name == 'unawaited') {
+      done = firstPositional(done.argumentList)?.unParenthesized ?? done;
+    }
+    final cancelled = switch (done) {
+      MethodInvocation(:final target) => target,
+      CascadeExpression(:final target) => target,
+      _ => null,
+    };
+    return cancelled?.unParenthesized == read && _encloses(block, name);
+  });
+}
+
+/// The job [value] gives: the target of a cascade that does not cancel it,
+/// `save()..ignoreFailure()`, or [value] itself.
+Expression _jobGiven(Expression value) {
+  var at = value.unParenthesized;
+  while (at is CascadeExpression && !at.cascadeSections.any(_sectionCancels)) {
+    at = at.target.unParenthesized;
+  }
+  return at;
 }
 
 /// [QueueLane.own] when [lane], the lane of the job waited for, is the one
@@ -763,8 +846,8 @@ QueueWait? _queueWaitOf(
     var job = target;
     if (job is SimpleIdentifier) {
       final value = valueOf(job);
-      if (value == null) return null;
-      job = value;
+      if (value == null || _cancelledBefore(job)) return null;
+      job = _jobGiven(value);
       held = true;
     }
     return job is MethodInvocation ? (call: job, job: true, held: held) : null;

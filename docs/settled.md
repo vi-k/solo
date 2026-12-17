@@ -1148,16 +1148,20 @@ into it too, or to `enqueueJob` here or of a lane field. A job made in the text
 of the parent counts for a child started in the job of the parent; a child only
 queued by `enqueueJob` is a job of its own, and it does not count there. A
 `job(...)` a function returns, right there or by the name of a final local
-variable, stays in the queue, as a method of the controller has it. This has
-its price too: a deadlock goes unnamed in a child only queued that waits for a
-job the queue lets in after it, as with `first: true`, a `late` job first read
-in the child, a group `droppable` hands back or a job of the same key in a
-pool, and in a child or a job held in a field or a variable that is not final,
-handed to a helper or never started. Following names without such a proof,
-through recursion, bodies giving each other and direct calls, took four rounds
-of review in task 23 and still reported deadlocks on jobs that end, lost them
-and looped. A finding that asks to follow a name past this border is a repeat
-of this decision unless it brings a design of its own reviewed before code. The
+variable, stays in the queue, as a method of the controller has it. The other
+way round, a wait for a child or a job the body makes and queues here itself by
+`enqueueJob` is a wait for the own queue, unless the body cancels the job by
+its name, and a wait for any held job is none after a statement that cancels
+it, `mine.cancel();`, in a block around the wait. This has its price too: a
+deadlock goes unnamed in a child only queued that waits for a job the queue
+lets in after it, as with `first: true`, a `late` job first read in the child,
+a group `droppable` hands back or a job of the same key in a pool, and in a
+child or a job held in a field or a variable that is not final, handed to a
+helper or never started. Following names without such a proof, through
+recursion, bodies giving each other and direct calls, took four rounds of
+review in task 23 and still reported deadlocks on jobs that end, lost them and
+looped. A finding that asks to follow a name past this border is a repeat of
+this decision unless it brings a design of its own reviewed before code. The
 owner's decision. (2026-12-16; review of task 23, rounds 2, 3, 4 and 5; the
 graph by the design of task 27, reviewed in three rounds: the owner chose that
 it only adds and leaves tasks 28 and 31 out, and that a false report under
