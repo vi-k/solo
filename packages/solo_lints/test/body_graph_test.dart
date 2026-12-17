@@ -1582,14 +1582,6 @@ $_desk
     await p;
   });
 
-  Job<void> generatorFree() => enqueue<int, void>((ctx) async {
-    final s = await ctx.join<Stream<int>>(() async* {
-      await save(23).done;
-      yield 1;
-    });
-    unawaited(s.first);
-  });
-
   Job<void> twoHelpers(bool flag) => enqueue<int, void>((ctx) async {
     final task = flag ? save(24).done : save(25).done;
     Future<void> later() async {
@@ -1774,9 +1766,10 @@ $_desk
 }
 ''';
 
-/// The forms of round 1 of the review of task 37 of the tracker: groups that
-/// are dropped, streams that are heard or not, a cleanup a body queued by
-/// itself registers on the context of another queue. A form named `Free`
+/// The forms of rounds 1 and 2 of the review of task 37 of the tracker: groups
+/// that are dropped, streams that are read, a cleanup a body queued by itself
+/// registers on the context of another queue, an element that waits inside
+/// and a set in a child. A form named `Free`
 /// ends; on a real queue every other one never ends.
 const _dropped =
     '''
@@ -1844,21 +1837,6 @@ $_desk
     await s.listen((_) {}).asFuture<void>();
   });
 
-  Job<void> listenOnlyFree() => enqueue<int, void>((ctx) async {
-    final s = await ctx.join<Stream<int>>(() async* {
-      await save(11).done;
-      yield 1;
-    });
-    s.listen((_) {});
-  });
-
-  Job<void> thenOnStreamFutureFree() => enqueue<int, void>((ctx) async {
-    await ctx.join<Stream<int>>(() async* {
-      await save(12).done;
-      yield 1;
-    }).then((_) {});
-  });
-
   Job<void> cancelAwaited() => enqueue<int, void>((ctx) async {
     final s = await ctx.join<Stream<int>>(() async* {
       await save(13).done;
@@ -1873,6 +1851,54 @@ $_desk
         ctx.onDispose(() => save(14).value);
       }).done;
     });
+  });
+
+  Job<void> thenOnTheStream() => enqueue<int, void>((ctx) async {
+    await ctx.join<Stream<int>>(() async* {
+      await save(15).done;
+      yield 1;
+    }).then((s) => s.first);
+  });
+
+  Job<void> whenCompleteOnTheStream() => enqueue<int, void>((ctx) async {
+    final s = await ctx.join<Stream<int>>(() async* {
+      await save(16).done;
+      yield 1;
+    }).whenComplete(() {});
+    await s.first;
+  });
+
+  Job<void> streamHandedOn() => enqueue<int, void>((ctx) async {
+    final s = await ctx.join<Stream<int>>(() async* {
+      await save(19).done;
+      yield 1;
+    });
+    Future<int> hear(Stream<int> stream) => stream.first;
+    await hear(s);
+  });
+
+  Job<void> caseInTheElement(bool flag) => enqueue<int, void>((ctx) async {
+    final pending = flag ? ctx.join(() async { await save(17).done; }) : null;
+    unawaited([if (pending case final f?) Future<void>.value(await f)].wait);
+  });
+
+  Job<void> nullAwareElementFree(bool flag) => enqueue<int, void>((ctx) async {
+    final pending = flag ? ctx.join(() async { await save(20).done; }) : null;
+    unawaited([?pending].wait);
+  });
+
+  Job<void> setInTheChild() => enqueue<int, void>((ctx) async {
+    unawaited(
+      Future.wait([
+        ctx.run(
+          ctx.child<void>((child) async {
+            await Future.wait({
+              for (var i = 0; i < 1; i++) child.join(() => save(18).done),
+            });
+          }),
+        ),
+      ]),
+    );
   });
 }
 ''';
@@ -2077,7 +2103,7 @@ class BodyGraphTest extends RuleTest {
     '[[save(57)]]',
   ]);
 
-  // Round 1 of the review of task 37.
+  // Rounds 1 and 2 of the review of task 37.
   Future<void> test_dropped() => assertAt(_dropped, [
     '[[save(6)]]',
     '[[save(7)]]',
@@ -2085,6 +2111,11 @@ class BodyGraphTest extends RuleTest {
     '[[save(9)]]',
     '[[save(10)]]',
     '[[save(13)]]',
+    '[[save(15)]]',
+    '[[save(16)]]',
+    '[[save(19)]]',
+    '[[save(17)]]',
+    '[[save(18)]]',
   ]);
 
   Future<void> test_round_three() => assertAt(_roundThree, [
@@ -2308,7 +2339,7 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
   Future<void> test_unwaited() => assertAt(_unwaited, [
     '[[await]] l',
     '[[await]] Future.wait([1,',
-    '[[await]] p;\n  });\n\n  Job<void> t',
+    '[[await]] p;\n  });\n\n  Job<void> th',
     '[[await]] ctx.join(() =',
     '[[await]] Future.wait(a',
     '[[await]] outer();\n  });\n\n  Job<void> t',
@@ -2324,13 +2355,18 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] s.f',
   ]);
 
-  // Round 1 of the review of task 37.
+  // Rounds 1 and 2 of the review of task 37.
   Future<void> test_dropped() => assertAt(_dropped, [
-    '[[await]] Future.wait(list);',
-    '[[await]] Future.wait(list);',
-    '[[await]] s.listen((_) {}).asFuture',
-    '[[await]] ctx.join<Stream<int>>(() async* {\n      await save(12',
-    '[[await]] s.listen((_) {}).cancel',
+    '[[await]] Future.wait(list);\n  });\n\n  Job<void> l',
+    '[[await]] Future.wait(list);\n  });\n\n  Job<void> e',
+    '[[await]] s.listen((_) {}).a',
+    '[[await]] s.listen((_) {}).c',
+    '[[await]] ctx.join<Stream<int>>(() async* {\n      await save(15',
+    '[[await]] ctx.join<Stream<int>>(() async* {\n      await save(16',
+    '[[await]] s.f',
+    '[[await]] h',
+    'Future<void>.value([[await]]',
+    '[[await]] Future.wait({',
   ]);
 
   Future<void> test_round_three() => assertAt(_roundThree, [
@@ -2443,7 +2479,6 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'await [[task]];\n    }\n\n    unawaited(later());\n  }',
     'await [[task]];\n    });\n  });\n\n  Job<void> c',
     'await [[task]];\n    }))',
-    '23).[[done]]',
     'await [[task]];\n    }\n\n    Future<void> outer() => later();\n    u',
     'await [[task]];\n    }\n\n    unawaited(w',
     'await [[task]];\n    };',
@@ -2458,16 +2493,15 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     '       await [[task]]',
   ]);
 
-  // Round 1 of the review of task 37.
+  // Rounds 1 and 2 of the review of task 37.
   Future<void> test_dropped() => assertAt(_dropped, [
-    'save(1).[[done]]',
-    'save(2).[[done]]',
+    '1).[[done]]',
+    '2).[[done]]',
     'save(3).[[done]]',
     '4).[[done]]',
-    '5).[[done]]',
-    '11).[[done]]',
-    '12).[[done]]',
+    'save(5).[[done]]',
     '}).[[done]]',
+    'save(20).[[done]]',
   ]);
 
   Future<void> test_round_three() => assertAt(_roundThree, [

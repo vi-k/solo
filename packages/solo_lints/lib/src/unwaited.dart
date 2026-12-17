@@ -6,9 +6,10 @@ part of 'context.dart';
 /// Told only of what is seen to be dropped: an action whose waiting call is,
 /// `unawaited(ctx.join(() async {...}))`, a local function every use of which
 /// is a call that is, a function given where one that returns `void` is
-/// expected, as to a timer, and a generator given as an action, whose body
-/// runs while its stream is listened to, unless one who is waited for is seen
-/// to hear it out. Of anything else the answer is `false`, so a rule that
+/// expected, as to a timer, and a generator given as an action whose stream
+/// is never read: the call is dropped, awaited as a statement of its own or
+/// held in a variable nobody reads, and the body of the generator never runs.
+/// Of anything else the answer is `false`, so a rule that
 /// keeps quiet here loses no wait it cannot tell. A body given to `child` and
 /// a cleanup given to `onDispose` are waited for by their job, wherever they
 /// are given.
@@ -60,7 +61,7 @@ bool _isUnwaited(FunctionExpression function, _Search search) {
   if (waitingContext(function) != null) {
     final call = given.thisOrAncestorOfType<MethodInvocation>()!;
     return function.body.isGenerator
-        ? !_isHeard(call, search)
+        ? _isUnread(call, search)
         : _isDropped(call, search);
   }
   final expected = given.correspondingParameter?.type;
@@ -125,7 +126,7 @@ bool _isDropped(Expression future, _Search search) {
       case final RecordLiteral group:
         at = group;
       case IfElement() || ForElement() || NullAwareElement():
-        final list = parent!.thisOrAncestorOfType<ListLiteral>();
+        final list = _listOfElement(at);
         if (list == null) return false;
         at = list;
       // A named field of a record: its node is named otherwise in each
@@ -171,55 +172,46 @@ bool _isGroupWait(Expression of, Expression target, SimpleIdentifier name) =>
     name.name == 'wait' &&
     (name.element?.library?.isDartAsync ?? false);
 
-bool _isStream(DartType? type) => type?.isDartAsyncStream ?? false;
-
-bool _isSubscription(DartType? type) =>
-    type is InterfaceType &&
-    type.element.name == 'StreamSubscription' &&
-    type.element.library.isDartAsync;
-
 bool _isFuture(DartType? type) =>
     type != null && (type.isDartAsyncFuture || type.isDartAsyncFutureOr);
 
-/// Whether the stream [call] gives is heard to its end by one who is waited
-/// for: `await for (final x in await ctx.join(() async* {...}))`, or a future
-/// made of the stream, `(await ...).toList()`, nobody drops.
-bool _isHeard(Expression call, _Search search) {
+/// The list literal [element] is put in: through the branches of `if`, the
+/// body of `for` and the value of `?` only, not their conditions, nor a set,
+/// a map or a body around; `null` for anything else.
+ListLiteral? _listOfElement(AstNode element) {
+  var at = element;
+  while (true) {
+    final parent = at.parent;
+    final inside = switch (parent) {
+      IfElement(:final thenElement, :final elseElement) =>
+        identical(thenElement, at) || identical(elseElement, at),
+      ForElement(:final body) => identical(body, at),
+      NullAwareElement(:final value) => identical(value, at),
+      _ => false,
+    };
+    if (parent is ListLiteral) return parent;
+    if (!inside) return null;
+    at = parent!;
+  }
+}
+
+/// Whether the stream [call], a generator given as an action, gives is never
+/// read: the call is dropped, awaited as a statement of its own, or held in
+/// a variable nobody reads. Any other use of the stream may hear it out, and
+/// the answer is then `false`.
+bool _isUnread(Expression call, _Search search) {
+  if (_isDropped(call, search)) return true;
   var at = call;
   while (true) {
     final parent = at.parent;
     switch (parent) {
       case AwaitExpression() || ParenthesizedExpression():
         at = parent! as Expression;
-      case ForEachParts():
-        final function = _functionOfPlace(at);
-        return function == null || !_isUnwaited(function, search);
-      // `ctx.each(stream, ...)`: the job waits for the child that hears it.
-      case ArgumentList(parent: final MethodInvocation call)
-          when firstPositional(parent) == at && _isStream(at.staticType):
-        final ctx = contextNamed(call.realTarget?.unParenthesized);
-        return ctx != null && callsOn(call, ctx, const {'each'});
-      // What the stream or a subscription to it makes: a future that is
-      // waited for hears it out, `toList()`, `listen(...).asFuture()` or
-      // `cancel()`, which waits for the generator to stop. The future of the
-      // call itself gives the stream only once awaited.
-      case MethodInvocation(realTarget: final Expression? target) ||
-              PropertyAccess(realTarget: final Expression? target) ||
-              PrefixedIdentifier(prefix: final Expression? target)
-          when target == at &&
-              (_isStream(at.staticType) || _isSubscription(at.staticType)):
-        final made = parent! as Expression;
-        if (_isFuture(made.staticType)) return !_isDropped(made, search);
-        if (!_isStream(made.staticType) && !_isSubscription(made.staticType)) {
-          return false;
-        }
-        at = made;
+      case ExpressionStatement():
+        return true;
       case VariableDeclaration():
-        return _usesOf(
-              parent.declaredFragment?.element,
-              parent,
-            )?.any((use) => _isHeard(use, search)) ??
-            true;
+        return _usesOf(parent.declaredFragment?.element, parent)?.isEmpty ??
+            false;
       default:
         return false;
     }
