@@ -431,11 +431,13 @@ $_syncer
     ],
   );
 
-  // A body kept in a variable or declared as a local function is not known
-  // to run here, whether it names its context or not: given to another
-  // controller it runs there, and its name is not followed to this one
-  // either. Task 23 of the tracker, rounds 1 and 4 of its review.
-  Future<void> test_body_kept_before_it_is_given() => assertAt('''
+  // A body kept in a variable or declared as a local function runs where
+  // each place of its name gives it: given to another controller it runs
+  // there, and kept in a field it is not known to run anywhere. Given to
+  // this controller's queue by a closed name, `mine`, it runs here. Tasks 23
+  // and 27 of the tracker, rounds 1 and 4 of the review of 23.
+  Future<void> test_body_kept_before_it_is_given() => assertAt(
+    '''
 import 'dart:async';
 $_syncer
   late final Syncer other;
@@ -479,15 +481,20 @@ $_syncer
     handler = body;
   }
 }
-''', []);
+''',
+    ['await [[sync(3)]]'],
+  );
 
   // The queued job a wait belongs to is the body given to `enqueue`, with
   // the literals written in it and run right there as its children, by
   // `ctx.child(...)` or `ctx.run(job(...))`, a `late` variable declared there
   // included: it is first read there too. A child under a local name, a local
-  // function called with the context, an action given to `join` by its name
-  // and a variable declared outside the body keep the rule quiet. Task 23 of
-  // the tracker, rounds 2 and 4 of its review.
+  // function called with the context and an action given to `join` by its
+  // name run in the job as well, by the graph of the file: `named`, `kept`,
+  // `called`, `joined`. A variable declared outside the body, a body of
+  // another controller and a context given from outside keep the rule
+  // quiet. Tasks 23 and 27 of the tracker, rounds 2 and 4 of the review of
+  // 23.
   Future<void> test_held_in_children_and_local_functions() => assertAt(
     '''
 import 'dart:async';
@@ -586,17 +593,28 @@ $_syncer
       });
 }
 ''',
-    ['await [[f]];\n    }));', 'await [[lateInBody]]'],
+    [
+      'await [[f]];\n    }\n\n',
+      'await [[both]];\n    };',
+      'await [[f]];\n    }));',
+      'await [[sync(4)]]',
+      'await [[both]];\n    }\n',
+      'await [[lateInBody]]',
+    ],
   );
 
-  // A wait is the running job's own only where the file shows it without
-  // following names: the call is made in the text of the waiting body or of
-  // a literal it runs right there as a child, and a body is in this queue
-  // only where it is given right there to a member of solo here or to a
-  // child of a body queued here. A body under a local name, one called with
-  // a context or right where it is written, one given to a method of the
-  // user's own and an action given by its name keep the rule quiet. Task 23
-  // of the tracker, rounds 3 and 4 of its review.
+  // A wait is the running job's own only where the file shows it: the call
+  // is made in the text of the waiting body or of a function every way to
+  // it goes through, and a body is in this queue where it is given to a
+  // member of solo here or to a child of a body queued here, right there or
+  // by a closed name. A body called right where it is written, one given to
+  // a method of the user's own, a call made before the job is queued and a
+  // body given to another controller keep the rule quiet. A body under a
+  // local name called with the context, `stepVar` and `stepAlias`, one
+  // assigned in a local function, `prepared`, and an action given by its
+  // name, `joinReturns` and `joinGroup`, run in the job by the graph of the
+  // file. Tasks 23 and 27 of the tracker, rounds 3 and 4 of the review of
+  // 23.
   Future<void> test_origin_proven() => assertAt(
     '''
 import 'dart:async';
@@ -748,7 +766,14 @@ $_syncer
   }
 }
 ''',
-    ['await [[f4]]'],
+    [
+      'await [[f4]]',
+      'await [[sync(9)]]',
+      'await [[sync(10)]]',
+      '=> [[sync(11)]]',
+      'return [[group]]',
+      'await [[sync(13)]]',
+    ],
   );
 
   // A recursive local function that nothing starts yet, as while it is
@@ -933,11 +958,13 @@ $_feed
     ['await [[f]]', 'await [[g]]'],
   );
 
-  // A local body that gives itself to its own child is not followed: the
-  // analysis ends at once, and the rule keeps quiet. Task 23 of the tracker,
-  // rounds 3 and 4 of its review.
-  Future<void> test_self_given_body_not_followed() async {
-    await assertAt('''
+  // A local body that gives itself to its own child runs where it is queued:
+  // the cycle is reached from outside by `enqueue`, and each of its waits is
+  // reported. Tasks 23 and 27 of the tracker, rounds 3 and 4 of the review of
+  // 23.
+  Future<void> test_self_given_body_followed() async {
+    await assertAt(
+      '''
 $_syncer
   Job<void> walk(int depth) {
     Future<void> walk(SoloContext<int, int> ctx) async {
@@ -948,15 +975,18 @@ ${[for (var i = 0; i < 30; i++) '      await sync($i).done;'].join('\n')}
     return enqueue<int, void>(walk);
   }
 }
-''', []);
+''',
+      [for (var i = 0; i < 30; i++) 'await [[sync($i)]]'],
+    );
   }
 
-  // Local bodies are not followed however they give each other, twice at
-  // each level of children included, in parentheses or assigned later: the
-  // analysis ends at once, and the rule keeps quiet. Task 23 of the tracker,
-  // rounds 2 and 4 of its review.
-  Future<void> test_named_bodies_not_followed() async {
-    await assertAt('''
+  // Local bodies are followed however they give each other, twice at each
+  // level of children included, in parentheses or assigned later: each is
+  // read once, and a wait in one given to this controller is reported. Tasks
+  // 23 and 27 of the tracker, rounds 2 and 4 of the review of 23.
+  Future<void> test_named_bodies_followed() async {
+    await assertAt(
+      '''
 $_syncer
   late final Syncer other;
 
@@ -1051,7 +1081,9 @@ $_syncer
     return other.enqueue<int, void>(body);
   }
 }
-''', []);
+''',
+      ['await [[sync(1)]].done', 'await [[sync(1)]].value'],
+    );
   }
 
   // A chain of methods, each calling the one before in both branches of

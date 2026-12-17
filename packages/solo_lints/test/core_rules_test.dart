@@ -173,11 +173,11 @@ final class Syncer extends Solo<int> {
         ['[[await]] alias', '[[await]] Future.wait'],
       );
 
-  // A group held in a variable is taken apart only in the function that
-  // declares it: the body of a child that waits for a group of its parent
-  // waits bare, as it did before. Task 23 of the tracker.
-  Future<void> test_group_held_by_the_parent() => assertAt(
-    '''
+  // A group held in a variable of the parent and waited for in its child is
+  // taken apart too: the child is in the parent's job, and await_own_queue
+  // reports the future of the own queue in the group. Tasks 23 and 24 of the
+  // tracker.
+  Future<void> test_group_held_by_the_parent() => assertAt('''
 import 'package:solo/solo.dart';
 
 final class Syncer extends Solo<int> {
@@ -196,9 +196,7 @@ final class Syncer extends Solo<int> {
     }));
   });
 }
-''',
-    ['[[await]] group'],
-  );
+''', []);
 
   // Only the wait for the other lane is left: it is no deadlock, and the
   // cancellation of the job does not reach it.
@@ -708,10 +706,12 @@ final class Desk extends Solo<int> {
 }
 ''', []);
 
-  // An action given to `join` by its name is a function the rules do not
-  // follow, on this controller or another one: await_own_queue keeps quiet
-  // in it, and the outcome it drops is reported as before, once. Task 23 of
-  // the tracker, round 4 of its review.
+  // An action given to `join` by its name runs where the job of the `join`
+  // does: await_own_queue reports the wait in it on this controller, `kept`
+  // and `arrow`, and the outcome is not reported twice. A function nothing
+  // waits for, `later`, and an action in a body of another controller,
+  // `theirs`, keep the outcome reported. Tasks 23 and 27 of the tracker,
+  // round 4 of the review of 23.
   Future<void> test_named_action_of_join() => assertAt(
     '''
 import 'dart:async';
@@ -748,12 +748,7 @@ final class Syncer extends Solo<int> {
   });
 }
 ''',
-    [
-      'sync(1).[[done]]',
-      'sync(2).[[done]]',
-      'sync(3).[[done]]',
-      'sync(4).[[done]]',
-    ],
+    ['sync(3).[[done]]', 'sync(4).[[done]]'],
   );
 
   // An action written right in `join`, `abandonable` or `uncancellable`

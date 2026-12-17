@@ -107,12 +107,15 @@ class _Visitor extends SimpleAstVisitor<void> {
   void visitAwaitExpression(AwaitExpression node) => _check(node.expression);
 
   /// A job body, the action of a waiting call and a cleanup are waited for
-  /// through what they return: the job waits for its cleanup too.
+  /// through what they return: the job waits for its cleanup too. So is a
+  /// function the graph of the unit shows to run in the queue, at each of
+  /// its places.
   @override
   void visitFunctionExpression(FunctionExpression node) {
     if (waitingContext(node) == null &&
         cleanupContext(node) == null &&
-        jobContextOf(node, wildcard: true) == null) {
+        jobContextOf(node, wildcard: true) == null &&
+        graphRunOf(node.body) == null) {
       return;
     }
     returnedValues(node.body).forEach(_check);
@@ -153,7 +156,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     // Futures waited for together: each of them is waited for. A group held
     // in a variable gives futures outside [node], reported at the wait once;
     // a variable named again is taken apart once.
-    for (final part in waitedTogether(node)) {
+    for (final part in [...waitedTogether(node), ...heldGroupOf(node)]) {
       final inside = part.offset >= node.offset && part.end <= node.end;
       final through = held || !inside;
       final key = part is SimpleIdentifier ? part.element ?? part : part;
@@ -165,11 +168,11 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 
   void _report(_Wait wait, Expression node, {required bool held}) {
-    if (queueLaneOf(node) != QueueLane.own) return;
+    if (queueLaneOf(node, byGraph: true) != QueueLane.own) return;
     // The same body that bare_await and discarded_outcome ask about before
     // they leave the wait to this rule.
-    final queued = queueWaitOf(node);
-    final body = queuedBodyOf(node);
+    final queued = queueWaitOf(node, byGraph: true);
+    final body = runningOf(node);
     if (queued == null || body == null) return;
     final call = queued.call;
     final name = call.methodName.name;
@@ -180,7 +183,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (held) wait.reported = true;
     // A cleanup takes no child: the advice to run the job with ctx.run
     // there would trade the deadlock for a StateError.
-    if (_inCleanup(node)) {
+    if (body.cleanup || _inCleanup(node)) {
       rule.reportAtNode(
         at,
         diagnosticCode: AwaitOwnQueue.cleanupCode,

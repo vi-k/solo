@@ -12,6 +12,8 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:async_job_lints/plugin_api.dart';
 
+part 'body_graph.dart';
+
 const _solo = 'package:solo/';
 
 bool _named(InterfaceElement element, String name) =>
@@ -153,8 +155,12 @@ enum QueueLane {
 ///
 /// A pool is a lane here: its field, declared by `pool(...)`, is a lane
 /// field as one declared by `lane(...)` is.
-QueueLane queueLaneOf(Expression waited) {
-  final wait = queueWaitOf(waited);
+///
+/// [byGraph] takes the waiting body and a held call as [runningOf] and
+/// [queueWaitOf] take them with the graph of the unit too, so the answer is
+/// [QueueLane.own] wherever it is without the graph and more often.
+QueueLane queueLaneOf(Expression waited, {bool byGraph = false}) {
+  final wait = queueWaitOf(waited, byGraph: byGraph);
   if (wait == null) return QueueLane.unknown;
   final call = wait.call;
   final jobOf = wait.job;
@@ -164,7 +170,9 @@ QueueLane queueLaneOf(Expression waited) {
       target is! SuperExpression) {
     // A job queued in a lane right here: `_likes.enqueue(...).done`.
     final lane = jobOf ? _laneQueuedBy(call) : null;
-    return lane == null ? QueueLane.unknown : _laneAgainst(lane, waited);
+    return lane == null
+        ? QueueLane.unknown
+        : _laneAgainst(lane, waited, byGraph: byGraph);
   }
   final own = _ownMethodOf(call);
   if (own == null) return QueueLane.unknown;
@@ -182,13 +190,15 @@ QueueLane queueLaneOf(Expression waited) {
   if (!isSoloController(owner)) return QueueLane.unknown;
   // A declared SoloJob does not name the lane, so the body is read always.
   final lane = _laneOfMethod(call, method);
-  return lane == null ? QueueLane.unknown : _laneAgainst(lane, waited);
+  return lane == null
+      ? QueueLane.unknown
+      : _laneAgainst(lane, waited, byGraph: byGraph);
 }
 
 /// [QueueLane.own] when the job body that waits for [waited] runs in
 /// [lane], [QueueLane.other] when it runs in another lane.
-QueueLane _laneAgainst(Element lane, AstNode waited) {
-  final body = queuedBodyOf(waited)?.lane;
+QueueLane _laneAgainst(Element lane, AstNode waited, {required bool byGraph}) {
+  final body = byGraph ? runningOf(waited)?.lane : queuedBodyOf(waited)?.lane;
   if (body == null) return QueueLane.unknown;
   return body == lane ? QueueLane.own : QueueLane.other;
 }
@@ -206,14 +216,48 @@ QueueLane _laneAgainst(Element lane, AstNode waited) {
 /// made anywhere else may run before the job is queued, and its wait is left
 /// alone. A `late` variable declared there is first read there as well, within
 /// the job.
-({MethodInvocation call, bool job, bool held})? queueWaitOf(Expression waited) {
+///
+/// [byGraph] takes a held call made where the graph of the unit shows it is
+/// made in the job too ([madeInTheJobOf]).
+({MethodInvocation call, bool job, bool held})? queueWaitOf(
+  Expression waited, {
+  bool byGraph = false,
+}) {
   final wait = _queueWaitOf(waited);
   if (wait == null || !wait.held) return wait;
   final call = wait.call;
   for (final body in _bodiesOfTheJob(waited)) {
     if (_encloses(body, call)) return wait;
   }
-  return null;
+  return byGraph && madeInTheJobOf(call, waited) ? wait : null;
+}
+
+/// Where the function around [node] runs in this controller's queue: as
+/// [queuedBodyOf] tells it, or, where that does not know it, as the graph of
+/// the unit does ([graphRunOf]).
+GraphRun? runningOf(AstNode node) {
+  final known = queuedBodyOf(node);
+  if (known != null) return (lane: known.lane, cleanup: false);
+  return graphRunOf(node);
+}
+
+/// The futures a group held in a final local variable [waited] waits for
+/// together, when `waitedTogether` leaves it alone because another function
+/// of the job that waits makes it: a group of the parent waited for in its
+/// child, empty for anything else.
+List<Expression> heldGroupOf(Expression waited) {
+  final node = waited.unParenthesized;
+  if (node is! SimpleIdentifier || waitedTogether(node).isNotEmpty) {
+    return const [];
+  }
+  final value = finalLocalValue(node)?.unParenthesized;
+  if (value == null) return const [];
+  final parts = waitedTogether(value);
+  if (parts.isEmpty) return const [];
+  for (final body in _bodiesOfTheJob(node)) {
+    if (_encloses(body, value)) return parts;
+  }
+  return madeInTheJobOf(value, node) ? parts : const [];
 }
 
 /// The condition a final local variable [waited] holds, `final task = flag ?
