@@ -441,8 +441,13 @@ int startsAsked = 0;
 /// around it, the condition, the `switch` expression or the `??` it is a
 /// branch of, and the cascade that only reads it,
 /// `ctx.child(...)..ignoreFailure()`.
-Expression _wholeJob(Expression job) {
-  var at = job;
+Expression _wholeJob(Expression job) => _asGivenOn(job, cascades: true);
+
+/// [given] as it is given on: with the parentheses around it, the condition,
+/// the `switch` expression or the `??` it is a branch of, and, with
+/// [cascades], the cascade on it that only reads a job.
+Expression _asGivenOn(Expression given, {required bool cascades}) {
+  var at = given;
   while (true) {
     final parent = at.parent;
     final whole = switch (parent) {
@@ -450,7 +455,9 @@ Expression _wholeJob(Expression job) {
       ConditionalExpression(:final condition) when condition != at => parent,
       BinaryExpression(:final operator) when operator.lexeme == '??' => parent,
       CascadeExpression(:final target, :final cascadeSections)
-          when target == at && cascadeSections.every(_sectionReadsTheJob) =>
+          when cascades &&
+              target == at &&
+              cascadeSections.every(_sectionReadsTheJob) =>
         parent,
       SwitchExpressionCase(:final expression, parent: final Expression whole)
           when expression == at =>
@@ -523,7 +530,8 @@ _Start? _startGiven(Expression given) {
 
 /// The list literal [given] is an element of, under `if` and `for` and in a
 /// list spread into it too, as it is given on, a branch of a condition
-/// included; `null` for none.
+/// included; `null` for none. A cascade on the list may take the element out
+/// of it again.
 Expression? _listWithElement(Expression given) {
   AstNode element = given;
   while (true) {
@@ -540,7 +548,7 @@ Expression? _listWithElement(Expression given) {
       element = at!;
       continue;
     }
-    final list = _wholeJob(at);
+    final list = _asGivenOn(at, cascades: false);
     if (list.parent is! SpreadElement) return list;
     element = list;
   }

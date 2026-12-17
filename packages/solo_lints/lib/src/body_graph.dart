@@ -661,13 +661,22 @@ final class _BodyGraph {
   /// `job(...)` of this controller or of a lane field: where [made], given
   /// right there or held in a final variable, is started. Held, it may
   /// otherwise only be read for its value, its outcome or to cancel it; given
-  /// on, it may be started anywhere.
+  /// on, it may be started anywhere. A `job(...)` the function around returns
+  /// its caller queues, as a method of the controller has it; a child
+  /// returned counts where the file shows it started.
   List<_Place> _madePlaces(MethodInvocation made, Element? parent) {
     final outer = _wholeJob(made);
     final holder = outer.parent;
     if (holder is! VariableDeclaration ||
         !identical(holder.initializer, outer)) {
-      return [_startOf(outer, made, parent) ?? _Place.fixed(null, made)];
+      final start = _startOf(outer, made, parent);
+      if (start != null) return [start];
+      return [
+        if (parent == null && _isReturned(outer))
+          _queuedByCaller(made)
+        else
+          _Place.fixed(null, made),
+      ];
     }
     final variable = holder.declaredFragment?.element;
     final unknown = [_Place.fixed(null, made)];
@@ -678,12 +687,19 @@ final class _BodyGraph {
       final start = _startOf(given, made, parent);
       if (start != null) {
         starts.add(start);
+      } else if (_isReturned(given)) {
+        if (parent == null) starts.add(_queuedByCaller(made));
       } else if (!_readsTheJob(given)) {
         return unknown;
       }
     }
     return starts.isEmpty ? unknown : starts;
   }
+
+  /// The place of the body of [made], a `job(...)` the function around
+  /// returns: the caller queues it, as a job of its own, in a lane not seen.
+  static _Place _queuedByCaller(MethodInvocation made) =>
+      _Place.fixed((lane: null, cleanup: false), made);
 
   /// The place of the body of a child [call] starts on [ctx]; [at] makes it.
   _Place _startAt(MethodInvocation call, Element ctx, MethodInvocation at) {

@@ -2927,6 +2927,115 @@ $_desk
     final next = ctx.child<void>(other);
     await ctx.run(flag ? next : ctx.child<void>((c) async {}));
   });
+
+  Job<void> removedFree() => enqueue<int, void>((ctx) async {
+    final mine1 = save(201);
+    final other = ctx.child<void>((c) async {});
+    final kid = ctx.child<void>((c) async {
+      await mine1.done;
+    });
+    await ctx.runAll([other, kid]..removeLast());
+    enqueueJob(kid);
+  });
+
+  Job<void> pickedList(bool flag) => enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(202).done;
+    });
+    await ctx.runAll(flag ? [kid] : ([kid]));
+  });
+
+  Job<void> laterReturnedFree(bool flag) => enqueue<int, Object>((ctx) async {
+    final saving3 = flag ? save(203).done : save(204).done;
+    Future<void> later() async {
+      await saving3;
+    }
+    final kid = ctx.child<void>((c) async {
+      await c.join(later);
+    });
+    enqueueJob(kid);
+    return kid;
+  });
+
+  Job<void> laterFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving5 = flag ? save(205).done : save(206).done;
+    Future<void> later() async {
+      await saving5;
+    }
+    final kid = ctx.child<void>((c) async {
+      await c.join(later);
+    });
+    enqueueJob(kid);
+  });
+
+  Job<void> laterReturnedRun(bool flag) => enqueue<int, Object>((ctx) async {
+    final saving7 = flag ? save(207).done : save(208).done;
+    Future<void> later() async {
+      await saving7;
+    }
+    final kid = ctx.child<void>((c) async {
+      await c.join(later);
+    });
+    ctx.start(kid);
+    return kid;
+  });
+
+  Job<void> stepReturned() => enqueue<int, Object>((ctx) async {
+    Future<void> step(JobContext c) async {
+      await save(209).done;
+    }
+    final kid = ctx.child<void>(step);
+    ctx.start(kid);
+    return kid;
+  });
+
+  Job<void> stepMade() => enqueueJob(_stepMade());
+  SoloJob<void> _stepMade() {
+    Future<void> step(SoloContext<int, int> c) async {
+      await save(210).done;
+    }
+    final made = job<int, void>(step);
+    return made;
+  }
+
+  Job<void> stepMadeAtOnce() => enqueueJob(_stepMadeAtOnce());
+  SoloJob<void> _stepMadeAtOnce() {
+    Future<void> step(SoloContext<int, int> c) async {
+      await save(211).done;
+    }
+    return job<int, void>(step);
+  }
+
+  Job<void> laterMadeFree(bool flag) => enqueue<int, void>((ctx) async {
+    final saving12 = flag ? save(212).done : save(213).done;
+    Future<void> later() async {
+      await saving12;
+    }
+    SoloJob<void> make() {
+      final made = job<int, void>((c) async {
+        await c.join(later);
+      });
+      return made;
+    }
+    enqueueJob(make());
+  });
+
+  Job<void> stepOnlyReturnedFree() => enqueue<int, Object>((ctx) async {
+    Future<void> step(JobContext c) async {
+      await save(214).done;
+    }
+
+    final kid = ctx.child<void>(step);
+    return kid;
+  });
+
+  Job<void> stepReturnedAtOnceFree() => enqueue<int, Object>((ctx) async {
+    Future<void> step(JobContext c) async {
+      await save(215).done;
+    }
+
+    return ctx.child<void>(step);
+  });
 }
 
 extension Handing on Job<void> {
@@ -3270,6 +3379,11 @@ $_desk
     'await [[mine.done]];\n    }',
     '[[save(31)]]',
     '[[save(32)]]',
+    '[[save(202)]]',
+    'await [[saving7]]',
+    '[[save(209)]]',
+    '[[save(210)]]',
+    '[[save(211)]]',
   ]);
 
   // Task 28, found while working on task 42.
@@ -3589,6 +3703,9 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] save(25',
     '[[await]] save(29',
     '[[await]] save(30',
+    '[[await]] mine1',
+    '[[await]] save(214',
+    '[[await]] save(215',
   ]);
 
   // Task 28, found while working on task 42.
@@ -3601,8 +3718,6 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
   Future<void> test_started() => assertAt(_started, [
     '[[await]] saving1.',
     '[[await]] saving11',
-    '[[await]] (ctx).run(',
-    '[[await]] (ctx).runA',
     '[[await]] saving18',
     '[[await]] saving19',
     '[[await]] save(23',
@@ -3777,6 +3892,12 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     '25).[[done]]',
     '29).[[done]]',
     '30).[[done]]',
+    'mine1.[[done]]',
+    'await [[saving3]]',
+    'await [[saving5]]',
+    'await [[saving12]]',
+    '214).[[done]]',
+    '215).[[done]]',
   ]);
 
   // Task 28, found while working on task 42.
