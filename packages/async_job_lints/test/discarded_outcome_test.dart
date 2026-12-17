@@ -639,6 +639,31 @@ Future<void> body(DeskContext ctx) async {
     ['other().[[done]]', 'own().[[done]]'],
   );
 
+  // Where a wait for the job never ends, the advice is no wait: the outcome
+  // of `own()` dropped unawaited. Task 36 of the tracker.
+  Future<void> test_no_wait_advised() async {
+    const code =
+        '''
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  own().done;
+  other().done;
+}
+''';
+    await assertDiagnostics(code, [
+      lint(
+        code.indexOf('own().done;\n  other') + 6,
+        4,
+        correctionContains: "Don't read 'done'",
+      ),
+      lint(
+        code.indexOf('other().done;') + 8,
+        4,
+        correctionContains: "await 'value'",
+      ),
+    ]);
+  }
+
   // A done a body returns, and one in a body that does not name its context,
   // are asked about too, as awaited when returned, and so is a done the
   // action of a waiting call written right there returns. A done any other
@@ -780,7 +805,9 @@ Future<void> named(DeskContext ctx) async {
     );
     expect(onTop.questionsIn(result.unit), [
       'silencesOutcome(own().done, awaited: false) -> false',
+      'waitNeverEnds(own().done) -> true',
       'silencesOutcome(other().done, awaited: false) -> false',
+      'waitNeverEnds(other().done) -> false',
     ]);
   }
 
@@ -804,7 +831,9 @@ Future<void> named(DeskContext ctx) async {
     expect(onTop.questionsIn(result.unit), [
       'silencesOutcome(own().done, awaited: true) -> true',
       'silencesOutcome(other().done, awaited: true) -> false',
+      'waitNeverEnds(other().done) -> false',
       'silencesOutcome(later().done, awaited: true) -> false',
+      'waitNeverEnds(later().done) -> false',
     ]);
   }
 
@@ -840,9 +869,13 @@ Future<void> named(DeskContext ctx) async {
     expect(onTop.questionsIn(result.unit), [
       'silencesOutcome(own().done, awaited: true) -> true',
       'silencesOutcome(other().done, awaited: false) -> false',
+      'waitNeverEnds(other().done) -> false',
       'silencesOutcome(other().done, awaited: true) -> false',
+      'waitNeverEnds(other().done) -> false',
       'silencesOutcome(later().done, awaited: true) -> false',
+      'waitNeverEnds(later().done) -> false',
       'silencesWait(own().done, awaited: false) -> false',
+      'waitNeverEnds(own().done) -> true',
     ]);
   }
 }

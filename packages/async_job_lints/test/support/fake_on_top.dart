@@ -12,6 +12,11 @@ final class FakeOnTop extends PluginOnTop {
   bool silencesWait(Expression waited, {required bool awaited}) =>
       awaited && waited.toSource().startsWith('own()');
 
+  /// A wait for `own()` never ends.
+  @override
+  bool waitNeverEnds(Expression dropped) =>
+      dropped.toSource().startsWith('own()');
+
   /// `tick()`, `level` and `tock` of `DeskContext`.
   @override
   bool isCheckpoint(Element member, DartType context) =>
@@ -66,6 +71,13 @@ final class RecordingOnTop extends PluginOnTop {
     waited,
     'silencesOutcome(${waited.toSource()}, awaited: $awaited)',
     const FakeOnTop().silencesOutcome(waited, awaited: awaited),
+  );
+
+  @override
+  bool waitNeverEnds(Expression dropped) => _note(
+    dropped,
+    'waitNeverEnds(${dropped.toSource()})',
+    const FakeOnTop().waitNeverEnds(dropped),
   );
 
   @override

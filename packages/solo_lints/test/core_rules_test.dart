@@ -683,6 +683,45 @@ class DiscardedOutcomeOnSoloTest extends RuleTest {
   @override
   AbstractAnalysisRule get underTest => _registered().rule('discarded_outcome');
 
+  // A wait for the own queue never ends, so the advice there is no wait;
+  // where nobody waits for the action, or the job is of another controller,
+  // awaiting `value` ends. Task 36 of the tracker.
+  Future<void> test_no_wait_advised_in_the_own_queue() async {
+    const code = '''
+import 'dart:async';
+
+import 'package:solo/solo.dart';
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  late final Desk other;
+
+  Job<void> save() => enqueue<int, void>((ctx) async {});
+
+  Job<void> dropped() => enqueue<int, void>((ctx) async {
+    save().done;
+    unawaited(ctx.join(() => save().done));
+    other.save().done;
+  });
+}
+''';
+    const noWait = "Don't read 'done'";
+    const value = "await 'value'";
+    await assertDiagnostics(code, [
+      for (final (at, advice) in [
+        ('save().done;', noWait),
+        ('save().done));', value),
+        ('other.save().done;', value),
+      ])
+        lint(
+          code.indexOf(at) + at.indexOf('done'),
+          4,
+          correctionContains: advice,
+        ),
+    ]);
+  }
+
   // A condition waited for, held in a final variable, handed back by a
   // cleanup or picking an action: await_own_queue reports a branch of it,
   // so this rule keeps quiet. Task 34 of the tracker.

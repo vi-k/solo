@@ -43,6 +43,12 @@ final class SoloAnswers extends PluginOnTop {
         _handsBack(waited, {});
   }
 
+  /// A wait for the own queue, the own lane or the own pool, as
+  /// `await_own_queue` would report it once [dropped] is awaited.
+  @override
+  bool waitNeverEnds(Expression dropped) =>
+      silencesWait(dropped, awaited: true);
+
   /// Whether the core rules asked about [waited] before the graph: a wait or
   /// a statement in a job body, or a value a body, or a cleanup or an action
   /// written right there, returns.

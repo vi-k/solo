@@ -340,17 +340,19 @@ the type, so a function of your own that returns `done` is reported where its
 result is dropped. It is quiet when the job is a local variable or a parameter
 whose `outcome`, `value` or `done` is read later in the same function, and when
 `ignoreFailure()` was called on it before, as a statement or in a cascade of
-its declaration. A test that waits for a job only to look at it afterwards
-reads `job.outcome` after `await job.done;` and keeps the rule quiet that way.
+its declaration. It is quiet on `then` too whose callback reads the outcome,
+`job.done.then((outcome) => record(outcome))`. A test that waits for a job only
+to look at it afterwards reads `job.outcome` after `await job.done;` and keeps
+the rule quiet that way.
 
 Under solo_lints the rule is quiet only where `await_own_queue` reports the
 wait: on an awaited or returned `done` of the own queue, lane or pool from a
 body queued there, whatever the body names its context. A wait there is a wait
 of the job for itself, a deadlock rather than a dropped failure. Elsewhere the
 rule reports as it does without solo_lints, and a `done` of the own queue that
-is not awaited is reported too. In a body queued on the own queue only
-`ignoreFailure()` answers that report: waiting there for the job is the
-deadlock that `await_own_queue` reports.
+is not awaited is reported too. Waiting there for the job is the deadlock that
+`await_own_queue` reports, so the report advises no wait: leave `done` unread
+or call `ignoreFailure()`.
 
 The failure is answered for without anybody reading the outcome when the job is
 continued with `then` or a handle of `shared()`, when it runs under `ctx.run`

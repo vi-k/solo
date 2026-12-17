@@ -17,6 +17,10 @@
   The rule only adds: no report it gave before goes, and `bare_await` and
   `discarded_outcome` keep quiet on such a wait only where `await_own_queue`
   reports it.
+- `discarded_outcome` advises no wait on an outcome of the own queue, lane or
+  pool dropped in a body queued there, `save().done;`: it advises to leave
+  `done` unread or to call `ignoreFailure()`. It advised to await `value`, a
+  wait `await_own_queue` then reported as a deadlock.
 - `await_own_queue` is quiet on a wait in a function nobody waits for: the
   action of a dropped `join`, `abandonable` or `uncancellable`, alone or in a
   group, `unawaited(ctx.join(() async {...}))` or `unawaited([...].wait)`, a

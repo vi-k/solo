@@ -7,6 +7,11 @@
   `jobContextOfMethod` give it with `assigned:`, and `discarded_outcome`, which
   reports in such a body all the same, asks the plugin on top there as in one
   that names its context `_`.
+- `discarded_outcome` asks the plugin on top a new question,
+  `PluginOnTop.waitNeverEnds`, about each outcome it reports, `false` by
+  default. Where the answer is `true`, it advises to leave `done` unread or to
+  call `ignoreFailure()`, with a code of its own: a wait for the job there
+  never ends.
 - `discarded_outcome` asks the plugin on top about every place it would report
   a dropped outcome: `silencesWait` about a `done` dropped in a body that names
   its context, `silencesOutcome` about one dropped anywhere else, in a body

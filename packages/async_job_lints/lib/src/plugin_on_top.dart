@@ -59,6 +59,14 @@ base class PluginOnTop {
   bool silencesOutcome(Expression waited, {required bool awaited}) =>
       silencesWait(waited, awaited: awaited);
 
+  /// Whether a wait for [dropped], a future of an outcome, never ends where
+  /// it stands: a job that waits there for its own queue, say.
+  ///
+  /// `discarded_outcome` asks about each outcome it reports, one nothing
+  /// awaits as a rule, to leave the wait out of its advice: `true` makes it
+  /// advise to leave `done` unread or to call `ignoreFailure()`.
+  bool waitNeverEnds(Expression dropped) => false;
+
   /// Whether [member] of a context typed [context] throws the job's
   /// `Cancelled` once the job has accepted one, as `check` and `join` of
   /// `JobContext` do, which the rules know.

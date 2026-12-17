@@ -13,7 +13,7 @@ import '../plugin_on_top.dart';
 
 /// Reports an outcome of a job that is waited for and dropped: reading
 /// `done` takes the failure off its route, so nothing answers for it.
-class DiscardedOutcome extends AnalysisRule {
+class DiscardedOutcome extends MultiAnalysisRule {
   /// The diagnostic this rule reports.
   static const LintCode code = LintCode(
     'discarded_outcome',
@@ -23,6 +23,20 @@ class DiscardedOutcome extends AnalysisRule {
         "Read the outcome, await 'value' to have the failure thrown, or call "
         "'ignoreFailure()' on the job if its failure is not wanted.",
     severity: DiagnosticSeverity.WARNING,
+  );
+
+  /// The diagnostic for an outcome dropped where a wait for it never ends, as
+  /// [PluginOnTop.waitNeverEnds] tells: it advises no wait.
+  static const LintCode noWaitCode = LintCode(
+    'discarded_outcome',
+    "The outcome is dropped here, and reading 'done' took the failure off its "
+        'route: nothing answers for a failure of this job.',
+    correctionMessage:
+        "Don't read 'done', so that the failure goes its route, or call "
+        "'ignoreFailure()' on the job if its failure is not wanted; waiting "
+        'for the job here never ends.',
+    severity: DiagnosticSeverity.WARNING,
+    uniqueName: 'LintCode.discarded_outcome_no_wait',
   );
 
   /// Creates the rule.
@@ -40,7 +54,7 @@ class DiscardedOutcome extends AnalysisRule {
   final PluginOnTop onTop;
 
   @override
-  LintCode get diagnosticCode => code;
+  List<DiagnosticCode> get diagnosticCodes => const [code, noWaitCode];
 
   @override
   void registerNodeProcessors(
@@ -183,12 +197,12 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (_keptByThen(dropped)) return;
     final job = _jobOf(dropped);
     if (job != null && _answeredNearby(job, dropped)) return;
-    final member = _doneName(dropped);
-    if (member != null) {
-      rule.reportAtNode(member);
-    } else {
-      rule.reportAtNode(dropped);
-    }
+    rule.reportAtNode(
+      _doneName(dropped) ?? dropped,
+      diagnosticCode: rule.onTop.waitNeverEnds(dropped)
+          ? DiscardedOutcome.noWaitCode
+          : DiscardedOutcome.code,
+    );
   }
 
   /// Whether [dropped] is `then` on a future of an outcome whose callback
