@@ -4,7 +4,12 @@
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:solo_lints/solo_lints.dart';
 import 'package:solo_lints/src/context.dart'
-    show bodyGraphSteps, heldConditionsRead, startsAsked, unwaitedSteps;
+    show
+        bodyGraphSteps,
+        heldConditionsRead,
+        jobLanesAsked,
+        startsAsked,
+        unwaitedSteps;
 import 'package:solo_lints/src/rules/await_own_queue.dart';
 import 'package:test/test.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
@@ -404,12 +409,8 @@ final class Feed extends SoloLanes<int> {
 }
 ''';
 
-/// The lane of a job started in the job of a body is the lane of the body: a
-/// child, a handler of `each` and a `job(...)` the context runs. The handler
-/// of an accumulator runs in the lane it is made of. A form named `Free` ends,
-/// one named `Unknown` the rule does not know; on a real queue every other one
-/// never ends.
-const _inLanes = '''
+/// A controller of two lanes and a pool, to be completed.
+const _twoLanes = '''
 import 'package:solo/solo.dart';
 
 final class Desk extends SoloLanes<int> {
@@ -429,6 +430,16 @@ final class Desk extends SoloLanes<int> {
 
   Job<void> load(int n) => _loads.enqueue<int, void>((ctx) async {});
 
+''';
+
+/// The lane of a job started in the job of a body is the lane of the body: a
+/// child, a handler of `each` and a `job(...)` the context runs. The handler
+/// of an accumulator runs in the lane it is made of. A form named `Free` ends,
+/// one named `Unknown` the rule does not know; on a real queue every other one
+/// never ends.
+const _inLanes =
+    '''
+$_twoLanes
   late final _batch = _likes.collect<int, int, void>((ctx, events) async {
     await save(20).done;
   });
@@ -492,7 +503,7 @@ final class Desk extends SoloLanes<int> {
   Job<void> queuedElsewhereFree() => _likes.enqueue<int, void>((ctx) async {
     _likes.enqueueJob(
       ctx.child<void>((c) async {
-        await ctx.run(
+        await c.run(
           c.child<void>((d) async {
             await post(6).done;
           }),
@@ -601,14 +612,14 @@ final class Desk extends SoloLanes<int> {
   });
 
   Job<void> queuedInPostsFree() => _likes.enqueue<int, void>((ctx) async {
-    final kid = _likes.job<int, void>((c) async {
+    final kid = _posts.job<int, void>((c) async {
       await save(25).done;
     });
     _posts.enqueueJob(kid);
   });
 
   Job<void> queuedInPosts() => _likes.enqueue<int, void>((ctx) async {
-    final kid = _likes.job<int, void>((c) async {
+    final kid = _posts.job<int, void>((c) async {
       await post(26).done;
     });
     _posts.enqueueJob(kid);
@@ -616,7 +627,7 @@ final class Desk extends SoloLanes<int> {
 
   Job<void> ranOrPostsUnknown(bool flag) =>
       _likes.enqueue<int, void>((ctx) async {
-        final kid = ctx.child<void>((c) async {
+        final kid = _posts.job<int, void>((c) async {
           await save(27).done;
         });
         if (flag) {
@@ -647,6 +658,59 @@ final class Desk extends SoloLanes<int> {
   SoloJob<void> made() => _likes.job<int, void>((c) async {
     await save(29).done;
   });
+
+  Job<void> jobInNamed() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(
+        _likes.job<int, void>((c) async {
+          await save(61).done;
+        }),
+      );
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> heldJobInNamed() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final kid = _posts.job<int, void>((c) async {
+        await c.run(
+          c.child<void>((d) async {
+            await save(62).done;
+          }),
+        );
+      });
+      await ctx.run(kid);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> jobInNamedOtherFree() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(
+        _likes.job<int, void>((c) async {
+          await post(63).done;
+        }),
+      );
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> jobInNamedOfTwoUnknown(bool flag) {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(
+        _likes.job<int, void>((c) async {
+          await save(64).done;
+        }),
+      );
+    }
+
+    return flag
+        ? _likes.enqueue<int, void>(step)
+        : _posts.enqueue<int, void>(step);
+  }
 }
 ''';
 
@@ -3282,6 +3346,19 @@ $_desk
 
     return ctx.child<void>(step);
   });
+
+  void later(Object action) {}
+
+  Job<void> stepInItsJob() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await save(71).done;
+      final kid = job<int, void>((c) async => step(c));
+      other.later(() => ctx.start(kid));
+      await ctx.run(kid);
+    }
+
+    return enqueue<int, void>(step);
+  }
 }
 
 extension Handing on Job<void> {
@@ -3317,6 +3394,27 @@ ${[for (var i = depth - 1; i >= 1; i--) '    final k$i = c0.child<void>((c$i) as
   });
 }
 ''';
+
+/// [depth] jobs of one lane, each made in the one before it and started there
+/// in two places.
+String _jobsInALane(int depth) {
+  var body = 'await save(1).done;';
+  for (var i = depth; i >= 1; i--) {
+    body =
+        '''
+    final k$i = _likes.job<int, void>((c$i) async {
+$body
+    });
+    if (flag) { c${i - 1}.start(k$i); } else { await c${i - 1}.run(k$i); }''';
+  }
+  return '''
+$_twoLanes
+  Job<void> chain(bool flag) => _likes.enqueue<int, void>((c0) async {
+$body
+  });
+}
+''';
+}
 
 /// The forms of task 42 of the tracker: a wait `await_own_queue` reports by the
 /// reading without the graph, in a cleanup of an action nobody waits for or in
@@ -4025,6 +4123,8 @@ class BodyGraphTest extends RuleTest {
     '[[save(24)]]',
     '[[post(26)]]',
     '[[save(28)]]',
+    '[[save(61)]]',
+    '[[save(62)]]',
   ]);
 
   @override
@@ -4058,6 +4158,15 @@ class BodyGraphTest extends RuleTest {
     final before = startsAsked;
     await assertAt(chain(depth), ['await [[save(1)]]']);
     expect(startsAsked - before, lessThan(5 * depth));
+  }
+
+  // A start asks for the lane of the body around, and a job started in two
+  // places asks once. Round 1 of the review of task 46.
+  Future<void> test_a_chain_of_jobs_in_a_lane() async {
+    const depth = 12;
+    final before = jobLanesAsked;
+    await assertAt(_jobsInALane(depth), ['await [[save(1)]]']);
+    expect(jobLanesAsked - before, lessThan(5 * depth * depth));
   }
 
   // A child that names itself does not compile, and the rule ends on it and
@@ -4349,6 +4458,7 @@ $_desk
     '[[save(209)]]',
     '[[save(210)]]',
     '[[save(211)]]',
+    '[[save(71)]]',
   ]);
 
   // Task 28, found while working on task 42.
@@ -4632,8 +4742,7 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] post(21',
     '[[await]] post(2)',
     '[[await]] post(4',
-    '[[await]] ctx.run(\n       ',
-    '           [[await]]',
+    '[[await]] post(6)',
     '[[await]] post(10',
     '[[await]] post(12',
     '[[await]] save(14',
@@ -4641,6 +4750,8 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] save(27',
     '[[await]] save(30',
     '[[await]] save(29',
+    '[[await]] post(63',
+    '[[await]] save(64',
   ]);
 
   Future<void> test_named() => assertAt(_named, ['[[await]] save(11)']);
@@ -4869,6 +4980,8 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     '27).[[done]]',
     '30).[[done]]',
     '29).[[done]]',
+    '63).[[done]]',
+    '64).[[done]]',
   ]);
 
   Future<void> test_named() => assertAt(_named, [

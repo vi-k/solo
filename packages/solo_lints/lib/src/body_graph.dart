@@ -133,8 +133,13 @@ final class _BodyGraph {
   /// The answers: for a function [queuedBodyOf] knows, its answer.
   final _runs = <FunctionExpression, GraphRun?>{};
 
-  /// The functions [queuedBodyOf] knows.
+  /// The functions [queuedBodyOf] knows, out of [_laneless].
   final _known = <FunctionExpression>{};
+
+  /// The functions [queuedBodyOf] knows without a lane field, with its answer:
+  /// the graph may see the lane by the places of the body around, as for a
+  /// `job(...)` run in a local function given to `_likes.enqueue`.
+  final _laneless = <FunctionExpression, GraphRun>{};
 
   /// The functions every way to each function that runs in the queue goes
   /// through, itself included.
@@ -284,6 +289,10 @@ final class _BodyGraph {
       _places[function] = _placesOf(function);
       final known = _knownRun(function);
       if (known == null) continue;
+      if (known.lane == null) {
+        _laneless[function] = known;
+        continue;
+      }
       _known.add(function);
       _runs[function] = known;
     }
@@ -296,6 +305,20 @@ final class _BodyGraph {
       _partContext[function] = contexts.length == 1 ? contexts.single : null;
     }
     _Cycles(this).run();
+    // In a cycle a known function ends the way, as one with a lane does: a
+    // place of the cycle not followed must not take its answer.
+    final ends = [
+      for (final cycle in _order)
+        if (cycle.length > 1) ...cycle.where(_laneless.containsKey),
+    ];
+    if (ends.isNotEmpty) {
+      for (final function in ends) {
+        _known.add(function);
+        _runs[function] = _laneless[function];
+      }
+      _order.clear();
+      _Cycles(this).run();
+    }
     _order.forEach(_answer);
     _dominate();
   }
@@ -417,7 +440,9 @@ final class _BodyGraph {
     }
     assert(inside || cycle.length == 1, 'a cycle of one function or more');
     for (final function in cycle) {
-      _runs[function] = run;
+      _runs[function] = _laneless.containsKey(function)
+          ? (lane: run?.lane, cleanup: false)
+          : run;
     }
   }
 

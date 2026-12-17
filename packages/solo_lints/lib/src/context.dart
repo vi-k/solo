@@ -1445,17 +1445,25 @@ Element? _laneOfStarts(
   MethodInvocation made,
   Element? Function() around,
 ) {
+  jobLanesAsked++;
+  // Asked once: each job around is asked for its starts by that, so once for
+  // each start would double at every level.
+  late final inTheJob = around();
   final lanes = {
     for (final start in starts)
       if (start.queued)
         _laneQueuedBy(start.call)
       else if (_startsInTheJob(start, made))
-        around()
+        inTheJob
       else
         null,
   };
   return lanes.length == 1 ? lanes.single : null;
 }
+
+/// How many times a job was asked for the lane its starts bring it to: a test
+/// reads it to see that jobs in jobs are not asked anew for each start.
+int jobLanesAsked = 0;
 
 /// The context whose child [call] starts with the body given to it: a
 /// member of solo on a context that takes a body, `child` or `each`; `null`
