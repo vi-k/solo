@@ -685,7 +685,10 @@ without a key does so when all slots are taken by such waits, so
 `await_own_queue` reports a wait on its own pool for any key. `await_own_queue`
 names a wait on its own lane where the lane is visible: in a call on a lane
 field or in the body of a method that queues the job; and it stays silent where
-the lane is not visible. (2026-10-15, 2026-11-11, 2026-11-27;
+the lane is not visible. The lane of a child, of a handler of `each` and of a
+`job(...)` started in the job of a body is the lane of that body, and the lane
+of a handler of an accumulator is the one the accumulator is made of.
+(2026-10-15, 2026-11-11, 2026-11-27, 2026-12-17;
 `2026-10-12-solo-project-review.md`; lanes — `2026-11-10-solo-lanes-design.md`;
 pools — `2026-11-27-solo-pool-design.md`.)
 

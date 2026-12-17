@@ -151,8 +151,11 @@ enum QueueLane {
 /// in, read from the method's body in the same file; the lane of the
 /// waiting body is the lane field whose `enqueue` takes it. Both seen and
 /// the same is [QueueLane.own], both seen and different is
-/// [QueueLane.other]; anything else, a body of a child or of a handler of
-/// an accumulator included, is [QueueLane.unknown].
+/// [QueueLane.other]; anything else is [QueueLane.unknown].
+///
+/// A child and a handler of `each` run in the lane of the body that starts
+/// them, and a handler of an accumulator in the lane the accumulator is made
+/// of.
 ///
 /// A pool is a lane here: its field, declared by `pool(...)`, is a lane
 /// field as one declared by `lane(...)` is.
@@ -1127,6 +1130,14 @@ Element? _constructorClassOf(FunctionBody? body) => switch (body?.parent) {
   _ => null,
 };
 
+/// The lane field the body given to [call] runs in: the one [call] queues its
+/// job in, or the one of an accumulator `collect` or `accumulate` makes, whose
+/// handler runs there.
+Element? _laneOfBody(MethodInvocation call) =>
+    const {'collect', 'accumulate'}.contains(call.methodName.name)
+    ? _laneField(call.realTarget)
+    : _laneQueuedBy(call);
+
 /// The lane field [call] queues a job in: `enqueue` or `enqueueJob` of a
 /// `SoloLane` or a `SoloPool`, declared there or in their `SoloQueueOwner`,
 /// read from a field of this controller.
@@ -1156,8 +1167,7 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
 }
 
 /// The job body of this controller that waits for [node], when the file
-/// shows there is one: its context, and the lane field whose `enqueue` takes
-/// the body.
+/// shows there is one: its context, and the lane field the body runs in.
 ///
 /// [node] is in the body itself, in the actions of waiting calls on its context
 /// or in its cleanup, which the queue waits for as well. The body is given
@@ -1170,9 +1180,10 @@ Element? _laneOfMethod(MethodInvocation call, MethodElement method) {
 /// known to run here. A method is a body where every place its name is given is
 /// such a call.
 ///
-/// The lane is `null` for a body given to anything but `enqueue` of a lane:
-/// a body given to `job` may run as a child in another lane, and a handler
-/// of `collect` or `accumulate` runs where its group goes. A rule that
+/// The lane is the one of `enqueue`, `collect` or `accumulate` the body is
+/// given to; a child, a handler of `each` and a body given to `job` run in the
+/// lane of the body whose job starts them, or in the one `enqueueJob` queues
+/// them in. It is `null` where none is seen or the starts give two. A rule that
 /// reports a wait for the own queue or the own lane looks at this body, and
 /// a rule that leaves a wait for the own lane to it asks the same.
 ///
@@ -1376,8 +1387,8 @@ class _References extends RecursiveAstVisitor<void> {
 
 /// [body], a literal, with its context [ctx] when it is given right there to
 /// a member of solo on this controller or on a lane field, or to `child` or
-/// `each` of the context of a body queued here; with the lane when it is
-/// given to `enqueue` of a lane field, a pool field included.
+/// `each` of the context of a body queued here; with the lane field it runs in,
+/// a pool field included.
 ({Element ctx, Element? lane})? _queuedHere(Expression body, Element ctx) =>
     _queuedAt(body, ctx);
 
@@ -1391,28 +1402,22 @@ class _References extends RecursiveAstVisitor<void> {
   if (target != null && isJobContext(target.staticType)) {
     // `outer.child(...)`: here when `outer` is the context of a body queued
     // here, not of a job of another controller, and the child is seen
-    // started: in that job, or queued by `enqueueJob`, in the lane it is
-    // queued in when every start queues it there.
+    // started: in that job, in its lane, or queued by `enqueueJob`.
     final outer = queuedBodyOf(call);
     if (outer == null || contextNamed(target.unParenthesized) != outer.ctx) {
       return null;
     }
-    if (call.methodName.name != 'child') return (ctx: ctx, lane: null);
+    if (call.methodName.name != 'child') return (ctx: ctx, lane: outer.lane);
     final starts = _startsOf(call);
     if (starts == null) return null;
-    final lanes = {
-      for (final start in starts)
-        if (start.queued) _laneQueuedBy(start.call),
-    };
-    final queued = lanes.length == 1 && starts.every((start) => start.queued);
-    return (ctx: ctx, lane: queued ? lanes.single : null);
+    return (ctx: ctx, lane: _laneOfStarts(starts, call, () => outer.lane));
   }
   return _queuedOnController(given, ctx);
 }
 
 /// [given], a body or the name of a method, with its context [ctx] when it
 /// is given right there to a member of solo on this controller or on a lane
-/// field; with the lane for `enqueue` of a lane field.
+/// field; with the lane field it runs in.
 ({Element ctx, Element? lane})? _queuedOnController(
   Expression given,
   Element ctx,
@@ -1421,14 +1426,35 @@ class _References extends RecursiveAstVisitor<void> {
   if (call == null || !_takesBody(call)) return null;
   // A job `job(...)` makes runs here once started; one a function returns
   // its caller starts, as a method of the controller has it.
+  final here = _onThisController(call);
+  if (!here && _laneField(call.realTarget) == null) return null;
   if (call.methodName.name == 'job') {
     final uses = _jobUsesOf(call);
     if (uses == null || !uses.returned && uses.starts.isEmpty) return null;
+    Element? around() => queuedBodyOf(call)?.lane;
+    return (ctx: ctx, lane: _laneOfStarts(uses.starts, call, around));
   }
-  if (_onThisController(call)) return (ctx: ctx, lane: null);
-  final target = call.realTarget;
-  if (_laneField(target) == null) return null;
-  return (ctx: ctx, lane: _laneQueuedBy(call));
+  return (ctx: ctx, lane: here ? null : _laneOfBody(call));
+}
+
+/// The lane field the job [made] makes runs in when every one of [starts]
+/// brings it to the same one: `enqueueJob` of the field, or a start in the
+/// job of the body that makes it, which runs in the lane [around] gives.
+Element? _laneOfStarts(
+  List<_Start> starts,
+  MethodInvocation made,
+  Element? Function() around,
+) {
+  final lanes = {
+    for (final start in starts)
+      if (start.queued)
+        _laneQueuedBy(start.call)
+      else if (_startsInTheJob(start, made))
+        around()
+      else
+        null,
+  };
+  return lanes.length == 1 ? lanes.single : null;
 }
 
 /// The context whose child [call] starts with the body given to it: a

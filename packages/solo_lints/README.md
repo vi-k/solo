@@ -174,24 +174,26 @@ shows. A job of another lane or pool runs on its own pump, and where the lane
 is not seen, as with a lane from a getter, a lane the controller takes rather
 than declares by `lane(...)` or `pool(...)` in its constructor body, a lane
 declared in another file (a superclass there or another part of the library), a
-job from a field or a parameter, a body of a child written right there or a
-handler of an accumulator, the rule is quiet. A body that names its context
-`_` is a body all the same; one that assigns to its context, `ctx = parent;`,
-runs in the queue too, but what it gives to that context, a cleanup, a child or
-an action, is not seen, since the name may stand for the context of another
-job. A job of the own queue held in a final local variable,
-`final job = sync(item);` and later `job.value`, or its future,
-`final outcome = sync(item).done;` and later `await outcome`, is a wait all the
-same, and so are the futures of `Future.wait([...])` and of a list or record
-before `.wait`, an element `?future` among them; the rule reports such a wait
-at the wait. The group, the list or the record may be held in a final local
-variable of the body, `final both = Future.wait([...]);` and later
-`await both`, also under a second name, `final b = both;`, and the rule reports
-the wait for it once, at the wait. A list counts only when the wait is the one
-place each of its names is named. A job or a future held in a variable counts
-only where it is made within the waiting job: in the text of the waiting body,
-its actions and cleanup, or of a body that runs the waiting one right there as
-a child, `ctx.child((child) async {...})`,
+job from a field or a parameter, a method or a job given to two lanes, the rule
+is quiet. A child, a handler of `each` and a `job(...)` the body's context runs
+are in the lane of that body, and a handler of an accumulator is in the lane
+the accumulator is made of. A body that names its context `_` is a body all
+the same; one that assigns to its context, `ctx = parent;`, runs in the queue
+too, but what it gives to that context, a cleanup, a child or an action, is not
+seen, since the name may stand for the context of another job. A job of the own
+queue held in a final local variable, `final job = sync(item);` and later
+`job.value`, or its future, `final outcome = sync(item).done;` and later
+`await outcome`, is a wait all the same, and so are the futures of
+`Future.wait([...])` and of a list or record before `.wait`, an element
+`?future` among them; the rule reports such a wait at the wait. The group, the
+list or the record may be held in a final local variable of the body,
+`final both = Future.wait([...]);` and later `await both`, also under a second
+name, `final b = both;`, and the rule reports the wait for it once, at the
+wait. A list counts only when the wait is the one place each of its names is
+named. A job or a future held in a variable counts only where it is made within
+the waiting job: in the text of the waiting body, its actions and cleanup, or
+of a body that runs the waiting one right there as a child,
+`ctx.child((child) async {...})`,
 `ctx.each(stream, (child, event) async {...})` or
 `ctx.run(job((child) async {...}))` with `job` of the controller or of its
 lane. One made anywhere else may be made before the body is queued, and the

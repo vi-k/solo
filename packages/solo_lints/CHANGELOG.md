@@ -1,5 +1,9 @@
 ## Unreleased
 
+- `await_own_queue` sees the lane of a child, of a handler of `each` and of a
+  `job(...)` started in the job of a body queued in a lane, and of a handler of
+  `collect` or `accumulate` of a lane: a wait there for a job of the same lane
+  is a deadlock. Before, it named one only right in the body.
 - The context in parentheses, `(ctx).emit(...)`, is the context for every rule
   of the plugin, those of async_job_lints included. They left it alone, and
   `bare_await` reported a wait through it.

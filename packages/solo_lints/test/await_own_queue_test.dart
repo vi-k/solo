@@ -1966,8 +1966,9 @@ $_feed
 ''', []);
 
   // A child runs in the lane of its parent and a handler in the lane of the
-  // accumulator, neither seen at the body.
-  Future<void> test_child_and_handler() => assertAt('''
+  // accumulator.
+  Future<void> test_child_and_handler() => assertAt(
+    '''
 $_feed
   late final _batch = _likes.collect<int, int, void>((ctx, events) async {
     await like().done;
@@ -1979,7 +1980,12 @@ $_feed
     }));
   });
 }
-''', []);
+''',
+    [
+      '  await [[like()]].done;\n  });\n\n  Job<void> nested',
+      '[[like()]].done;\n    }));',
+    ],
+  );
 
   // A child runs where its parent runs: a child of a job of this controller
   // waits for its close, a child of a job of another controller does not.

@@ -404,6 +404,252 @@ final class Feed extends SoloLanes<int> {
 }
 ''';
 
+/// The lane of a job started in the job of a body is the lane of the body: a
+/// child, a handler of `each` and a `job(...)` the context runs. The handler
+/// of an accumulator runs in the lane it is made of. A form named `Free` ends,
+/// one named `Unknown` the rule does not know; on a real queue every other one
+/// never ends.
+const _inLanes = '''
+import 'package:solo/solo.dart';
+
+final class Desk extends SoloLanes<int> {
+  Desk() : super(0) {
+    _likes = lane('likes');
+    _posts = lane('posts');
+    _loads = pool('loads', concurrency: 1);
+  }
+
+  late final SoloLane<int> _likes;
+  late final SoloLane<int> _posts;
+  late final SoloPool<int> _loads;
+
+  Job<void> save(int n) => _likes.enqueue<int, void>((ctx) async {});
+
+  Job<void> post(int n) => _posts.enqueue<int, void>((ctx) async {});
+
+  Job<void> load(int n) => _loads.enqueue<int, void>((ctx) async {});
+
+  late final _batch = _likes.collect<int, int, void>((ctx, events) async {
+    await save(20).done;
+  });
+
+  late final _batchOtherFree = _likes.collect<int, int, void>((
+    ctx,
+    events,
+  ) async {
+    await post(21).done;
+  });
+
+  late final _sum = _loads.accumulate<int, int, void>((ctx, event) async {
+    await load(22).done;
+  }, merge: (a, b) => a + b);
+
+  late final _batchNamed = () {
+    Future<void> step(SoloContext<int, int> ctx, List<int> events) async {
+      await save(23).done;
+    }
+
+    return _likes.collect<int, int, void>(step);
+  }();
+
+  Job<void> child() => _likes.enqueue<int, void>((ctx) async {
+    await ctx.run(
+      ctx.child<void>((c) async {
+        await save(1).done;
+      }),
+    );
+  });
+
+  Job<void> childOtherFree() => _likes.enqueue<int, void>((ctx) async {
+    await ctx.run(
+      ctx.child<void>((c) async {
+        await post(2).done;
+      }),
+    );
+  });
+
+  Job<void> handler() => _likes.enqueue<int, void>((ctx) async {
+    await ctx.each(Stream.fromIterable([1]), (c, _) async {
+      await save(3).done;
+    }).value;
+  });
+
+  Job<void> handlerOtherFree() => _likes.enqueue<int, void>((ctx) async {
+    await ctx.each(Stream.fromIterable([1]), (c, _) async {
+      await post(4).done;
+    }).value;
+  });
+
+  Job<void> grandchild() => _likes.enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await c.each(Stream.fromIterable([1]), (d, _) async {
+        await save(5).done;
+      }).value;
+    });
+    await ctx.run(kid);
+  });
+
+  Job<void> queuedElsewhereFree() => _likes.enqueue<int, void>((ctx) async {
+    _likes.enqueueJob(
+      ctx.child<void>((c) async {
+        await ctx.run(
+          c.child<void>((d) async {
+            await post(6).done;
+          }),
+        );
+      }),
+    );
+  });
+
+  Job<void> ranOrQueued(bool flag) => _likes.enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(7).done;
+    });
+    if (flag) {
+      await ctx.run(kid);
+    } else {
+      _likes.enqueueJob(kid);
+    }
+  });
+
+  Job<void> inPool() => _loads.enqueue<int, void>((ctx) async {
+    await ctx.run(
+      ctx.child<void>((c) async {
+        await load(8).done;
+      }),
+    );
+  });
+
+  Job<void> jobInLane() => _likes.enqueue<int, void>((ctx) async {
+    await ctx.run(
+      _likes.job<int, void>((c) async {
+        await save(9).done;
+      }),
+    );
+  });
+
+  Job<void> jobInLaneOtherFree() => _likes.enqueue<int, void>((ctx) async {
+    await ctx.run(
+      _likes.job<int, void>((c) async {
+        await post(10).done;
+      }),
+    );
+  });
+
+  Job<void> named() => _likes.enqueue<int, void>((ctx) async {
+    Future<void> step(JobContext c) async {
+      await save(11).done;
+    }
+
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Job<void> namedOtherFree() => _likes.enqueue<int, void>((ctx) async {
+    Future<void> step(JobContext c) async {
+      await post(12).done;
+    }
+
+    await ctx.run(ctx.child<void>(step));
+  });
+
+  Future<void> _step(SoloContext<int, int> ctx) async {
+    await ctx.run(
+      ctx.child<void>((c) async {
+        await save(13).done;
+      }),
+    );
+  }
+
+  Job<void> viaMethod() => _likes.enqueue<int, void>(_step);
+
+  Future<void> _both(SoloContext<int, int> ctx) async {
+    await ctx.run(
+      ctx.child<void>((c) async {
+        await save(14).done;
+      }),
+    );
+  }
+
+  Job<void> viaBothLikesUnknown() => _likes.enqueue<int, void>(_both);
+
+  Job<void> viaBothPostsUnknown() => _posts.enqueue<int, void>(_both);
+
+  Job<void> action() => _likes.enqueue<int, void>((ctx) async {
+    await ctx.run(
+      ctx.child<void>((c) async {
+        c.onDispose(() async {
+          await save(15).done;
+        });
+        await c.join(() => save(16).done);
+      }),
+    );
+  });
+
+  Job<void> collected() => _batch.add(1);
+
+  Job<void> collectedOtherFree() => _batchOtherFree.add(1);
+
+  Job<void> accumulated() => _sum.add(1);
+
+  Job<void> collectedNamed() => _batchNamed.add(1);
+
+  Job<void> heldJob() => _likes.enqueue<int, void>((ctx) async {
+    final kid = _posts.job<int, void>((c) async {
+      await save(24).done;
+    });
+    ctx.start(kid);
+  });
+
+  Job<void> queuedInPostsFree() => _likes.enqueue<int, void>((ctx) async {
+    final kid = _likes.job<int, void>((c) async {
+      await save(25).done;
+    });
+    _posts.enqueueJob(kid);
+  });
+
+  Job<void> queuedInPosts() => _likes.enqueue<int, void>((ctx) async {
+    final kid = _likes.job<int, void>((c) async {
+      await post(26).done;
+    });
+    _posts.enqueueJob(kid);
+  });
+
+  Job<void> ranOrPostsUnknown(bool flag) =>
+      _likes.enqueue<int, void>((ctx) async {
+        final kid = ctx.child<void>((c) async {
+          await save(27).done;
+        });
+        if (flag) {
+          await ctx.run(kid);
+        } else {
+          _posts.enqueueJob(kid);
+        }
+      });
+  Job<void> startedAndReturned() => _likes.enqueue<int, Object>((ctx) async {
+    final made = _posts.job<int, void>((c) async {
+      await save(28).done;
+    });
+    ctx.start(made);
+    return made;
+  });
+
+  Job<void> ranByPostsFree() => _likes.enqueue<int, void>((ctx) async {
+    final made = _likes.job<int, void>((c) async {
+      await save(30).done;
+    });
+    _posts.enqueue<int, void>((p) async {
+      await p.run(made);
+    });
+  });
+
+  Job<void> madeElsewhereUnknown() => _likes.enqueueJob(made());
+
+  SoloJob<void> made() => _likes.job<int, void>((c) async {
+    await save(29).done;
+  });
+}
+''';
+
 /// The forms of the first round of review of task 27: a future held in a
 /// condition or a group is judged by the function that waits for it, a
 /// `late` variable holds the call itself, an assignment used as a value, a
@@ -3761,6 +4007,26 @@ ${[for (var i = 1; i <= depth; i++) '    final p$i = Future.wait<void>([p${i - 1
 class BodyGraphTest extends RuleTest {
   final awaitOwnQueue = AwaitOwnQueue();
 
+  // Task 46.
+  Future<void> test_in_lanes() => assertAt(_inLanes, [
+    '[[save(20)]]',
+    '[[load(22)]]',
+    '[[save(23)]]',
+    '[[save(1)]]',
+    '[[save(3)]]',
+    '[[save(5)]]',
+    '[[save(7)]]',
+    '[[load(8)]]',
+    '[[save(9)]]',
+    '[[save(11)]]',
+    '[[save(13)]]',
+    '[[save(15)]]',
+    '[[save(16)]]',
+    '[[save(24)]]',
+    '[[post(26)]]',
+    '[[save(28)]]',
+  ]);
+
   @override
   AbstractAnalysisRule get underTest => awaitOwnQueue;
 
@@ -4361,6 +4627,22 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
   @override
   AbstractAnalysisRule get underTest => _registered().rule('bare_await');
 
+  // Task 46.
+  Future<void> test_in_lanes() => assertAt(_inLanes, [
+    '[[await]] post(21',
+    '[[await]] post(2)',
+    '[[await]] post(4',
+    '[[await]] ctx.run(\n       ',
+    '           [[await]]',
+    '[[await]] post(10',
+    '[[await]] post(12',
+    '[[await]] save(14',
+    '[[await]] save(25',
+    '[[await]] save(27',
+    '[[await]] save(30',
+    '[[await]] save(29',
+  ]);
+
   Future<void> test_named() => assertAt(_named, ['[[await]] save(11)']);
 
   Future<void> test_cycles() =>
@@ -4573,6 +4855,21 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
 class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
   @override
   AbstractAnalysisRule get underTest => _registered().rule('discarded_outcome');
+
+  // Task 46.
+  Future<void> test_in_lanes() => assertAt(_inLanes, [
+    '21).[[done]]',
+    'post(2).[[done]]',
+    'post(4).[[done]]',
+    'post(6).[[done]]',
+    '10).[[done]]',
+    '12).[[done]]',
+    '14).[[done]]',
+    '25).[[done]]',
+    '27).[[done]]',
+    '30).[[done]]',
+    '29).[[done]]',
+  ]);
 
   Future<void> test_named() => assertAt(_named, [
     'save(7).[[done]]',

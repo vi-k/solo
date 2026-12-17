@@ -608,9 +608,7 @@ final class _BodyGraph {
         return [_Place.fixed((lane: null, cleanup: false), call)];
       }
       if (_laneField(target) != null) {
-        return [
-          _Place.fixed((lane: _laneQueuedBy(call), cleanup: false), call),
-        ];
+        return [_Place.fixed((lane: _laneOfBody(call), cleanup: false), call)];
       }
       return [_Place.fixed(null, call)];
     }
