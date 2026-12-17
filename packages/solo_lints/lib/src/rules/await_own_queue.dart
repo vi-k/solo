@@ -143,9 +143,11 @@ class _Visitor extends SimpleAstVisitor<void> {
       _checkIn(wait, node.elseExpression.unParenthesized, held: held);
       return;
     }
+    // A condition held in a variable is taken apart once per wait: a chain
+    // of them naming the ones before is not walked anew at each name.
     final picked = heldCondition(node);
     if (picked != null) {
-      _checkIn(wait, picked, held: true);
+      if (wait.taken.add(picked)) _checkIn(wait, picked, held: true);
       return;
     }
     // Futures waited for together: each of them is waited for. A group held
@@ -225,8 +227,8 @@ bool _inCleanup(AstNode node) {
 class _Wait {
   final Expression at;
 
-  /// The variables and futures of groups held in variables taken apart for
-  /// this wait.
+  /// The variables and futures of groups held in variables, and the
+  /// conditions held in variables, taken apart for this wait.
   final taken = <Object>{};
 
   /// Whether a future of such a group has been reported at [at].

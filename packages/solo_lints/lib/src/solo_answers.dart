@@ -24,11 +24,24 @@ final class SoloAnswers extends PluginOnTop {
   /// in a final variable of the job, is silenced when a branch of it is:
   /// `await_own_queue` reports that branch.
   @override
-  bool silencesWait(Expression waited, {required bool awaited}) {
-    final node = heldCondition(waited) ?? waited.unParenthesized;
+  bool silencesWait(Expression waited, {required bool awaited}) =>
+      _silences(waited, awaited, {});
+
+  /// [silencesWait] for [waited]; [seen] holds the conditions held in
+  /// variables already asked about. One asked again answered `false` the
+  /// first time, as a `true` ends the walk, so a chain of conditions that
+  /// name the ones before is taken apart once per variable.
+  static bool _silences(
+    Expression waited,
+    bool awaited,
+    Set<ConditionalExpression> seen,
+  ) {
+    final held = heldCondition(waited);
+    if (held != null && !seen.add(held)) return false;
+    final node = held ?? waited.unParenthesized;
     if (node is ConditionalExpression) {
-      return silencesWait(node.thenExpression, awaited: awaited) ||
-          silencesWait(node.elseExpression, awaited: awaited);
+      return _silences(node.thenExpression, awaited, seen) ||
+          _silences(node.elseExpression, awaited, seen);
     }
     return awaited &&
         queuedBodyOf(node) != null &&

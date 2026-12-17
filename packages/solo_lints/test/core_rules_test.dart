@@ -3,6 +3,8 @@
 
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:solo_lints/solo_lints.dart';
+import 'package:solo_lints/src/context.dart' show heldConditionsRead;
+import 'package:test/test.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
 
 import 'support/recording_registry.dart';
@@ -39,6 +41,34 @@ const _either =
 class BareAwaitOnSoloTest extends RuleTest {
   @override
   AbstractAnalysisRule get underTest => _registered().rule('bare_await');
+
+  // A chain of conditions held in final variables, each picking between the
+  // two before it, is asked about once per variable: taken apart anew at each
+  // name, the conditions read would grow by half at every level. Task 39 of
+  // the tracker.
+  Future<void> test_chain_of_held_conditions() async {
+    const depth = 24;
+    final code = StringBuffer('''
+import 'package:solo/solo.dart';
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  Job<void> run(List<bool> flags, Future<void> f0, Future<void> f1) =>
+      enqueue<int, void>((ctx) async {
+''');
+    for (var i = 2; i <= depth; i++) {
+      code.writeln('        final f$i = flags[$i] ? f${i - 1} : f${i - 2};');
+    }
+    code.write('''
+        await f$depth;
+      });
+}
+''');
+    final before = heldConditionsRead;
+    await assertAt(code.toString(), ['await']);
+    expect(heldConditionsRead - before, lessThan(8 * depth));
+  }
 
   // A condition waited for, held in a final variable, handed back by a
   // cleanup or picking an action: await_own_queue reports a branch of it,

@@ -226,10 +226,17 @@ ConditionalExpression? heldCondition(Expression waited) {
   final value = finalLocalValue(node)?.unParenthesized;
   if (value is! ConditionalExpression) return null;
   for (final body in _bodiesOfTheJob(waited)) {
-    if (_encloses(body, value)) return value;
+    if (_encloses(body, value)) {
+      heldConditionsRead++;
+      return value;
+    }
   }
   return null;
 }
+
+/// How many conditions [heldCondition] has found held: a test reads it to see
+/// that a chain of them is taken apart once per variable.
+int heldConditionsRead = 0;
 
 /// The job bodies whose job runs [node]: the nearest function or method with
 /// a job context around it and, while a body is a literal run right there as

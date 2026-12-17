@@ -1111,6 +1111,29 @@ $_syncer
     expect(awaitOwnQueue.steps, lessThan(3 * 13));
   }
 
+  // A chain of conditions held in final variables, each picking between the
+  // two before it, is taken apart once per variable: taken apart anew at each
+  // name, the steps would grow by half at every level. Task 39 of the tracker.
+  Future<void> test_chain_of_held_conditions() async {
+    const depth = 24;
+    final code = StringBuffer('''
+$_syncer
+  Job<void> run(List<bool> flags) => enqueue<int, void>((ctx) async {
+    final f0 = sync(1).done;
+    final f1 = sync(2).done;
+''');
+    for (var i = 2; i <= depth; i++) {
+      code.writeln('    final f$i = flags[$i] ? f${i - 1} : f${i - 2};');
+    }
+    code.write('''
+    await f$depth;
+  });
+}
+''');
+    await assertAt(code.toString(), ['await [[f$depth]]']);
+    expect(awaitOwnQueue.steps, lessThan(8 * depth));
+  }
+
   // A group, a list or a record held under a second name is waited for all
   // the same; a list changed through the second name is not taken. Task 23
   // of the tracker.
