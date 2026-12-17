@@ -38,7 +38,7 @@ final class SoloAnswers extends PluginOnTop {
   /// value.
   @override
   bool silencesWait(Expression waited, {required bool awaited}) {
-    if (!awaited) return false;
+    if (!awaited || nobodyWaitsAt(waited)) return false;
     return _silences(waited, {}, site: waited, inText: _askedBefore(waited)) ||
         _handsBack(waited, {});
   }

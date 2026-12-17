@@ -146,18 +146,22 @@ by its name to this queue), what the body returns included, at the actions that
 body waits for through `join`, `abandonable` and `uncancellable`, and at its
 cleanup, which the queue waits for as well, one registered from `onCancel`,
 from `onCancel:` of `join` or from `unattended` work that is not `async`
-included. A wait for a condition waits for the branch it takes, and a condition
-given as an action or a cleanup picks one. A mixin `on Solo` is the controller
-too, and for `close()` and `cancelAll()`, which wait for every lane, so is any
-`SoloController`. In a `SoloLanes` the deadlock is within one lane: the rule
-reports a body queued by `_likes.enqueue(...)` that waits for a job of
-`_likes`, queued there directly or by a method whose body queues it there, and
-names the lane. A pool declared by `pool(...)` is reported the same way, with a
-message of its own: a job of the same key never starts while the waiting one
-runs, and a job of another key waits for a free place, so with every place
-taken by such waits no job of the pool starts. A test with an idle pool passes
-and the code hangs under load, so the rule reports a wait for the own pool
-whatever the key, as
+included. A wait in a function nobody waits for keeps no job, and the rule is
+quiet on it: the action of a dropped call,
+`unawaited(ctx.join(() async {...}))`, a local function every call of which is
+dropped so, a callback of a timer. A cleanup registered there and a child
+started there count all the same: the job waits for both. A wait for a
+condition waits for the branch it takes, and a condition given as an action or
+a cleanup picks one. A mixin `on Solo` is the controller too, and for `close()`
+and `cancelAll()`, which wait for every lane, so is any `SoloController`. In a
+`SoloLanes` the deadlock is within one lane: the rule reports a body queued by
+`_likes.enqueue(...)` that waits for a job of `_likes`, queued there directly
+or by a method whose body queues it there, and names the lane. A pool declared
+by `pool(...)` is reported the same way, with a message of its own: a job of
+the same key never starts while the waiting one runs, and a job of another key
+waits for a free place, so with every place taken by such waits no job of the
+pool starts. A test with an idle pool passes and the code hangs under load, so
+the rule reports a wait for the own pool whatever the key, as
 [A pool of places](https://github.com/vi-k/solo/blob/main/packages/solo/doc/lanes.md#a-pool-of-places)
 shows. A job of another lane or pool runs on its own pump, and where the lane
 is not seen, as with a lane from a getter, a lane the controller takes rather

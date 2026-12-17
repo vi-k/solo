@@ -13,6 +13,7 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:async_job_lints/plugin_api.dart';
 
 part 'body_graph.dart';
+part 'unwaited.dart';
 
 const _solo = 'package:solo/';
 

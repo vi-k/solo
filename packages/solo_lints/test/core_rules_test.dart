@@ -829,7 +829,12 @@ final class Syncer extends Solo<int> {
   });
 }
 ''',
-    ['await [[ctx.join(() => sync(4).done)]]', _either],
+    [
+      // Nobody waits for it, so it keeps no queue: the outcome is dropped.
+      '[[ctx.uncancellable(() => sync(3).done)]]',
+      'await [[ctx.join(() => sync(4).done)]]',
+      _either,
+    ],
   );
 
   // The outcome a cleanup returns is not reported where await_own_queue

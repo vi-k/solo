@@ -39,6 +39,25 @@ class AwaitOwnQueueTest extends RuleTest {
   @override
   AbstractAnalysisRule get underTest => awaitOwnQueue;
 
+  // The mock SDK has no `ignore` of a future.
+  Future<void> test_action_of_an_ignored_join() => assertAt('''
+import 'package:solo/solo.dart';
+
+extension on Future<Object?> {
+  void ignore() {}
+}
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  Job<void> save() => enqueue<int, void>((ctx) async {});
+
+  Job<void> ignored() => enqueue<int, void>((ctx) async {
+    ctx.join(() => save().done).ignore();
+  });
+}
+''', []);
+
   Future<void> test_mistakes_page_wrong() => assertAt(
     '''
 $_syncer

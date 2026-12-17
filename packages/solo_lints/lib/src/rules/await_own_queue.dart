@@ -203,6 +203,7 @@ class _Visitor extends SimpleAstVisitor<void> {
         inCleanup: added.run.cleanup,
       );
     }
+    if (nobodyWaitsAt(wait.at)) return;
     final (:queued, :lane, :inCleanup) = found;
     final call = queued.call;
     final name = call.methodName.name;
