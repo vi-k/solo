@@ -1389,6 +1389,38 @@ $_syncer
     ['await [[this._sync(item)]]'],
   );
 
+  // The message names the call that queues the job the body waits for, or the
+  // one that makes it when nothing starts it.
+  Future<void> test_name_of_a_made_job() {
+    const code =
+        '''
+$_syncer
+  Job<void> queued() => enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {});
+    enqueueJob(kid);
+    await kid.done;
+  });
+
+  Job<void> unstarted() => enqueue<int, void>((ctx) async {
+    await job<int, void>((c) async {}).done;
+  });
+}
+''';
+    const unstarted = 'job<int, void>((c) async {})';
+    return assertDiagnostics(code, [
+      lint(
+        code.indexOf('kid.done'),
+        'kid.done'.length,
+        messageContainsAll: ["'enqueueJob' waits for the running job"],
+      ),
+      lint(
+        code.indexOf(unstarted),
+        unstarted.length,
+        messageContainsAll: ["'job' waits for the running job"],
+      ),
+    ]);
+  }
+
   Future<void> test_close_and_cancel_all() => assertAt(
     '''
 $_syncer

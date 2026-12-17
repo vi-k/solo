@@ -207,7 +207,9 @@ class _Visitor extends SimpleAstVisitor<void> {
     final (:queued, :lane, :inCleanup) = found;
     final call = queued.call;
     // A job made here and queued by `enqueueJob` waits in the queue by that.
-    final name = makesTheJob(call) ? 'enqueueJob' : call.methodName.name;
+    final name = queued.held && makesTheJob(call)
+        ? 'enqueueJob'
+        : call.methodName.name;
     // A job held in a variable is reported at the wait, not at the call
     // that made it lines before; so is a group held in one, once.
     final at = held ? wait.at : (queued.held ? node : call);

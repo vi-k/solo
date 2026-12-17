@@ -140,17 +140,17 @@ it makes, or a call of another such method. A method that hands on a job of
 another controller, or one whose body is not seen, is left alone: its type
 `SoloJob` does not tell whose queue the job is in. The rule takes `close()` and
 `cancelAll()` too, and a child or a job the body makes and queues here itself,
-`enqueueJob(kid)` and then `await kid.done`: it starts after the body. A job
-the body cancels before the wait, `mine.cancel();`, ends at once, and the wait
-for it is left alone. It looks at the body of a job queued on this controller,
-whether it types its context as a `SoloContext` or as a `JobContext` (a method
-whose first parameter is the context is such a body when every place gives it
-by its name to this queue), what the body returns included, at the actions that
-body waits for through `join`, `abandonable` and `uncancellable`, and at its
-cleanup, which the queue waits for as well, one registered from `onCancel`,
-from `onCancel:` of `join` or from `unattended` work that is not `async`
-included. A wait in a function nobody waits for keeps no job, and the rule is
-quiet on it: the action of a dropped call,
+`enqueueJob(kid)` and then `await kid.done`: it starts after the body. One the
+body cancels anywhere, or compares with what `enqueueJob` gives back, may end
+without its turn, and the rule leaves it alone. It looks at the body of a job
+queued on this controller, whether it types its context as a `SoloContext` or
+as a `JobContext` (a method whose first parameter is the context is such a body
+when every place gives it by its name to this queue), what the body returns
+included, at the actions that body waits for through `join`, `abandonable` and
+`uncancellable`, and at its cleanup, which the queue waits for as well, one
+registered from `onCancel`, from `onCancel:` of `join` or from `unattended`
+work that is not `async` included. A wait in a function nobody waits for keeps
+no job, and the rule is quiet on it: the action of a dropped call,
 `unawaited(ctx.join(() async {...}))`, what `Future.microtask`,
 `Future.delayed` or `then` runs where the future it gives is dropped, a literal
 called and dropped right there, a callback of a timer, and a local function

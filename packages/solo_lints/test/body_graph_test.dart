@@ -3476,7 +3476,7 @@ $_desk
     });
   });
 
-  Job<void> kidAwaitedBefore() => enqueue<int, void>((ctx) async {
+  Job<void> kidAwaitedBeforeUnknown() => enqueue<int, void>((ctx) async {
     final kid15 = ctx.child<void>((c) async {});
     unawaited(Future<void>.delayed(Duration.zero, () => enqueueJob(kid15)));
     await kid15.done;
@@ -3494,12 +3494,6 @@ $_desk
     enqueueJob(mine17);
     mine17.cancel();
     await mine17.done;
-  });
-
-  Job<void> queuedCancelledFree() => enqueue<int, void>((ctx) async {
-    final mine18 = save(18);
-    mine18.cancel();
-    await mine18.done;
   });
 
   Job<void> kidEitherFree(bool flag) => enqueue<int, void>((ctx) async {
@@ -3538,11 +3532,6 @@ $_desk
 
   void keep(Job<void> job) => enqueueJob(job as SoloJob<void>);
 
-  Job<void> heldCascade() => enqueue<int, void>((ctx) async {
-    final mine = save(101)..ignoreFailure();
-    await mine.done;
-  });
-
   Job<void> kidCascade() => enqueue<int, void>((ctx) async {
     final kid = ctx.child<void>((c) async {})..ignoreFailure();
     enqueueJob(kid);
@@ -3573,42 +3562,6 @@ $_desk
     await kid.done;
   });
 
-  Job<void> cancelledFree() => enqueue<int, void>((ctx) async {
-    final mine = save(102);
-    unawaited(mine.cancel());
-    await mine.done;
-    final next = save(103);
-    await next.cancel();
-    await next.done;
-    final last = save(104);
-    last..cancel();
-    await ctx.join(() => last.done);
-    final held = save(105)..cancel();
-    await held.done;
-  });
-
-  Job<void> cancelledMaybe(bool flag) => enqueue<int, void>((ctx) async {
-    final mine = save(106);
-    if (!flag) mine.cancel();
-    if (flag) await mine.done;
-  });
-
-  Job<void> cancelledAfter() => enqueue<int, void>((ctx) async {
-    final mine = save(107);
-    ctx.onDispose(() => mine.cancel());
-    await mine.done;
-    mine.cancel();
-  });
-
-  Job<void> cancelledAfterInFinally() => enqueue<int, void>((ctx) async {
-    final mine = save(108);
-    try {
-      await mine.done;
-    } finally {
-      mine.cancel();
-    }
-  });
-
   Job<void> kidPickedUnknown(bool flag) => enqueue<int, void>((ctx) async {
     final kid = ctx.child<void>((c) async {});
     final other = ctx.child<void>((c) async {});
@@ -3632,20 +3585,102 @@ $_desk
     if (!flag) await kid.done;
   });
 
-  Job<void> cancelledInBlock(bool flag) => enqueue<int, void>((ctx) async {
-    final mine = save(121);
-    if (!flag) {
-      mine.cancel();
-    }
-    if (flag) await mine.done;
-  });
-
   Job<void> kidCascadeMaybeUnknown(bool flag) => enqueue<int, void>((ctx) async {
     final kid = ctx.child<void>((c) async {})..ignoreFailure();
     enqueueJob(kid);
     if (flag) kid.cancel();
     await kid.done;
   });
+
+  Job<void> jobAtOnce() => enqueue<int, void>((ctx) async {
+    await job<int, void>((c) async {}).value;
+  });
+
+  Job<void> kidSelf() => enqueue<int, void>((ctx) async {
+    final kid31 = ctx.child<void>((c) async {}, key: 'k');
+    final taken31 = enqueueJob(kid31, policy: Policy.droppable);
+    taken31.cancel();
+    await taken31.done;
+  }, key: 'k');
+
+  Job<void> droppedFree() => enqueue<int, void>((ctx) async {
+    final mine32 = job<int, void>((c) async {}, key: 'k');
+    final taken32 = enqueueJob(mine32, policy: Policy.droppable);
+    if (!identical(taken32, mine32)) await mine32.done;
+  }, key: 'k');
+
+  Job<void> droppableAwaited() => enqueue<int, void>((ctx) async {
+    final mine41 = job<int, void>((c) async {}, key: 'other');
+    enqueueJob(mine41, policy: Policy.droppable);
+    await mine41.done;
+  }, key: 'k');
+
+  Job<void> droppedByOperatorFree() => enqueue<int, void>((ctx) async {
+    final mine42 = job<int, void>((c) async {}, key: 'k');
+    final taken42 = enqueueJob(mine42, policy: Policy.droppable);
+    if (taken42 != mine42) await mine42.done;
+  }, key: 'k');
+
+  Job<void> savedCancelledFree() => enqueue<int, void>((ctx) async {
+    final mine43 = save(43)..cancel();
+    await mine43.done;
+  });
+
+  Job<void> takenCancelledFree() => enqueue<int, void>((ctx) async {
+    final kid33 = ctx.child<void>((c) async {});
+    final taken33 = enqueueJob(kid33);
+    taken33.cancel();
+    await kid33.done;
+  });
+
+  Job<void> takenRead() => enqueue<int, void>((ctx) async {
+    final kid34 = ctx.child<void>((c) async {});
+    final taken34 = enqueueJob(kid34);
+    print(taken34.isFinished);
+    await kid34.done;
+  });
+
+  Job<void> cancelGivenFree() => enqueue<int, void>((ctx) async {
+    final kid35 = ctx.child<void>((c) async {});
+    enqueueJob(kid35);
+    await ctx.join(kid35.cancel);
+    await kid35.done;
+  });
+
+  Job<void> cancelGivenInParenthesesFree() => enqueue<int, void>((ctx) async {
+    final kid36 = ctx.child<void>((c) async {});
+    enqueueJob(kid36);
+    await ctx.join((kid36).cancel);
+    await kid36.done;
+  });
+
+  Job<void> cancelledLaterUnknown() => enqueue<int, void>((ctx) async {
+    final kid37 = ctx.child<void>((c) async {});
+    enqueueJob(kid37);
+    ctx.onDispose(() => kid37.cancel());
+    await kid37.done;
+  });
+
+  Job<void> cancelledRightFree() => enqueue<int, void>((ctx) async {
+    final kid38 = ctx.child<void>((c) async {});
+    enqueueJob(kid38).cancel();
+    await kid38.done;
+  });
+
+  Job<void> cancelledRightCascadeFree() => enqueue<int, void>((ctx) async {
+    final kid39 = ctx.child<void>((c) async {});
+    final taken39 = enqueueJob(kid39)..cancel();
+    await kid39.done;
+    print(taken39.isFinished);
+  });
+
+  Job<void> takenGivenOnFree() => enqueue<int, void>((ctx) async {
+    final kid40 = ctx.child<void>((c) async {});
+    stop(enqueueJob(kid40));
+    await kid40.done;
+  });
+
+  void stop(Job<void> job) => job.cancel();
 }
 ''';
 
@@ -4015,17 +4050,15 @@ $_desk
     '[[kid11.done]]',
     '[[kid11.value]]',
     '[[kid12.done]]',
-    '[[kid15.done]]',
     '[[kid21.done]]',
     '[[kid22.done]]',
-    'await [[mine.done]];\n  });\n\n  Job<void> kidCascade(',
-    'await [[kid.done]];\n  });\n\n  Job<void> kidP',
+    'await [[kid.done]];\n  });\n\n  Job<void> kidPa',
     'await [[kid.done]];\n  });\n\n  Job<void> kidCan',
-    'await [[kid.done]];\n  });\n\n  Job<void> kidCas',
-    'if (flag) await [[mine.done]];\n  });\n\n  Job<void> c',
-    'await [[mine.done]];\n    m',
-    '     await [[mine.done]]',
-    'if (flag) await [[mine.done]];\n  });\n\n  Job<void> k',
+    'await [[kid.done]];\n  });\n\n  Job<void> kidCascadeC',
+    'await [[job<int, void>((c) async {})]]',
+    '[[taken31.done]]',
+    '[[mine41.done]]',
+    '[[kid34.done]]',
   ]);
 
   // Task 43.
@@ -4375,25 +4408,31 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
 
   // Task 44.
   Future<void> test_queued_by_itself() => assertAt(_queuedByItself, [
-    '[[await]] mine4',
+    '[[await]] mine4.',
     '[[await]] kid5',
     '[[await]] kid13',
     '[[await]] kid14',
+    '[[await]] kid15',
     '[[await]] kid16',
-    '[[await]] mine17',
-    '[[await]] mine18',
+    '[[await]] mine1',
     '[[await]] kid19',
     '[[await]] kid20',
     '[[await]] kid.done;\n  });\n\n  Job<void> kidQ',
-    '[[await]] kid.done;\n  });\n\n  Job<void> cancelledF',
-    '[[await]] mine.done;\n    f',
-    '[[await]] next.c',
-    '[[await]] next.d',
-    '[[await]] h',
+    '[[await]] kid.done;\n  });\n\n  Job<void> kidPi',
     '[[await]] (flag ? kid ',
     '[[await]] (flag ? o',
     '!flag) [[await]]',
-    '[[await]] kid.done;\n  });\n}',
+    '[[await]] kid.done;\n  });\n\n  Job<void> j',
+    'mine32)) [[await]]',
+    'mine42) [[await]]',
+    '[[await]] mine43',
+    '[[await]] kid33',
+    '[[await]] kid35',
+    '[[await]] kid36',
+    '[[await]] kid37',
+    '[[await]] kid38',
+    '[[await]] kid39',
+    '[[await]] kid4',
   ]);
 
   // Task 43.
@@ -4617,20 +4656,26 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'kid5.[[done]]',
     'kid13.[[done]]',
     'kid14.[[done]]',
+    'kid15.[[done]]',
     'kid16.[[done]]',
     'mine17.[[done]]',
-    'mine18.[[done]]',
     'await kid19.[[done]]',
     'kid20.[[done]]',
     'await kid.[[done]];\n  });\n\n  Job<void> kidQ',
-    'await kid.[[done]];\n  });\n\n  Job<void> cancelledF',
-    'await mine.[[done]];\n    f',
-    'next.[[done]]',
-    '[[ctx.join(() => last.done)]]',
-    'held.[[done]]',
+    'await kid.[[done]];\n  });\n\n  Job<void> kidPi',
     'other).[[done]]',
     'kid).[[done]]',
     '!flag) await kid.[[done]]',
+    'mine32.[[done]]',
+    'mine42.[[done]]',
+    'mine43.[[done]]',
+    'kid33.[[done]]',
+    'kid35.[[done]]',
+    'kid36.[[done]]',
+    'kid37.[[done]]',
+    'kid38.[[done]]',
+    'kid39.[[done]]',
+    'kid40.[[done]]',
   ]);
 
   // Task 43.

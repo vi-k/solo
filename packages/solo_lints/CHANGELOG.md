@@ -28,10 +28,10 @@
   it gives by its name to other jobs alone.
 - `await_own_queue` reports a wait for a child or a job the body makes and
   queues here itself, `enqueueJob(kid)` and then `await kid.done`: the job
-  starts after the body, which waits for it. One the body cancels by its name
-  or also runs by its context is left alone. A wait for any job the body has
-  cancelled before it, `mine.cancel();`, is no deadlock either, and the rule
-  reported one; a job held with a cascade, `save()..ignoreFailure()`, is seen.
+  starts after the body, which waits for it. One the body also runs by its
+  context is left alone, and so is one that may end without its turn: the body
+  cancels it anywhere, or compares it with what `enqueueJob` gives back to see
+  whether `Policy.droppable` dropped it.
 - `bare_await` and `discarded_outcome` leave every wait `await_own_queue`
   reports to it: one in a cleanup of an action nobody waits for and one for a
   held condition in a function that is no body, `await () async {...}()`, got
