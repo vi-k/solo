@@ -30,8 +30,9 @@
   queues here itself, `enqueueJob(kid)` and then `await kid.done`: the job
   starts after the body, which waits for it. One the body also runs by its
   context is left alone, and so is one that may end without its turn: the body
-  cancels it anywhere, or compares it with what `enqueueJob` gives back to see
-  whether `Policy.droppable` dropped it.
+  cancels it anywhere, or `Policy.droppable` drops it, which the file shows by
+  the key of the job around or by a check for it, `identical(taken, kid)` or
+  `kid.isFinished`.
 - `bare_await` and `discarded_outcome` leave every wait `await_own_queue`
   reports to it: one in a cleanup of an action nobody waits for and one for a
   held condition in a function that is no body, `await () async {...}()`, got

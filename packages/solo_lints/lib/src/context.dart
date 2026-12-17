@@ -167,7 +167,10 @@ QueueLane queueLaneOf(Expression waited) {
 /// gives waits for it.
 QueueLane _laneOfWait(QueueWait wait, Element? Function() running) {
   final call = wait.call;
-  if (wait.held && makesTheJob(call)) return _laneOfMade(call, running);
+  if (wait.held) {
+    if (makesTheJob(call)) return _laneOfMade(call, running);
+    if (_cancelsTheQueued(call)) return QueueLane.unknown;
+  }
   final target = call.realTarget;
   if (target != null &&
       target is! ThisExpression &&
@@ -220,19 +223,65 @@ QueueLane _laneOfStart(MethodInvocation call, Element? Function() running) =>
     : _laneAgainst(_laneQueuedBy(call), running);
 
 /// Whether the job [made] makes, with its [starts], may end without its turn
-/// in the queue, by a name of the job or of what `enqueueJob` gives back.
+/// in the queue: the file may end it by a name of the job or of what
+/// `enqueueJob` gives back, or `Policy.droppable` may have dropped it.
 bool _maySkipTheQueue(MethodInvocation made, List<_Start> starts) =>
-    _mayEndEarly(made) || starts.any((start) => _mayEndEarly(start.call));
+    _isNamed(made, _mayEndBy) ||
+    starts.any(
+      (start) =>
+          _isNamed(start.call, _mayEndBy) ||
+          _isDroppable(start.call) &&
+              (_hasKeyOfItsBody(made) || _isNamed(made, _asksIfFinished)),
+    );
 
-/// Whether the file may end [job], a call that gives a job, or knows it ended:
-/// [_mayEndBy] tells it of [job] or of the variable that holds it.
-bool _mayEndEarly(Expression job) {
+/// Whether [call], `enqueueJob` of a job the file makes, gives back a job the
+/// file cancels, by a name of either. `Policy.droppable` may give back
+/// another job, the running one too, which a cancel does not end at once.
+bool _cancelsTheQueued(MethodInvocation call) {
+  final made = _madeQueuedBy(call);
+  return made != null &&
+      !_isDroppable(call) &&
+      (_isNamed(made, _namesCancel) || _isNamed(call, _namesCancel));
+}
+
+/// The call that makes the job [call], `enqueueJob(...)`, queues: given right
+/// there, or held in a local final variable.
+MethodInvocation? _madeQueuedBy(MethodInvocation call) {
+  if (call.methodName.name != 'enqueueJob') return null;
+  var job = firstPositional(call.argumentList);
+  if (job != null) job = _underCascades(job);
+  if (job is SimpleIdentifier) job = finalLocalValue(job);
+  if (job != null) job = _underCascades(job);
+  return job is MethodInvocation && makesTheJob(job) ? job : null;
+}
+
+/// Whether [call] queues by `Policy.droppable`.
+bool _isDroppable(MethodInvocation call) =>
+    namedValue(
+      call.argumentList,
+      'policy',
+    )?.toSource().endsWith('.droppable') ??
+    false;
+
+/// Whether the job [made] makes has the key of the job whose body makes it:
+/// `Policy.droppable` drops it at once.
+bool _hasKeyOfItsBody(MethodInvocation made) {
+  final call = _jobBodyAround(made)?.parent?.parent;
+  final key = namedValue(made.argumentList, 'key');
+  return key != null &&
+      call is MethodInvocation &&
+      namedValue(call.argumentList, 'key')?.toSource() == key.toSource();
+}
+
+/// Whether [by] holds for [job], a call that gives a job: for a name of the
+/// variable that holds it, or for [job] itself.
+bool _isNamed(Expression job, bool Function(Expression name) by) {
   final holder = _wholeJob(job).parent;
-  if (holder is! VariableDeclaration) return _mayEndBy(job);
+  if (holder is! VariableDeclaration) return by(job);
   final variable = holder.declaredFragment?.element;
   return _namesCancel(job) ||
       variable == null ||
-      _readsOf(variable, holder).any(_mayEndBy);
+      _readsOf(variable, holder).any(by);
 }
 
 /// Whether [job], a job or a name of it, is there to cancel it, to give it
@@ -245,6 +294,11 @@ bool _mayEndBy(Expression job) {
       _startGiven(whole) == null && !_readsTheJob(whole);
 }
 
+/// Whether [job], a name of a job, is there to ask whether the job is
+/// finished.
+bool _asksIfFinished(Expression job) =>
+    _memberNamedOn(_wholeJob(job))?.name == 'isFinished';
+
 /// Whether `cancel` is named on [job], called or not, in a cascade too.
 bool _namesCancel(Expression job) {
   final whole = _wholeJob(job);
@@ -255,31 +309,38 @@ bool _namesCancel(Expression job) {
       return true;
     }
   }
-  return switch (whole.parent) {
-    MethodInvocation(:final target, :final methodName) =>
-      target == whole && methodName.name == 'cancel',
-    PropertyAccess(:final target, :final propertyName) =>
-      target == whole && propertyName.name == 'cancel',
-    PrefixedIdentifier(:final prefix, :final identifier) =>
-      prefix == whole && identifier.name == 'cancel',
-    _ => false,
-  };
+  return _memberNamedOn(whole)?.name == 'cancel';
 }
 
-/// Whether [section] of a cascade on a job is `..cancel()`.
-bool _sectionCancels(Expression section) =>
-    section is MethodInvocation &&
-    section.target == null &&
-    section.methodName.name == 'cancel';
+/// Whether [section] of a cascade on a job cancels it: `..cancel()`, or
+/// `..cancel().then(...)`.
+bool _sectionCancels(Expression section) {
+  Expression? at = section;
+  while (at != null) {
+    final (target, member) = _targetAndMember(at);
+    if (target == null) return member?.name == 'cancel';
+    at = target;
+  }
+  return false;
+}
 
-/// The job [value] makes, through a cascade, `ctx.child(...)..ignoreFailure()`,
-/// or [value] itself.
+/// The job [value] makes, or queues right after making it, through a cascade,
+/// `ctx.child(...)..ignoreFailure()`, or [value] itself.
 Expression _jobMade(Expression value) {
+  final job = _underCascades(value);
+  return job is MethodInvocation &&
+          (makesTheJob(job) || _madeQueuedBy(job) != null)
+      ? job
+      : value;
+}
+
+/// What the cascades of [value] and the parentheses are on.
+Expression _underCascades(Expression value) {
   var at = value.unParenthesized;
   while (at is CascadeExpression) {
     at = at.target.unParenthesized;
   }
-  return at is MethodInvocation && makesTheJob(at) ? at : value;
+  return at;
 }
 
 /// [QueueLane.own] when [lane], the lane of the job waited for, is the one
@@ -562,23 +623,22 @@ Expression _asGivenOn(Expression given, {required bool cascades}) {
 bool _sectionReadsTheJob(Expression section) {
   Expression? at = section;
   while (at != null) {
-    final (target, member) = switch (at) {
-      MethodInvocation(:final target, :final methodName) => (
-        target,
-        methodName,
-      ),
-      PropertyAccess(:final target, :final propertyName) => (
-        target,
-        propertyName,
-      ),
-      _ => (null, null),
-    };
+    final (target, member) = _targetAndMember(at);
     if (member == null) return false;
     if (target == null) return _isReadOfAJob(member);
     at = target;
   }
   return false;
 }
+
+/// The target and the member of [at], a call or a read of a member.
+(Expression?, SimpleIdentifier?) _targetAndMember(
+  Expression at,
+) => switch (at) {
+  MethodInvocation(:final target, :final methodName) => (target, methodName),
+  PropertyAccess(:final target, :final propertyName) => (target, propertyName),
+  _ => (null, null),
+};
 
 /// Whether the function around returns [given].
 bool _isReturned(Expression given) =>
@@ -657,26 +717,31 @@ _Start? _startedOn(MethodInvocation call, Set<String> names) {
 /// Whether [read], a job held in a variable, only reads the job: a member of
 /// it, as [_isReadOfAJob] tells, its text, a comparison of identity, as
 /// `identical(taken, mine)` after `enqueueJob` with `Policy.droppable`, or
-/// nothing at all, as `job..ignoreFailure();` leaves it.
+/// nothing at all, as `job..ignoreFailure();` and `this..enqueueJob(kid);`
+/// leave it.
 bool _readsTheJob(Expression read) {
-  final parent = read.parent;
-  final member = switch (parent) {
-    PrefixedIdentifier(:final prefix, :final identifier)
-        when identical(prefix, read) =>
-      identifier,
-    PropertyAccess(:final target, :final propertyName)
-        when identical(target, read) =>
-      propertyName,
-    MethodInvocation(:final target, :final methodName)
-        when identical(target, read) =>
-      methodName,
-    _ => null,
-  };
+  final member = _memberNamedOn(read);
   if (member != null) return _isReadOfAJob(member);
+  final parent = read.parent;
   return _isCompared(read) ||
       parent is ExpressionStatement ||
-      parent is InterpolationExpression;
+      parent is InterpolationExpression ||
+      parent is CascadeExpression && parent.target != read;
 }
+
+/// The member named on [read], called or not.
+SimpleIdentifier? _memberNamedOn(Expression read) => switch (read.parent) {
+  PrefixedIdentifier(:final prefix, :final identifier)
+      when identical(prefix, read) =>
+    identifier,
+  PropertyAccess(:final target, :final propertyName)
+      when identical(target, read) =>
+    propertyName,
+  MethodInvocation(:final target, :final methodName)
+      when identical(target, read) =>
+    methodName,
+  _ => null,
+};
 
 /// Whether [read] is compared by identity: by `==`, `!=` or `identical`.
 bool _isCompared(Expression read) {

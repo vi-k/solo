@@ -3619,12 +3619,69 @@ $_desk
     final mine42 = job<int, void>((c) async {}, key: 'k');
     final taken42 = enqueueJob(mine42, policy: Policy.droppable);
     if (taken42 != mine42) await mine42.done;
-  }, key: 'k');
+  });
 
   Job<void> savedCancelledFree() => enqueue<int, void>((ctx) async {
     final mine43 = save(43)..cancel();
     await mine43.done;
   });
+
+  Job<void> queuedOnThis() => enqueue<int, void>((ctx) async {
+    final kid44 = ctx.child<void>((c) async {});
+    this..enqueueJob(kid44);
+    await kid44.done;
+  });
+
+  Job<void> takenCascade() => enqueue<int, void>((ctx) async {
+    final kid45 = ctx.child<void>((c) async {});
+    final taken45 = enqueueJob(kid45)..ignoreFailure();
+    await taken45.done;
+  });
+
+  Job<void> takenThen() => enqueue<int, void>((ctx) async {
+    final taken46 = enqueueJob(ctx.child<void>((c) async {}))
+      ..done.then((_) {});
+    await taken46.done;
+  });
+
+  Job<void> takenAwaitedCancelledFree() => enqueue<int, void>((ctx) async {
+    final kid47 = ctx.child<void>((c) async {});
+    final taken47 = enqueueJob(kid47);
+    await taken47.cancel();
+    await taken47.done;
+  });
+
+  Job<void> takenOfCancelledFree() => enqueue<int, void>((ctx) async {
+    final kid48 = ctx.child<void>((c) async {})..ignoreFailure();
+    final taken48 = enqueueJob(kid48..ignoreFailure());
+    kid48.cancel();
+    await taken48.done;
+  });
+
+  Job<void> cancelledAndThenFree() => enqueue<int, void>((ctx) async {
+    final kid49 = ctx.child<void>((c) async {});
+    final taken49 = enqueueJob(kid49)..cancel().then((_) {});
+    await kid49.done;
+    print(taken49.isFinished);
+  });
+
+  Job<void> droppedByKeyFree() => enqueue<int, void>((ctx) async {
+    final kid50 = ctx.child<void>((c) async {}, key: 'k');
+    enqueueJob(kid50, policy: Policy.droppable);
+    await kid50.done;
+  }, key: 'k');
+
+  Job<void> droppedIfFinishedFree() => enqueue<int, void>((ctx) async {
+    final mine51 = job<int, void>((c) async {}, key: 'k');
+    enqueueJob(mine51, policy: Policy.droppable);
+    if (mine51.isFinished) await mine51.done;
+  });
+
+  Job<void> sameKeyInTurn() => enqueue<int, void>((ctx) async {
+    final kid52 = ctx.child<void>((c) async {}, key: 'k');
+    enqueueJob(kid52);
+    if (!kid52.isFinished) await kid52.done;
+  }, key: 'k');
 
   Job<void> takenCancelledFree() => enqueue<int, void>((ctx) async {
     final kid33 = ctx.child<void>((c) async {});
@@ -4045,7 +4102,7 @@ $_desk
     '[[mine3.done]]',
     '[[taken6.done]]',
     '[[enqueueJob(kid7)]]',
-    '[[enqueueJob(ctx.child<void>((c) async {}))]]',
+    'await [[enqueueJob(ctx.child<void>((c) async {}))]]',
     '[[kid10.done]]',
     '[[kid11.done]]',
     '[[kid11.value]]',
@@ -4058,6 +4115,10 @@ $_desk
     'await [[job<int, void>((c) async {})]]',
     '[[taken31.done]]',
     '[[mine41.done]]',
+    '[[kid44.done]]',
+    '[[taken45.done]]',
+    '[[taken46.done]]',
+    '[[kid52.done]]',
     '[[kid34.done]]',
   ]);
 
@@ -4409,7 +4470,7 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
   // Task 44.
   Future<void> test_queued_by_itself() => assertAt(_queuedByItself, [
     '[[await]] mine4.',
-    '[[await]] kid5',
+    '[[await]] kid5.',
     '[[await]] kid13',
     '[[await]] kid14',
     '[[await]] kid15',
@@ -4426,13 +4487,19 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     'mine32)) [[await]]',
     'mine42) [[await]]',
     '[[await]] mine43',
+    '[[await]] taken47.c',
+    '[[await]] taken47.d',
+    '[[await]] taken48',
+    '[[await]] kid49',
+    '[[await]] kid50',
+    'mine51.isFinished) [[await]]',
     '[[await]] kid33',
     '[[await]] kid35',
     '[[await]] kid36',
     '[[await]] kid37',
     '[[await]] kid38',
     '[[await]] kid39',
-    '[[await]] kid4',
+    '[[await]] kid40',
   ]);
 
   // Task 43.
@@ -4669,6 +4736,11 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'mine32.[[done]]',
     'mine42.[[done]]',
     'mine43.[[done]]',
+    'taken47.[[done]]',
+    'taken48.[[done]]',
+    'kid49.[[done]]',
+    'kid50.[[done]]',
+    'mine51.[[done]]',
     'kid33.[[done]]',
     'kid35.[[done]]',
     'kid36.[[done]]',
