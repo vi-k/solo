@@ -1,5 +1,8 @@
 ## Unreleased
 
+- The rules leave alone a body that assigns to its context, `ctx = parent;`:
+  the name may stand for the context of another job. They took it for the
+  context of the body.
 - `discarded_outcome` asks the plugin on top about every place it would report
   a dropped outcome: `silencesWait` about a `done` dropped in a body that names
   its context, `silencesOutcome` about one dropped anywhere else, in a body

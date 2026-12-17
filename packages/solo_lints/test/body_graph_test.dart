@@ -1293,6 +1293,67 @@ $_desk
 }
 ''';
 
+/// Contexts a body assigns to, task 38 of the tracker: the name may stand for
+/// the context of another job. A form named `Free` ends, `Unknown` is one the
+/// rule does not tell; on a real queue every other one never ends.
+const _assigned =
+    '''
+$_desk
+  Job<void> childFree() => other.enqueue<int, void>((parent) async {
+    await enqueue<int, void>((ctx) async {
+      ctx = parent;
+      ctx.start(
+        ctx.child<void>((c) async {
+          await save(1).done;
+        }),
+      );
+    }).value;
+  });
+
+  Job<void> cleanupFree() => other.enqueue<int, void>((parent) async {
+    await enqueue<int, void>((ctx) async {
+      (ctx, _) = (parent, 1);
+      ctx.onDispose(() => save(2).done);
+    }).value;
+  });
+
+  Job<void> pickedFree() => other.enqueue<int, void>((parent) async {
+    await enqueue<int, void>((ctx) async {
+      for (ctx in [parent]) {
+        ctx.onDispose(() => save(3).done);
+      }
+    }).value;
+  });
+
+  Job<void> namedFree() => other.enqueue<int, void>((parent) async {
+    Future<void> step(SoloContext<int, int> ctx) async {
+      ctx = parent;
+      ctx.onDispose(() => save(4).done);
+    }
+
+    await enqueue<int, void>(step).value;
+  });
+
+  Job<void> childUnknown() => other.enqueue<int, void>((parent) async {
+    await enqueue<int, void>((ctx) async {
+      ctx = parent;
+      await ctx.run(
+        ctx.child<void>((c) async {
+          await save(5).done;
+        }),
+      );
+    }).value;
+  });
+
+  Job<void> otherVariable() => enqueue<int, void>((ctx) async {
+    var own = ctx;
+    own = ctx;
+    ctx.onDispose(() => save(6).done);
+    own.state;
+  });
+}
+''';
+
 /// Where the job of a context runs while a cleanup is registered on it, round
 /// one of the review of task 24 of the tracker. A form named `Free` ends,
 /// mostly with a `StateError`, `Unknown` is one the rule does not tell; on a
@@ -2083,6 +2144,8 @@ class BodyGraphTest extends RuleTest {
     '=> [[save(15)]]',
   ]);
 
+  Future<void> test_assigned() => assertAt(_assigned, ['[[save(6)]]']);
+
   Future<void> test_alive() => assertAt(_alive, [
     'await [[group]]',
     '[[save(2)]]',
@@ -2350,6 +2413,16 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] save(11)',
   ]);
 
+  Future<void> test_assigned() => assertAt(_assigned, [
+    '[[await]] enqueue<int, void>((ctx) async {\n      ctx = parent;\n      c',
+    '[[await]] save(1',
+    '[[await]] enqueue<int, void>((ctx) async {\n      (',
+    '[[await]] enqueue<int, void>((ctx) async {\n      f',
+    '[[await]] enqueue<int, void>(s',
+    '[[await]] enqueue<int, void>((ctx) async {\n      ctx = parent;\n      a',
+    '[[await]] save(5',
+  ]);
+
   Future<void> test_alive() =>
       assertAt(_alive, ['[[await]] ctx.run(\n       ']);
 
@@ -2480,6 +2553,14 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
   ]);
 
   // Another queue in one of the branches keeps the outcome of the call.
+  Future<void> test_assigned() => assertAt(_assigned, [
+    '1).[[done]]',
+    '2).[[done]]',
+    '3).[[done]]',
+    '4).[[done]]',
+    '5).[[done]]',
+  ]);
+
   Future<void> test_alive() => assertAt(_alive, [
     '5).[[done]]',
     '6).[[done]]',

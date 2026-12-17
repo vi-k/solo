@@ -24,6 +24,9 @@
   every call of which is dropped, a callback of a timer. The job ends without
   it, and the rule reported a deadlock. `discarded_outcome` reports the outcome
   dropped there.
+- The rules leave alone a body that assigns to its context, `ctx = parent;`:
+  the name may stand for the context of another job, and `await_own_queue`
+  reported a deadlock in a cleanup or a child given to it.
 - `stale_emit` sees a body in a lane the same whichever is declared first, when
   bodies start each other as children and give a method to a child: a method
   they all run in a lane runs there too. Before, one order of the declarations

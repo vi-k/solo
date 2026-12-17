@@ -99,7 +99,9 @@ bool takesCancelled(DartType? type) {
 /// is typed `JobContext` or a subtype.
 ///
 /// A parameter named `_` is given only with [wildcard]: such a body cannot
-/// call on its context, but its waits are a job's all the same.
+/// call on its context, but its waits are a job's all the same. One the body
+/// assigns to, `ctx = parent;`, is not given: its name may stand for the
+/// context of another job.
 FormalParameterElement? jobContextOf(
   FunctionExpression node, {
   bool wildcard = false,
@@ -111,7 +113,8 @@ FormalParameterElement? jobContextOf(
 /// An instance method, a static one and one of an extension count alike, as a
 /// function declared at the top level does for [jobContextOf]. A method whose
 /// context may be `null` is not a body: a body is always handed one. A
-/// context named `_` is given only with [wildcard], as for [jobContextOf].
+/// context named `_` is given only with [wildcard], and one the body assigns
+/// to is not given, as for [jobContextOf].
 FormalParameterElement? jobContextOfMethod(
   MethodDeclaration node, {
   bool wildcard = false,
@@ -133,7 +136,44 @@ FormalParameterElement? _contextIn(
   // A wildcard names no context: nothing in the body can call on it.
   if (!wildcard && parameters.first.name?.lexeme == '_') return null;
   final element = parameters.first.declaredFragment?.element;
-  return isJobContext(element?.type) ? element : null;
+  if (element == null || !isJobContext(element.type)) return null;
+  return _isAssigned(element, list!) ? null : element;
+}
+
+/// Whether the function of [list] assigns to its parameter [parameter].
+bool _isAssigned(FormalParameterElement parameter, FormalParameterList list) =>
+    _assigned[list] ??= () {
+      final finder = _AssignmentFinder(parameter);
+      list.parent?.accept(finder);
+      return finder.found;
+    }();
+
+/// The answers of [_isAssigned] by the list of parameters.
+final _assigned = Expando<bool>();
+
+class _AssignmentFinder extends RecursiveAstVisitor<void> {
+  final Element element;
+
+  bool found = false;
+
+  _AssignmentFinder(this.element);
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    if (node.writeElement == element) found = true;
+    super.visitAssignmentExpression(node);
+  }
+
+  @override
+  void visitAssignedVariablePattern(AssignedVariablePattern node) {
+    if (node.element == element) found = true;
+  }
+
+  @override
+  void visitForEachPartsWithIdentifier(ForEachPartsWithIdentifier node) {
+    if (node.identifier.element == element) found = true;
+    super.visitForEachPartsWithIdentifier(node);
+  }
 }
 
 /// The context [target] names: the element of a simple identifier typed

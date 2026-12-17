@@ -697,6 +697,18 @@ final job = Job<void>((_) async {
     ]);
   }
 
+  // The name may stand for the context of another job: task 38 of the tracker.
+  Future<void> test_context_assigned_to() => assertAt('''
+$_api
+final job = Job<void>((ctx) async {
+  await ctx.each(ticks(), (child, tick) async {
+    child = ctx;
+    await child.join(commit);
+    await commit();
+  }).value;
+});
+''', []);
+
   Future<void> test_context_of_the_parent() => assertAt(
     '''
 $_api

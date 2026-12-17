@@ -251,26 +251,28 @@ on the reference page of `async_job` and
 on its time page.
 
 The rule looks at a job body, a function literal, a top-level function or a
-method whose first parameter is a `JobContext`, also when it is named `_`.
-Functions declared inside the body are left alone: the actions of `join` and
-`uncancellable`, cleanup, `unattended` work, local functions. A local function
-is reported where the body awaits its call. The rule is quiet on a wait through
-a member of the context of this body: `join`, `abandonable`, `uncancellable`,
-`pause`, `run` and `runAll`. It is quiet on `value`, `done` and `cancel()` of a
-child that `ctx.each` brings or that the body passed to `ctx.start` before in a
-final variable or a final field, and on `Future.wait`, `[...].wait` and
-`(...).wait` of such futures, a conditional of them and a final local variable
-holding one. A call that passes the context to a parameter typed `JobContext`,
-positional or named, waits through it. A release right after `ctx.disown(v)`,
-on the next line or under `if (ctx.disown(v))`, has to run for a cancellation
-too. It is quiet on a value that is not a future, in `finally`, in a catch that
-is `on Cancelled`, and in a catch that takes a cancellation, untyped,
-`on Object`, `on Exception` or `on Outcome`, and ends in `rethrow;` with no
-`return` and no `break` or `continue` out of it before. A check at the top of a
-catch is not enough: it hears a cancellation that has come, not one that comes
-during the wait after it. A body of a job made with `cancellable: false`, as a
-literal or a constant, is left alone, and so is a top-level function or a
-method every job of which is made so.
+method whose first parameter is a `JobContext`, also when it is named `_`. A
+body that assigns to this parameter, `ctx = parent;`, is left alone: the name
+may stand for the context of another job. Functions declared inside the body
+are left alone: the actions of `join` and `uncancellable`, cleanup,
+`unattended` work, local functions. A local function is reported where the body
+awaits its call. The rule is quiet on a wait through a member of the context of
+this body: `join`, `abandonable`, `uncancellable`, `pause`, `run` and `runAll`.
+It is quiet on `value`, `done` and `cancel()` of a child that `ctx.each` brings
+or that the body passed to `ctx.start` before in a final variable or a final
+field, and on `Future.wait`, `[...].wait` and `(...).wait` of such futures, a
+conditional of them and a final local variable holding one. A call that passes
+the context to a parameter typed `JobContext`, positional or named, waits
+through it. A release right after `ctx.disown(v)`, on the next line or under
+`if (ctx.disown(v))`, has to run for a cancellation too. It is quiet on a value
+that is not a future, in `finally`, in a catch that is `on Cancelled`, and in a
+catch that takes a cancellation, untyped, `on Object`, `on Exception` or
+`on Outcome`, and ends in `rethrow;` with no `return` and no `break` or
+`continue` out of it before. A check at the top of a catch is not enough: it
+hears a cancellation that has come, not one that comes during the wait after
+it. A body of a job made with `cancellable: false`, as a literal or a constant,
+is left alone, and so is a top-level function or a method every job of which is
+made so.
 
 In the body of a child, or a callback of `ctx.each`, the context of the parent
 is in scope too, and a wait through it hears only the parent's cancellation.
