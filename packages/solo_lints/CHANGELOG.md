@@ -1,5 +1,8 @@
 ## Unreleased
 
+- The context in parentheses, `(ctx).emit(...)`, is the context for every rule
+  of the plugin, those of async_job_lints included. They left it alone, and
+  `bare_await` reported a wait through it.
 - `await_own_queue` follows a body given by a local name, a local function or a
   local variable the file writes only with function literals and other such
   names, to every place the file gives it: `enqueue(step)` here or on a lane,

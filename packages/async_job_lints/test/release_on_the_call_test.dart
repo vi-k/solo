@@ -39,6 +39,18 @@ final job = Job<void>((ctx) async {
     ['ctx.onDispose(db.close)'],
   );
 
+  // The context in parentheses is the context. Task 45 of the tracker.
+  Future<void> test_context_in_parentheses() => assertAt(
+    '''
+$_core
+final job = Job<void>((ctx) async {
+  final db = await (ctx).join(Database.open);
+  (ctx).onDispose(db.close);
+});
+''',
+    ['(ctx).onDispose(db.close)'],
+  );
+
   // The release is the parent's: on the call it would be the child's. Round 1
   // of the review of task 38.
   Future<void> test_context_assigned_to() => assertAt('''

@@ -68,7 +68,7 @@ class _Visitor extends SimpleAstVisitor<void> {
   @override
   void visitMethodInvocation(MethodInvocation node) {
     if (node.methodName.name != 'emit') return;
-    final target = node.realTarget;
+    final target = node.realTarget?.unParenthesized;
     final ctx = target is SimpleIdentifier ? target.element : null;
     if (ctx == null || !callsOn(node, ctx, const {'emit'})) return;
     final written = firstPositional(node.argumentList);
@@ -226,7 +226,7 @@ bool _readsState(Expression node) {
     PropertyAccess(:final realTarget) => realTarget,
     MethodInvocation(:final realTarget?) => realTarget,
     _ => null,
-  };
+  }?.unParenthesized;
   if (on is! SimpleIdentifier || !isSoloContext(on.staticType)) return false;
   final ctx = on.element;
   return ctx != null &&

@@ -195,27 +195,26 @@ class _WriteFinder extends RecursiveAstVisitor<void> {
   }
 }
 
-/// The context [target] names: the element of a simple identifier typed
-/// `JobContext` or a subtype, otherwise `null`.
+/// The context [target] names, in parentheses too: the element of a simple
+/// identifier typed `JobContext` or a subtype, otherwise `null`.
 ///
 /// A final local variable that holds another name of a context,
 /// `final own = child;`, names that context. A parameter its function assigns
 /// to, `ctx = parent;`, names none: it may stand for the context of another
 /// job.
 Element? contextNamed(Expression? target) {
-  if (target is! SimpleIdentifier || !isJobContext(target.staticType)) {
-    return null;
-  }
-  var element = target.element;
+  final name = target?.unParenthesized;
+  if (name is! SimpleIdentifier || !isJobContext(name.staticType)) return null;
+  var element = name.element;
   // A chain of synonyms ends in a parameter; the bound keeps a cycle in
   // broken code from looping.
   for (var hops = 0; hops < 8; hops++) {
     if (element is! LocalVariableElement || !element.isFinal) break;
-    final value = _initializerOf(element, target.root)?.unParenthesized;
+    final value = _initializerOf(element, name.root)?.unParenthesized;
     if (value is! SimpleIdentifier || !isJobContext(value.staticType)) break;
     element = value.element;
   }
-  return element is FormalParameterElement && _isAssignedAround(element, target)
+  return element is FormalParameterElement && _isAssignedAround(element, name)
       ? null
       : element;
 }

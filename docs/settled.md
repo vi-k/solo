@@ -1702,8 +1702,10 @@ a discarded outcome from someone who turned the second rule off. (2026-11-09;
 **150. `outcome_after_await` takes `(job).done` as the job leaving and stays
 silent.** Nobody writes parentheses around a local variable before its member,
 and stripping parentheses is one more branch in the reference search for a form
-that does not occur in code. (2026-11-09; `2026-11-09-done-lints-report.md`,
-review of the work, finding 8.)
+that does not occur in code. A context in parentheses, `(ctx).run(...)`, is
+another matter: every rule takes it, since one line in their common helper does
+it, and without it `bare_await` gave a false report (task 45, 2026-12-17).
+(2026-11-09; `2026-11-09-done-lints-report.md`, review of the work, finding 8.)
 
 **151. `discarded_outcome` does not look for the expected type of a function
 that is returned from another function or put into a collection.** There the

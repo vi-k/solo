@@ -65,6 +65,21 @@ Future<void> run() async {
     ['job.[[value]])'],
   );
 
+  // The context in parentheses is the context. Task 45 of the tracker.
+  Future<void> test_context_in_parentheses() => assertAt(
+    '''
+$_api
+final outer = Job<void>((ctx) async {
+  final job = load();
+  await (ctx).join(() async {
+    await commit();
+    print(await job.done);
+  });
+});
+''',
+    ['job.[[done]])'],
+  );
+
   Future<void> test_ignore_failure() => assertAt(
     '''
 $_api

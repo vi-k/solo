@@ -1,5 +1,7 @@
 ## Unreleased
 
+- The context in parentheses, `(ctx).run(kid)`, is the context for every rule.
+  `bare_await` reported a wait through it, and the other rules left it alone.
 - A body that assigns to its context, `ctx = parent;`, has no context for the
   rules: the name may stand for the context of another job, and what goes
   through it is left alone. They took it for the context of the body.

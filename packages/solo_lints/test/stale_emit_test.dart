@@ -73,6 +73,20 @@ class StaleEmitTest extends RuleTest {
   @override
   AbstractAnalysisRule get underTest => StaleEmit();
 
+  // The context in parentheses is the context. Task 45 of the tracker.
+  Future<void> test_context_in_parentheses() => assertAt(
+    '''
+$_feed
+  Job<void> like(String post) => _likes.enqueue<Feed, void>((ctx) async {
+    final feed = (ctx).state;
+    await (ctx).join(() => send(post));
+    (ctx).emit(feed.confirm(post));
+  });
+}
+''',
+    ['(ctx).emit(feed.confirm(post))'],
+  );
+
   Future<void> test_copy_read_before_the_wait() {
     const code =
         '''

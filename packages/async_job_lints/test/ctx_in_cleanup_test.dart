@@ -66,6 +66,19 @@ final job = Job<void>((ctx) async {
     ['ctx.join(() => device.flush())'],
   );
 
+  // The context in parentheses is the context. Task 45 of the tracker.
+  Future<void> test_context_in_parentheses() => assertAt(
+    '''
+$_core
+final job = Job<void>((ctx) async {
+  (ctx).onDispose(() async {
+    await (ctx).join(() => device.flush());
+  });
+});
+''',
+    ['(ctx).join(() => device.flush())'],
+  );
+
   // A cleanup a condition picks is a cleanup all the same, in a cleanup or
   // on its own. Task 34 of the tracker.
   Future<void> test_cleanup_picked_by_a_condition() => assertAt(

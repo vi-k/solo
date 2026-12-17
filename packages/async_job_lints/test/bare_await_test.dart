@@ -59,6 +59,20 @@ final job = Job<void>((ctx) async {
     ['[[await]] commit()'],
   );
 
+  // The context in parentheses is the context. Task 45 of the tracker.
+  Future<void> test_context_in_parentheses() => assertAt(
+    '''
+$_api
+final job = Job<void>((ctx) async {
+  final kid = (ctx).child<void>((c) async {});
+  await (ctx).run(kid);
+  await ((ctx)).join(commit);
+  await reset();
+});
+''',
+    ['[[await]] reset()'],
+  );
+
   Future<void> test_expression_body() => assertAt(
     '''
 $_api
