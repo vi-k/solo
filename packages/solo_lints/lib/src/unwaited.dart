@@ -6,13 +6,12 @@ part of 'context.dart';
 /// Told only of what is seen to be dropped: an action whose waiting call is,
 /// `unawaited(ctx.join(() async {...}))`, a local function every use of which
 /// is a call that is, a function given where one that returns `void` is
-/// expected, as to a timer, and a generator given as an action whose stream
-/// is never read: the call is dropped, awaited as a statement of its own or
-/// held in a variable nobody reads, and the body of the generator never runs.
-/// Of anything else the answer is `false`, so a rule that
-/// keeps quiet here loses no wait it cannot tell. A body given to `child` and
-/// a cleanup given to `onDispose` are waited for by their job, wherever they
-/// are given.
+/// expected, as to a timer, and a generator given as an action whose stream is
+/// never read: the call is dropped, or awaited as a statement of its own alone
+/// or through variables only awaited so, and the body of the generator never
+/// runs. Of anything else the answer is `false`, so a rule that keeps quiet
+/// here loses no wait it cannot tell. A body given to `child` and a cleanup
+/// given to `onDispose` are waited for by their job, wherever they are given.
 bool nobodyWaitsAt(AstNode node) {
   final function = _functionOfPlace(node);
   return function != null &&
@@ -196,12 +195,16 @@ ListLiteral? _listOfElement(AstNode element) {
 }
 
 /// Whether the stream [call], a generator given as an action, gives is never
-/// read: the call is dropped, awaited as a statement of its own, or held in
-/// a variable nobody reads. Any other use of the stream may hear it out, and
-/// the answer is then `false`.
-bool _isUnread(Expression call, _Search search) {
-  if (_isDropped(call, search)) return true;
-  var at = call;
+/// read: the call is dropped, or [_isNeverRead]. Any other use of the stream
+/// may hear it out, and the answer is then `false`.
+bool _isUnread(Expression call, _Search search) =>
+    _isDropped(call, search) || _isNeverRead(call);
+
+/// Whether [future], of a generator given as an action, is only awaited as a
+/// statement of its own or held in variables every use of which is such: the
+/// stream it gives goes nowhere.
+bool _isNeverRead(Expression future) {
+  var at = future;
   while (true) {
     final parent = at.parent;
     switch (parent) {
@@ -210,7 +213,10 @@ bool _isUnread(Expression call, _Search search) {
       case ExpressionStatement():
         return true;
       case VariableDeclaration():
-        return _usesOf(parent.declaredFragment?.element, parent)?.isEmpty ??
+        return _usesOf(
+              parent.declaredFragment?.element,
+              parent,
+            )?.every(_isNeverRead) ??
             false;
       default:
         return false;

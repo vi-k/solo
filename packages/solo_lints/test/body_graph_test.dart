@@ -1887,6 +1887,22 @@ $_desk
     unawaited([?pending].wait);
   });
 
+  Job<void> awaitedLaterFree() => enqueue<int, void>((ctx) async {
+    final pending = ctx.join<Stream<int>>(() async* {
+      await save(21).done;
+      yield 1;
+    });
+    await pending;
+  });
+
+  Job<void> awaitedThenRead() => enqueue<int, void>((ctx) async {
+    final pending = ctx.join<Stream<int>>(() async* {
+      await save(22).done;
+      yield 1;
+    });
+    await (await pending).first;
+  });
+
   Job<void> setInTheChild() => enqueue<int, void>((ctx) async {
     unawaited(
       Future.wait([
@@ -2115,6 +2131,7 @@ class BodyGraphTest extends RuleTest {
     '[[save(16)]]',
     '[[save(19)]]',
     '[[save(17)]]',
+    '[[save(22)]]',
     '[[save(18)]]',
   ]);
 
@@ -2366,6 +2383,7 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] s.f',
     '[[await]] h',
     'Future<void>.value([[await]]',
+    '[[await]] (',
     '[[await]] Future.wait({',
   ]);
 
@@ -2495,13 +2513,14 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
 
   // Rounds 1 and 2 of the review of task 37.
   Future<void> test_dropped() => assertAt(_dropped, [
-    '1).[[done]]',
-    '2).[[done]]',
+    'save(1).[[done]]',
+    'save(2).[[done]]',
     'save(3).[[done]]',
     '4).[[done]]',
     'save(5).[[done]]',
     '}).[[done]]',
-    'save(20).[[done]]',
+    '20).[[done]]',
+    '21).[[done]]',
   ]);
 
   Future<void> test_round_three() => assertAt(_roundThree, [
