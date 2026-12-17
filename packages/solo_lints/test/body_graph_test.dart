@@ -3464,6 +3464,36 @@ $_desk
     );
   }
 
+  // A group that names itself does not compile, and the rule ends on it and
+  // goes on with the file.
+  Future<void> test_a_group_in_itself() async {
+    const code =
+        '''
+$_desk
+  Job<void> loop() => enqueue<int, void>((ctx) async {
+    final all = <Future<void>>{
+      ctx.join(() async {
+        await save(1).done;
+      }),
+      ...all,
+    };
+    unawaited(all.wait);
+    await save(2).done;
+  });
+}
+''';
+    newFile(testFile.path, code);
+    final found = (await resolveFile(testFile.path)).diagnostics;
+    expect(
+      [
+        for (final one in found)
+          if (one.diagnosticCode.lowerCaseName == awaitOwnQueue.name)
+            code.substring(one.offset, one.offset + one.length),
+      ],
+      ['save(1)', 'save(2)'],
+    );
+  }
+
   // The answer does not hang on the order of the declarations.
   Future<void> test_cycles_turned() => assertAt(_cyclesTurned, [
     'await [[save(1)]]',

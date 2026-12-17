@@ -190,10 +190,7 @@ bool _isDropped(Expression future, _Search search) {
         at = group;
       case final RecordLiteral group:
         at = group;
-      case IfElement() ||
-          ForElement() ||
-          NullAwareElement() ||
-          SpreadElement():
+      case IfElement() || ForElement() || NullAwareElement() || SpreadElement():
         final group = _groupOfElement(at);
         if (group == null) return false;
         at = group;
@@ -208,7 +205,11 @@ bool _isDropped(Expression future, _Search search) {
           when _isGroupWait(access.prefix, at, access.identifier):
         at = access;
       case VariableDeclaration():
-        return search.dropped[parent] ??=
+        final known = search.dropped[parent];
+        if (known != null) return known;
+        // A variable that names itself in its own value is dropped nowhere.
+        search.dropped[parent] = false;
+        return search.dropped[parent] =
             _usesOf(
               parent.declaredFragment?.element,
               parent,
