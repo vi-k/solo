@@ -46,13 +46,13 @@ final class SoloAnswers extends PluginOnTop {
 
   /// `ignore_failure_hides_bugs` reports `ignoreFailure()` on the job of
   /// [dropped], `job.done`, where the job names the errors it expects, as that
-  /// rule follows it: a method or a function that returns it, `enqueue` or
-  /// `job` with `isExpectedError`, `add` of such an accumulator.
-  ///
-  /// The rule is asked within the unit of [dropped]: a job made in another
-  /// part of its library is not followed.
+  /// rule follows it through [units]: a method or a function that returns it,
+  /// `enqueue` or `job` with `isExpectedError`, `add` of such an accumulator.
   @override
-  bool reportsIgnoreFailure(Expression dropped) {
+  bool reportsIgnoreFailure(
+    Expression dropped,
+    Iterable<CompilationUnit> units,
+  ) {
     final job = switch (dropped.unParenthesized) {
       PropertyAccess(:final realTarget, :final propertyName)
           when propertyName.name == 'done' =>
@@ -67,7 +67,7 @@ final class SoloAnswers extends PluginOnTop {
     return hidesBugsWhenIgnored(
       job,
       typeSystem: library.typeSystem,
-      units: [unit as CompilationUnit],
+      units: units,
     );
   }
 

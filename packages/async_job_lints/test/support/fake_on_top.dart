@@ -20,7 +20,10 @@ final class FakeOnTop extends PluginOnTop {
 
   /// `ignoreFailure()` on `kept()` and on `ownKept()` is reported.
   @override
-  bool reportsIgnoreFailure(Expression dropped) =>
+  bool reportsIgnoreFailure(
+    Expression dropped,
+    Iterable<CompilationUnit> units,
+  ) =>
       dropped.toSource().startsWith('kept()') ||
       dropped.toSource().startsWith('ownKept()');
 
@@ -88,10 +91,13 @@ final class RecordingOnTop extends PluginOnTop {
   );
 
   @override
-  bool reportsIgnoreFailure(Expression dropped) => _note(
+  bool reportsIgnoreFailure(
+    Expression dropped,
+    Iterable<CompilationUnit> units,
+  ) => _note(
     dropped,
     'reportsIgnoreFailure(${dropped.toSource()})',
-    const FakeOnTop().reportsIgnoreFailure(dropped),
+    const FakeOnTop().reportsIgnoreFailure(dropped, units),
   );
 
   @override

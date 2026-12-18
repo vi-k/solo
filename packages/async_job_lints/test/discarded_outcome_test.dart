@@ -678,6 +678,13 @@ Future<void> body(DeskContext ctx) async {
   kept().done.whenComplete(() {});
   other().done;
   ctx.join(() => kept().done);
+  ctx.join(() async => await kept().done);
+  ctx.hashCode.isEven ? other().done : kept().done;
+}
+
+Future<void> recursive(DeskContext ctx) async {
+  Future<Outcome<int>> retry() => ctx.join(retry);
+  ctx.join(retry);
 }
 ''';
     await assertDiagnostics(code, [
@@ -707,6 +714,23 @@ Future<void> body(DeskContext ctx) async {
         code.indexOf('ctx.join(() => kept().done)'),
         'ctx.join(() => kept().done)'.length,
         correctionContains: "or don't read 'done', so that",
+      ),
+      // Round 1 of its review: `await` in the action, a `?:` and an action
+      // that returns a waiting call of itself, which ends the walk.
+      lint(
+        code.indexOf('ctx.join(() async => await kept().done)'),
+        'ctx.join(() async => await kept().done)'.length,
+        correctionContains: "or don't read 'done', so that",
+      ),
+      lint(
+        code.indexOf('ctx.hashCode.isEven ?'),
+        'ctx.hashCode.isEven ? other().done : kept().done'.length,
+        correctionContains: "or don't read 'done', so that",
+      ),
+      lint(
+        code.indexOf('\n  ctx.join(retry);') + 3,
+        'ctx.join(retry)'.length,
+        correctionContains: "or call 'ignoreFailure()'",
       ),
     ]);
   }

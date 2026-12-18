@@ -93,7 +93,7 @@ class DiscardedOutcome extends MultiAnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    final visitor = _Visitor(this);
+    final visitor = _Visitor(this, context);
     registry
       ..addExpressionStatement(this, visitor)
       ..addReturnStatement(this, visitor)
@@ -104,7 +104,10 @@ class DiscardedOutcome extends MultiAnalysisRule {
 class _Visitor extends SimpleAstVisitor<void> {
   final DiscardedOutcome rule;
 
-  _Visitor(this.rule);
+  /// The context of the library under analysis.
+  final RuleContext context;
+
+  _Visitor(this.rule, this.context);
 
   @override
   void visitExpressionStatement(ExpressionStatement node) {
@@ -231,9 +234,10 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (job != null && _answeredNearby(job, dropped)) return;
     final onTop = rule.onTop;
     final noWait = _askedOfChain(dropped, onTop.waitNeverEnds);
+    final units = [for (final unit in context.allUnits) unit.unit];
     final kept = _askedOfChain(
       dropped,
-      onTop.reportsIgnoreFailure,
+      (future) => onTop.reportsIgnoreFailure(future, units),
       intoActions: true,
     );
     rule.reportAtNode(
@@ -252,27 +256,51 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// of `job.done.whenComplete(...)`: who waits for the one waits for the
   /// other, and both are of the same job.
   ///
-  /// With [intoActions], of a waiting call it asks also about the one value
-  /// its action written right there returns, `job.done` of
-  /// `ctx.join(() => job.done)`, and goes on from that: the call hands back
-  /// the outcome of that job.
+  /// With [intoActions] it goes on also into the one value the action of a
+  /// waiting call returns, `job.done` of `ctx.join(() => job.done)`, the call
+  /// handing back the outcome of that job, and into both branches of a `?:`.
+  /// [seen] holds the expressions asked about, so a recursive action, one
+  /// that returns `ctx.join` of itself, ends the walk.
   static bool _askedOfChain(
     Expression dropped,
     bool Function(Expression future) question, {
     bool intoActions = false,
+    Set<Expression>? seen,
   }) {
+    final asked = seen ?? <Expression>{};
     var future = dropped;
     while (true) {
+      if (!asked.add(future)) return false;
       if (question(future)) return true;
       final from = future is MethodInvocation ? future.realTarget : null;
       if (from != null && _isOutcomeFuture(from.staticType)) {
         future = from.unParenthesized;
         continue;
       }
-      final returned = intoActions ? _returnedByAction(future) : null;
+      if (!intoActions) return false;
+      if (future is ConditionalExpression) {
+        return [future.thenExpression, future.elseExpression].any(
+          (branch) => _askedOfChain(
+            _unAwaited(branch),
+            question,
+            intoActions: true,
+            seen: asked,
+          ),
+        );
+      }
+      final returned = _returnedByAction(future);
       if (returned == null) return false;
-      future = returned;
+      future = _unAwaited(returned);
     }
+  }
+
+  /// [node] without the parentheses and the `await` around it.
+  static Expression _unAwaited(Expression node) {
+    var at = node.unParenthesized;
+    while (at is AwaitExpression) {
+      at = at.expression.unParenthesized;
+    }
+    return at;
   }
 
   /// The one value the action written right there of the waiting call

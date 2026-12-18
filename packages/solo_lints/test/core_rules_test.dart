@@ -808,6 +808,39 @@ final class Desk extends Solo<int> {
     ]);
   }
 
+  // A job made in another part of the library is followed as
+  // ignore_failure_hides_bugs follows it. Round 1 of the review of task 48.
+  Future<void> test_no_ignore_failure_advised_from_a_part() async {
+    newFile('$testPackageLibPath/desk.dart', '''
+part of 'test.dart';
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  Job<void> save() => enqueue<int, void>(
+    (ctx) async {},
+    isExpectedError: (e) => e is FormatException,
+  );
+}
+''');
+    const code = '''
+import 'package:solo/solo.dart';
+
+part 'desk.dart';
+
+void drop(Desk desk) {
+  desk.save().done;
+}
+''';
+    await assertDiagnostics(code, [
+      lint(
+        code.indexOf('done;'),
+        4,
+        correctionContains: "or don't read 'done'",
+      ),
+    ]);
+  }
+
   // A condition waited for, held in a final variable, handed back by a
   // cleanup or picking an action: await_own_queue reports a branch of it,
   // so this rule keeps quiet. Task 34 of the tracker.

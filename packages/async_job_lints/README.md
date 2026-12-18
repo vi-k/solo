@@ -352,7 +352,9 @@ of the job for itself, a deadlock rather than a dropped failure. Elsewhere the
 rule reports as it does without solo_lints, and a `done` of the own queue that
 is not awaited is reported too. Waiting there for the job is the deadlock that
 `await_own_queue` reports, so the report advises no wait: leave `done` unread
-or call `ignoreFailure()`.
+or call `ignoreFailure()`. On a job that names its expected errors, where
+`ignore_failure_hides_bugs` reports that call, it advises only to leave `done`
+unread.
 
 The failure is answered for without anybody reading the outcome when the job is
 continued with `then` or a handle of `shared()`, when it runs under `ctx.run`

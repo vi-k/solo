@@ -66,7 +66,8 @@ base class PluginOnTop {
   /// `discarded_outcome` asks about each outcome it reports, one nothing
   /// awaits as a rule, to leave the wait out of its advice: `true` makes it
   /// advise to leave `done` unread or to call `ignoreFailure()`. Of a future
-  /// made from another, `job.done.whenComplete(...)`, it asks about both.
+  /// made from another, `job.done.whenComplete(...)`, it asks about both,
+  /// until an answer is `true`.
   bool waitNeverEnds(Expression dropped) => false;
 
   /// Whether the plugin reports `ignoreFailure()` called on the job whose
@@ -75,11 +76,19 @@ base class PluginOnTop {
   ///
   /// `discarded_outcome` asks about each outcome it reports, after
   /// [waitNeverEnds], to leave `ignoreFailure()` out of its advice: `true`
-  /// makes it advise to read the outcome or to leave `done` unread. Of a
-  /// future made from another, `job.done.whenComplete(...)`, it asks about
-  /// both, and of a waiting call, `ctx.join(() => job.done)`, about the one
-  /// value its action written right there returns as well.
-  bool reportsIgnoreFailure(Expression dropped) => false;
+  /// makes it advise to read the outcome or to leave `done` unread. [units]
+  /// are the units of the library under analysis, the parts included.
+  ///
+  /// Until an answer is `true`, it asks also about the future a future is
+  /// made from, `job.done` of `job.done.whenComplete(...)`; about the one
+  /// value the action of a waiting call written right there or given by its
+  /// name returns, `job.done` of `ctx.join(() => job.done)`, `await` taken
+  /// off; and about both branches of a `?:`. Each expression is asked about
+  /// once.
+  bool reportsIgnoreFailure(
+    Expression dropped,
+    Iterable<CompilationUnit> units,
+  ) => false;
 
   /// Whether [member] of a context typed [context] throws the job's
   /// `Cancelled` once the job has accepted one, as `check` and `join` of
