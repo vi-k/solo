@@ -81,10 +81,11 @@ base class PluginOnTop {
   ///
   /// Until an answer is `true`, it asks also about the future a future is
   /// made from, `job.done` of `job.done.whenComplete(...)`; about the one
-  /// value the action of a waiting call written right there or given by its
-  /// name returns, `job.done` of `ctx.join(() => job.done)`, `await` taken
-  /// off; and about both branches of a `?:`. Each expression is asked about
-  /// once.
+  /// value each action a waiting call may run returns, `job.done` of
+  /// `ctx.join(() => job.done)`, `await` taken off: an action written right
+  /// there, given by the name of a local function or of a method or a
+  /// function of [units], or a branch of a `?:` that picks one; and about
+  /// both branches of a `?:`. Each expression is asked about once.
   bool reportsIgnoreFailure(
     Expression dropped,
     Iterable<CompilationUnit> units,

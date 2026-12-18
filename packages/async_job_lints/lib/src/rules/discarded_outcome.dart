@@ -238,7 +238,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     final kept = _askedOfChain(
       dropped,
       (future) => onTop.reportsIgnoreFailure(future, units),
-      intoActions: true,
+      intoActions: units,
     );
     rule.reportAtNode(
       _doneName(dropped) ?? dropped,
@@ -256,15 +256,16 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// of `job.done.whenComplete(...)`: who waits for the one waits for the
   /// other, and both are of the same job.
   ///
-  /// With [intoActions] it goes on also into the one value the action of a
-  /// waiting call returns, `job.done` of `ctx.join(() => job.done)`, the call
-  /// handing back the outcome of that job, and into both branches of a `?:`.
-  /// [seen] holds the expressions asked about, so a recursive action, one
-  /// that returns `ctx.join` of itself, ends the walk.
+  /// With [intoActions], the units of the library, it goes on also into the
+  /// one value each action of a waiting call may be returns, `job.done` of
+  /// `ctx.join(() => job.done)`, the call handing back the outcome of that
+  /// job, and into both branches of a `?:`. [seen] holds the expressions
+  /// asked about, so a recursive action, one that returns `ctx.join` of
+  /// itself, ends the walk.
   static bool _askedOfChain(
     Expression dropped,
     bool Function(Expression future) question, {
-    bool intoActions = false,
+    Iterable<CompilationUnit>? intoActions,
     Set<Expression>? seen,
   }) {
     final asked = seen ?? <Expression>{};
@@ -277,20 +278,18 @@ class _Visitor extends SimpleAstVisitor<void> {
         future = from.unParenthesized;
         continue;
       }
-      if (!intoActions) return false;
-      if (future is ConditionalExpression) {
-        return [future.thenExpression, future.elseExpression].any(
-          (branch) => _askedOfChain(
-            _unAwaited(branch),
-            question,
-            intoActions: true,
-            seen: asked,
-          ),
-        );
-      }
-      final returned = _returnedByAction(future);
-      if (returned == null) return false;
-      future = _unAwaited(returned);
+      if (intoActions == null) return false;
+      final next = future is ConditionalExpression
+          ? [future.thenExpression, future.elseExpression]
+          : _returnedByActions(future, intoActions);
+      return next.any(
+        (value) => _askedOfChain(
+          _unAwaited(value),
+          question,
+          intoActions: intoActions,
+          seen: asked,
+        ),
+      );
     }
   }
 
@@ -306,14 +305,67 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// The one value the action written right there of the waiting call
   /// [node] returns, `job.done` of `ctx.join(() => job.done)`.
   static Expression? _returnedByAction(Expression node) {
-    if (node is! MethodInvocation) return null;
-    final ctx = contextNamed(node.realTarget);
-    if (ctx == null || !callsOn(node, ctx, waitingCalls)) return null;
-    final argument = firstPositional(node.argumentList);
+    final argument = _actionOf(node);
     final action = argument == null ? null : functionOf(argument);
     if (action == null) return null;
     final values = returnedValues(action.body);
     return values.length == 1 ? values.single.unParenthesized : null;
+  }
+
+  /// The action given to the waiting call [node] of a context.
+  static Expression? _actionOf(Expression node) {
+    if (node is! MethodInvocation) return null;
+    final ctx = contextNamed(node.realTarget);
+    if (ctx == null || !callsOn(node, ctx, waitingCalls)) return null;
+    return firstPositional(node.argumentList)?.unParenthesized;
+  }
+
+  /// The values the actions the waiting call [node] may run return, one for
+  /// each action that returns one alone: an action written right there or
+  /// given by the name of a local function, of a method or of a function
+  /// of [units], or each branch of a `?:` that picks among such.
+  static List<Expression> _returnedByActions(
+    Expression node,
+    Iterable<CompilationUnit> units,
+  ) {
+    final found = <Expression>[];
+    void take(Expression action) {
+      if (action is ConditionalExpression) {
+        take(action.thenExpression.unParenthesized);
+        take(action.elseExpression.unParenthesized);
+        return;
+      }
+      final body = functionOf(action)?.body ?? _bodyNamed(action, units);
+      if (body == null) return;
+      final values = returnedValues(body);
+      if (values.length == 1) found.add(values.single);
+    }
+
+    final action = _actionOf(node);
+    if (action != null) take(action);
+    return found;
+  }
+
+  /// The body of the method or the function of [units] [name] tears off.
+  static FunctionBody? _bodyNamed(
+    Expression name,
+    Iterable<CompilationUnit> units,
+  ) {
+    final element = switch (name) {
+      SimpleIdentifier() => name.element,
+      PrefixedIdentifier() => name.identifier.element,
+      PropertyAccess() => name.propertyName.element,
+      _ => null,
+    };
+    if (element is! MethodElement && element is! TopLevelFunctionElement) {
+      return null;
+    }
+    final finder = _BodyOf(element!.baseElement);
+    for (final unit in units) {
+      unit.accept(finder);
+      if (finder.found != null) return finder.found;
+    }
+    return null;
   }
 
   /// Whether [dropped] is `then` on a future of an outcome whose callback
@@ -505,6 +557,29 @@ class _Visitor extends SimpleAstVisitor<void> {
 }
 
 /// Finds the declaration of a local variable or parameter.
+/// Looks for the body of the method or the function [element].
+class _BodyOf extends RecursiveAstVisitor<void> {
+  final Element element;
+
+  FunctionBody? found;
+
+  _BodyOf(this.element);
+
+  @override
+  void visitFunctionDeclaration(FunctionDeclaration node) {
+    if (node.declaredFragment?.element == element) {
+      found = node.functionExpression.body;
+    }
+    if (found == null) super.visitFunctionDeclaration(node);
+  }
+
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    if (node.declaredFragment?.element == element) found = node.body;
+    if (found == null) super.visitMethodDeclaration(node);
+  }
+}
+
 class _Declaration extends RecursiveAstVisitor<void> {
   final Element element;
 

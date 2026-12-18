@@ -680,7 +680,11 @@ Future<void> body(DeskContext ctx) async {
   ctx.join(() => kept().done);
   ctx.join(() async => await kept().done);
   ctx.hashCode.isEven ? other().done : kept().done;
+  ctx.join(keptDone);
+  ctx.join(ctx.hashCode.isEven ? () => other().done : () => kept().done);
 }
+
+Future<Outcome<int>> keptDone() => kept().done;
 
 Future<void> recursive(DeskContext ctx) async {
   Future<Outcome<int>> retry() => ctx.join(retry);
@@ -725,6 +729,19 @@ Future<void> recursive(DeskContext ctx) async {
       lint(
         code.indexOf('ctx.hashCode.isEven ?'),
         'ctx.hashCode.isEven ? other().done : kept().done'.length,
+        correctionContains: "or don't read 'done', so that",
+      ),
+      // Round 2: an action given by the name of a function of the library,
+      // and a `?:` picking the action.
+      lint(
+        code.indexOf('ctx.join(keptDone)'),
+        'ctx.join(keptDone)'.length,
+        correctionContains: "or don't read 'done', so that",
+      ),
+      lint(
+        code.indexOf('ctx.join(ctx.hashCode'),
+        'ctx.join(ctx.hashCode.isEven ? () => other().done : () => kept().done)'
+            .length,
         correctionContains: "or don't read 'done', so that",
       ),
       lint(
