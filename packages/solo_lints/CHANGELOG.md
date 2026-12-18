@@ -1,5 +1,9 @@
 ## Unreleased
 
+- `await_own_queue` takes a future that an `async` body of a future value
+  returns, `Future<Future<int>> step(...) async => save().value`, for the value
+  of the job and not for a wait: the queue goes on before it completes. Before,
+  the rule reported a deadlock there.
 - `await_own_queue` leaves alone an inherited method a subclass gives by its
   plain name, `enqueue(step)`: it runs with `this` of the subclass, where what
   it calls may be overridden, as with `super.step`. Before, the rule read the

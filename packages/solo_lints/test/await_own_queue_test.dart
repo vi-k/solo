@@ -1400,6 +1400,39 @@ class Derived extends Base {
     ['async => [[sync()]].value;\n\n  Job<int> mine'],
   );
 
+  // An async body whose value is a future returns a future of the queue as
+  // that value, and nobody waits for it before the queue goes on: given
+  // right there, by its name, to a child or through a local function. A body
+  // of a plain value still waits for the future it returns. Task 51 of the
+  // tracker.
+  Future<void> test_returned_future_as_the_value() => assertAt(
+    '''
+$_syncer
+  Job<Future<String>> literal() => enqueue<int, Future<String>>(
+    (ctx) async => sync(1).value,
+  );
+
+  Future<Future<String>> step(SoloContext<int, int> ctx) async {
+    return sync(2).value;
+  }
+
+  Job<Future<String>> given() => enqueue<int, Future<String>>(step);
+
+  Future<Future<String>> kid(SoloContext<int, int> ctx) async =>
+      sync(3).value;
+
+  Job<Future<String>> local() {
+    Future<Future<String>> runStep(SoloContext<int, int> ctx) =>
+        ctx.run(ctx.child<Future<String>>(kid));
+    return enqueue<int, Future<String>>(runStep);
+  }
+
+  Job<String> plain() => enqueue<int, String>((ctx) async => sync(4).value);
+}
+''',
+    ['async => [[sync(4)]]'],
+  );
+
   // A check of `isClosed` does not quiet the rule: while the queue drains, a
   // job taken before, `close()` and `cancelAll()` still wait for the running
   // job.

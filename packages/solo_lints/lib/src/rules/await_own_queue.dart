@@ -4,6 +4,7 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:async_job_lints/plugin_api.dart';
 
@@ -119,7 +120,10 @@ class _Visitor extends SimpleAstVisitor<void> {
         graphRunOf(node.body) == null) {
       return;
     }
-    returnedValues(node.body).forEach(_check);
+    _waitedReturns(
+      node.body,
+      node.declaredFragment?.element.returnType,
+    ).forEach(_check);
   }
 
   /// A job body written as a method too.
@@ -128,8 +132,49 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (jobContextOfMethod(node, wildcard: true, assigned: true) == null) {
       return;
     }
-    returnedValues(node.body).forEach(_check);
+    _waitedReturns(
+      node.body,
+      node.declaredFragment?.element.returnType,
+    ).forEach(_check);
   }
+
+  /// The values [body] returns that its caller waits for. An async body whose
+  /// value is a future itself, `Future<Future<int>> step(...) async`, gives a
+  /// returned `Future<int>` as that value and does not wait for it: only a
+  /// future of a future is waited.
+  static Iterable<Expression> _waitedReturns(
+    FunctionBody body,
+    DartType? returned,
+  ) {
+    final values = returnedValues(body);
+    if (!body.isAsynchronous ||
+        body.isGenerator ||
+        !_isFuture(returned) ||
+        !_isFuture(_valueOf(returned))) {
+      return values;
+    }
+    return values.where((value) {
+      final type = value.staticType;
+      return !_isFuture(type) || _isFutureOrAny(_valueOf(type));
+    });
+  }
+
+  static bool _isFuture(DartType? type) =>
+      type is InterfaceType && type.isDartAsyncFuture;
+
+  /// Whether a value of [type] may be a future: a future, `FutureOr`, or a
+  /// type that says nothing, `dynamic` or `Object`.
+  static bool _isFutureOrAny(DartType? type) =>
+      type == null ||
+      type is DynamicType ||
+      type is TypeParameterType ||
+      (type is InterfaceType &&
+          (type.isDartAsyncFuture ||
+              type.isDartAsyncFutureOr ||
+              type.isDartCoreObject));
+
+  static DartType? _valueOf(DartType? future) =>
+      future is InterfaceType ? future.typeArguments.firstOrNull : null;
 
   void _check(Expression waited) {
     final node = waited.unParenthesized;
