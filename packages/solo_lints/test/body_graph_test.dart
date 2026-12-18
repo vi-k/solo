@@ -2801,14 +2801,14 @@ $_desk
   });
 
   Job<void> generatorHeard() => enqueue<int, void>((ctx) async {
-    await for (final _ in await ctx.join<Stream<int>>(() async* {
+    await for (final _ in await ctx.join<Stream<Object?>>(() async* {
       await save(45).done;
       yield 1;
     })) {}
   });
 
   Job<void> generatorFirst() => enqueue<int, void>((ctx) async {
-    final s = await ctx.join<Stream<int>>(() async* {
+    final s = await ctx.join<Stream<Object?>>(() async* {
       await save(46).done;
       yield 1;
     });
@@ -2816,7 +2816,7 @@ $_desk
   });
 
   Job<void> generatorUnusedFree() => enqueue<int, void>((ctx) async {
-    await ctx.join<Stream<int>>(() async* {
+    await ctx.join<Stream<Object?>>(() async* {
       await save(47).done;
       yield 1;
     });
@@ -2861,7 +2861,7 @@ $_desk
   Job<void> generatorHeardFree(bool flag) => enqueue<int, void>((ctx) async {
     final task = flag ? save(56).done : save(58).done;
     Future<void> later() async {
-      await for (final _ in await ctx.join<Stream<int>>(() async* {
+      await for (final _ in await ctx.join<Stream<Object?>>(() async* {
         await task;
         yield 1;
       })) {}
@@ -2871,7 +2871,7 @@ $_desk
   });
 
   Job<void> generatorReadToo() => enqueue<int, void>((ctx) async {
-    final s = await ctx.join<Stream<int>>(() async* {
+    final s = await ctx.join<Stream<Object?>>(() async* {
       await save(57).done;
       yield 1;
     });
@@ -2937,7 +2937,7 @@ $_desk
   });
 
   Job<void> eachHeard() => enqueue<int, void>((ctx) async {
-    final s = await ctx.join<Stream<int>>(() async* {
+    final s = await ctx.join<Stream<Object?>>(() async* {
       await save(9).done;
       yield 1;
     });
@@ -2945,7 +2945,7 @@ $_desk
   });
 
   Job<void> asFutureHeard() => enqueue<int, void>((ctx) async {
-    final s = await ctx.join<Stream<int>>(() async* {
+    final s = await ctx.join<Stream<Object?>>(() async* {
       await save(10).done;
       yield 1;
     });
@@ -2953,7 +2953,7 @@ $_desk
   });
 
   Job<void> cancelAwaited() => enqueue<int, void>((ctx) async {
-    final s = await ctx.join<Stream<int>>(() async* {
+    final s = await ctx.join<Stream<Object?>>(() async* {
       await save(13).done;
       yield 1;
     });
@@ -2969,14 +2969,14 @@ $_desk
   });
 
   Job<void> thenOnTheStream() => enqueue<int, void>((ctx) async {
-    await ctx.join<Stream<int>>(() async* {
+    await ctx.join<Stream<Object?>>(() async* {
       await save(15).done;
       yield 1;
     }).then((s) => s.first);
   });
 
   Job<void> whenCompleteOnTheStream() => enqueue<int, void>((ctx) async {
-    final s = await ctx.join<Stream<int>>(() async* {
+    final s = await ctx.join<Stream<Object?>>(() async* {
       await save(16).done;
       yield 1;
     }).whenComplete(() {});
@@ -2984,11 +2984,11 @@ $_desk
   });
 
   Job<void> streamHandedOn() => enqueue<int, void>((ctx) async {
-    final s = await ctx.join<Stream<int>>(() async* {
+    final s = await ctx.join<Stream<Object?>>(() async* {
       await save(19).done;
       yield 1;
     });
-    Future<int> hear(Stream<int> stream) => stream.first;
+    Future<Object?> hear(Stream<Object?> stream) => stream.first;
     await hear(s);
   });
 
@@ -3003,7 +3003,7 @@ $_desk
   });
 
   Job<void> awaitedLaterFree() => enqueue<int, void>((ctx) async {
-    final pending = ctx.join<Stream<int>>(() async* {
+    final pending = ctx.join<Stream<Object?>>(() async* {
       await save(21).done;
       yield 1;
     });
@@ -3011,7 +3011,7 @@ $_desk
   });
 
   Job<void> awaitedThenRead() => enqueue<int, void>((ctx) async {
-    final pending = ctx.join<Stream<int>>(() async* {
+    final pending = ctx.join<Stream<Object?>>(() async* {
       await save(22).done;
       yield 1;
     });
@@ -3047,7 +3047,7 @@ $_desk
       await saving1;
     }
 
-    await ctx.join<Stream<int>>(() async* {
+    await ctx.join<Stream<Object?>>(() async* {
       await later();
       yield 1;
     });
@@ -3061,7 +3061,7 @@ $_desk
     }
 
     await later();
-    await ctx.join<Stream<int>>(() async* {
+    await ctx.join<Stream<Object?>>(() async* {
       await later();
       yield 1;
     });
@@ -3073,14 +3073,14 @@ $_desk
       await saving3;
     }
 
-    await ctx.join<Stream<int>>(() async* {
+    await ctx.join<Stream<Object?>>(() async* {
       await later();
       yield 1;
     });
   });
 
   Job<void> readByTheCleanup() => enqueue<int, void>((ctx) async {
-    await ctx.join<Stream<int>>(
+    await ctx.join<Stream<Object?>>(
       () async* {
         await save(4).done;
         yield 1;
@@ -3093,7 +3093,7 @@ $_desk
 
   Job<void> droppedReadByTheCleanup() => enqueue<int, void>((ctx) async {
     unawaited(
-      ctx.join<Stream<int>>(
+      ctx.join<Stream<Object?>>(
         () async* {
           await save(5).done;
           yield 1;
@@ -3107,7 +3107,7 @@ $_desk
   });
 
   Job<void> readByTheDiscard() => enqueue<int, void>((ctx) async {
-    await ctx.join<Stream<int>>(
+    await ctx.join<Stream<Object?>>(
       () async* {
         await save(6).done;
         yield 1;
@@ -5675,8 +5675,8 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] Future.wait(list);\n  });\n\n  Job<void> e',
     '[[await]] s.listen((_) {}).a',
     '[[await]] s.listen((_) {}).c',
-    '[[await]] ctx.join<Stream<int>>(() async* {\n      await save(15',
-    '[[await]] ctx.join<Stream<int>>(() async* {\n      await save(16',
+    '[[await]] ctx.join<Stream<Object?>>(() async* {\n      await save(15',
+    '[[await]] ctx.join<Stream<Object?>>(() async* {\n      await save(16',
     '[[await]] s.f',
     '[[await]] h',
     'Future<void>.value([[await]]',
