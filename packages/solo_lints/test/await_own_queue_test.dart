@@ -1406,8 +1406,8 @@ class Derived extends Base {
   // a branch of a condition. A body of a plain value still waits for the
   // future it returns, and so does a child or an action, whose value its
   // parent may wait for; a `Future<Never>` is a future of any value, and a
-  // type parameter may stand for `Never`, whatever its bound. Task 51 of the
-  // tracker.
+  // type parameter may stand for `Never`, whatever its bound, but `T?` for
+  // `Null` at the lowest. Task 51 of the tracker.
   Future<void> test_returned_future_as_the_value() => assertAt(
     '''
 $_syncer
@@ -1528,7 +1528,6 @@ $_syncer
       '[[load<T>(x)]]',
       '[[load<T>(x)]]',
       '[[object()]].value',
-      '[[load<T?>(x)]]',
     ],
   );
 

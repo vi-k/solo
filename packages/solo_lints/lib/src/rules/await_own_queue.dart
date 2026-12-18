@@ -4,7 +4,9 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/nullability_suffix.dart';
 import 'package:analyzer/dart/element/type.dart';
+import 'package:analyzer/dart/element/type_provider.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:async_job_lints/plugin_api.dart';
 
@@ -156,11 +158,12 @@ class _Visitor extends SimpleAstVisitor<void> {
         !valueLeavesTheQueue(function)) {
       return values;
     }
+    final lowest = _Lowest(context.typeProvider);
     final waited = context.typeProvider.futureType(value!);
     return [
       for (final returnedValue in values)
         for (final branch in _branches(returnedValue))
-          if (_mayBe(branch.staticType, waited)) branch,
+          if (_mayBe(branch.staticType, waited, lowest)) branch,
     ];
   }
 
@@ -177,32 +180,15 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   /// Whether a value of [type] may be a [waited] future at run time: its
   /// type is one, `Future<Never>` included, or a type above it says
-  /// nothing, `Future<Object>` or `dynamic`. A type parameter may stand for
-  /// `Never`, whatever its bound, so `Future<T>` may be one, and `List<T>`
-  /// may not.
-  bool _mayBe(DartType? type, DartType waited) {
+  /// nothing, `Future<Object>` or `dynamic`. A type parameter in [type] is
+  /// taken as the lowest type it may stand for, as [_Lowest] puts it:
+  /// `Future<T>` may be one, `List<T>` and `Future<T?>` may not.
+  bool _mayBe(DartType? type, DartType waited, _Lowest lowest) {
     if (type == null || type is DynamicType) return true;
-    final lowest = _lowest(type);
+    final least = lowest.of(type);
     final types = context.typeSystem;
-    return types.isSubtypeOf(lowest, waited) ||
-        types.isSubtypeOf(waited, lowest);
+    return types.isSubtypeOf(least, waited) || types.isSubtypeOf(waited, least);
   }
-
-  /// [type] with each type parameter in it, `T` or `T?`, put as `Never`,
-  /// the lowest type it may stand for. The bounds are not read: that is
-  /// linear in [type], however the bounds nest.
-  DartType _lowest(DartType type) => switch (type) {
-    TypeParameterType() => context.typeProvider.neverType,
-    InterfaceType(:final element, :final typeArguments)
-        when typeArguments.isNotEmpty =>
-      element.instantiate(
-        typeArguments: [
-          for (final argument in typeArguments) _lowest(argument),
-        ],
-        nullabilitySuffix: type.nullabilitySuffix,
-      ),
-    _ => type,
-  };
 
   static bool _isFuture(DartType? type) =>
       type is InterfaceType && type.isDartAsyncFuture;
@@ -364,4 +350,31 @@ class _Wait {
   bool reported = false;
 
   _Wait(this.at);
+}
+
+/// A type with each type parameter in it put as the lowest type it may stand
+/// for, whatever its bound: `Never` for `T`, `Null` for `T?`.
+///
+/// The bounds are not read, and a type object met again is not walked
+/// again, so the work is linear in the distinct types written, however
+/// `Map<D, D>` nests.
+class _Lowest {
+  _Lowest(this._types);
+
+  final TypeProvider _types;
+  final Map<DartType, DartType> _done = Map.identity();
+
+  DartType of(DartType type) => _done[type] ??= switch (type) {
+    TypeParameterType() =>
+      type.nullabilitySuffix == NullabilitySuffix.none
+          ? _types.neverType
+          : _types.nullType,
+    InterfaceType(:final element, :final typeArguments)
+        when typeArguments.isNotEmpty =>
+      element.instantiate(
+        typeArguments: [for (final argument in typeArguments) of(argument)],
+        nullabilitySuffix: type.nullabilitySuffix,
+      ),
+    _ => type,
+  };
 }
