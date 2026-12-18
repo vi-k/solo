@@ -829,37 +829,6 @@ $_twoLanes
     await launch(ctx);
   });
 
-  Job<void> launchKeptUnknown() {
-    Future<void> step(SoloContext<int, void> ctx) async {
-      final kid = ctx.child<void>((c) async {
-        await save(123).done;
-      });
-      Future<void> launch(SoloContext<int, void> c) async {
-        await c.run(kid);
-      }
-
-      final kept = launch;
-      await kept(ctx);
-    }
-
-    return _likes.enqueue<int, void>(step);
-  }
-
-  Job<void> launchRecursiveUnknown() {
-    Future<void> step(SoloContext<int, void> ctx) async {
-      final kid = ctx.child<void>((c) async {
-        await save(124).done;
-      });
-      Future<void> launch(SoloContext<int, void> c, int n) async {
-        if (n > 0) return launch(c, n - 1);
-        await c.run(kid);
-      }
-
-      await launch(ctx, 1);
-    }
-
-    return _likes.enqueue<int, void>(step);
-  }
   SoloContext<int, void>? _launchCtx;
 
   Job<void> launchGivenAFieldUnknown() {
@@ -873,6 +842,135 @@ $_twoLanes
       }
 
       await launch(_launchCtx ?? ctx);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> launchAGeneratorUnheard() => _likes.enqueue<int, void>((ctx) async {
+      final kid = ctx.child<void>((c) async {
+        await save(130).done;
+      });
+    Stream<int> launch(SoloContext<int, void> c) async* {
+      await c.run(kid);
+      yield 1;
+    }
+
+    await ctx.join<Stream<int>>(() => launch(ctx));
+    await ctx.join(() => kid.cancel());
+  });
+
+  Job<void> launchForwardedTwice(bool flag) {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final kid = ctx.child<void>((c) async {
+        await save(131).done;
+      });
+      Future<void> launch(SoloContext<int, void> c) async {
+        await c.run(kid);
+      }
+
+      Future<void> forward(SoloContext<int, void> c) async {
+        if (flag) {
+          await launch(c);
+          return;
+        }
+        await launch(c);
+      }
+
+      await forward(ctx);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> launchInParentheses() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final kid = ctx.child<void>((c) async {
+        await save(132).done;
+      });
+      Future<void> launch(SoloContext<int, void> c) async {
+        await c.run(kid);
+      }
+
+      await (launch)(ctx);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> launchHeldInAFinal() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final kid = ctx.child<void>((c) async {
+        await save(133).done;
+      });
+      final launch = (SoloContext<int, void> c) async {
+        await c.run(kid);
+      };
+      await launch(ctx);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> launchKept() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final kid = ctx.child<void>((c) async {
+        await save(134).done;
+      });
+      Future<void> launch(SoloContext<int, void> c) async {
+        await c.run(kid);
+      }
+
+      final kept = launch;
+      await kept(ctx);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> launchRecursive() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final kid = ctx.child<void>((c) async {
+        await save(135).done;
+      });
+      Future<void> launch(SoloContext<int, void> c, int n) async {
+        if (n > 0) return launch(c, n - 1);
+        await c.run(kid);
+      }
+
+      await launch(ctx, 1);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> launchOnlyRoundUnknown() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final kid = ctx.child<void>((c) async {
+        await save(136).done;
+      });
+      // ignore: unused_element
+      Future<void> launch(SoloContext<int, void> c, int n) async {
+        if (n > 0) return launch(c, n - 1);
+        await c.run(kid);
+      }
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> launchAssignedAndCalledUnknown() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final kid = ctx.child<void>((c) async {
+        await save(137).done;
+      });
+      Future<void> launch(SoloContext<int, void> c) async {
+        await c.run(kid);
+      }
+
+      Future<void> Function(SoloContext<int, void>)? pending;
+      await (pending = launch)(ctx);
+      await pending(ctx);
     }
 
     return _likes.enqueue<int, void>(step);
@@ -4326,6 +4424,11 @@ class BodyGraphTest extends RuleTest {
     '[[save(120)]]',
     '[[save(121)]]',
     '[[save(122)]]',
+    '[[save(131)]]',
+    '[[save(132)]]',
+    '[[save(133)]]',
+    '[[save(134)]]',
+    '[[save(135)]]',
   ]);
 
   @override
@@ -4958,10 +5061,11 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] post(66',
     '[[await]] post(68',
     '[[await]] save(69',
-    '[[await]] save(123',
-    '[[await]] save(124',
     '[[await]] save(125',
     '[[await]] launch(_',
+    '[[await]] save(130',
+    '[[await]] save(136',
+    '[[await]] save(137',
   ]);
 
   Future<void> test_named() => assertAt(_named, ['[[await]] save(11)']);
@@ -5188,16 +5292,17 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     '14).[[done]]',
     'save(25).[[done]]',
     '27).[[done]]',
-    '30).[[done]]',
+    'save(30).[[done]]',
     '29).[[done]]',
     '63).[[done]]',
     '64).[[done]]',
     '66).[[done]]',
     '68).[[done]]',
     '69).[[done]]',
-    '123).[[done]]',
-    '124).[[done]]',
     '125).[[done]]',
+    '130).[[done]]',
+    '136).[[done]]',
+    '137).[[done]]',
   ]);
 
   Future<void> test_named() => assertAt(_named, [

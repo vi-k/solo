@@ -773,71 +773,105 @@ bool _isReadOfAJob(SimpleIdentifier member) {
 /// body that runs in the same job, a child written right there and started
 /// in place, `ctx.run(ctx.child((inner) async { await inner.run(kid); }))`.
 ///
-/// The context of a local function every place of whose name calls it,
-/// giving it a context there, `launch(ctx)`, stands for the contexts given:
-/// the start counts when a start on each of them at its call does. [seen]
-/// holds such functions, so one that calls itself ends the walk.
-bool _startsInTheJob(
-  _Start start,
-  MethodInvocation made, [
-  Set<AstNode>? seen,
-]) {
-  if (start.queued) return false;
+/// The context of a local function every call of which gives it a context,
+/// `launch(ctx)`, stands for the contexts given: the start counts when a
+/// start at each call on the context given there does. A call in a function
+/// that calls itself on the way is a way round, and counts as the other
+/// calls of that function do; with no other way in, nothing counts.
+bool _startsInTheJob(_Start start, MethodInvocation made) =>
+    !start.queued && (_runsInTheJob(start.call, start.ctx, made, {}) ?? false);
+
+/// Whether a start at [site] on [ctx] runs in the job of the body that makes
+/// [made], as [_startsInTheJob] tells; `null` for a site reached only round
+/// a function of [path], the local functions the walk is in.
+bool? _runsInTheJob(
+  AstNode site,
+  Element? ctx,
+  MethodInvocation made,
+  Set<FunctionExpression> path,
+) {
   final maker = _jobBodyAround(made);
   if (maker == null) return false;
-  if (start.ctx == _contextOfBody(maker)) return true;
+  if (ctx == _contextOfBody(maker)) return true;
   var inChain = false;
   AstNode? owner;
-  for (final body in _bodiesOfTheJob(start.call)) {
+  for (final body in _bodiesOfTheJob(site)) {
     if (identical(body, maker)) inChain = true;
-    if (_contextOfBody(body) == start.ctx) owner ??= body;
+    if (_contextOfBody(body) == ctx) owner ??= body;
   }
   if (inChain && owner != null) return true;
-  if (owner is! FunctionExpression) return false;
-  final asked = seen ?? <AstNode>{};
-  if (!asked.add(owner)) return false;
-  final calls = _callsGivingTheContext(owner, start.ctx);
-  return calls != null &&
-      calls.every((call) => _startsInTheJob(call, made, asked));
+  if (owner is! FunctionExpression || ctx == null) return false;
+  if (path.contains(owner)) return null;
+  final calls = _callsGivingTheContext(owner, ctx);
+  if (calls == null) return false;
+  path.add(owner);
+  var known = false;
+  try {
+    for (final (:call, ctx: given) in calls) {
+      final inJob = _runsInTheJob(call, given, made, path);
+      if (inJob == false) return false;
+      if (inJob ?? false) known = true;
+    }
+  } finally {
+    path.remove(owner);
+  }
+  return known ? true : null;
 }
 
-/// The calls of the local function [body] that give its context [ctx], its
-/// first positional parameter, `launch(ctx)`, each as a start on the context
-/// given there; `null` when a
-/// place of its name does anything else or gives anything but a context.
-List<_Start>? _callsGivingTheContext(FunctionExpression body, Element? ctx) {
-  final declaration = body.parent;
-  final element = declaration is FunctionDeclaration
-      ? declaration.declaredFragment?.element
-      : null;
-  final parameters = body.parameters?.parameters;
-  if (element is! LocalFunctionElement || ctx == null || parameters == null) {
-    return null;
-  }
-  // The context is the first positional parameter, as of a job body.
-  final first = parameters.firstOrNull;
-  if (first == null ||
+/// The calls that may run the local function [body] with its context [ctx],
+/// its first positional parameter, each with the context it gives there,
+/// `launch(ctx)` or `(launch)(ctx)`, through the local variables the name is
+/// written to as well, `final kept = launch;`; `null` when a place of the
+/// name does anything else or gives anything but a context, and for a
+/// generator, whose call runs nothing.
+List<({InvocationExpression call, Element ctx})>? _callsGivingTheContext(
+  FunctionExpression body,
+  Element ctx,
+) {
+  final first = body.parameters?.parameters.firstOrNull;
+  if (body.body.isGenerator ||
+      first == null ||
       !first.isPositional ||
       first.declaredFragment?.element != ctx) {
     return null;
   }
-  final uses = _References(element);
-  body.root.accept(uses);
-  if (uses.found.isEmpty) return null;
-  final calls = <_Start>[];
-  for (final use in uses.found) {
-    final call = use.parent;
-    if (call is! MethodInvocation || !identical(call.methodName, use)) {
-      return null;
+  final name = _keptOnce(body);
+  if (name == null) return null;
+  final names = [name];
+  final seen = {name};
+  final calls = <({InvocationExpression call, Element ctx})>[];
+  while (names.isNotEmpty) {
+    final reads = _readsOf(names.removeLast(), body);
+    if (reads.isEmpty) return null;
+    for (final read in reads) {
+      final given = _asGiven(read);
+      final call = _BodyGraph._invocationOf(given);
+      if (call != null) {
+        final context = _BodyGraph._contextGiven(call);
+        if (context == null) return null;
+        calls.add((call: call, ctx: context));
+        continue;
+      }
+      final kept = _keptOnce(given);
+      if (kept == null) return null;
+      if (seen.add(kept)) names.add(kept);
     }
-    final argument = firstPositional(call.argumentList);
-    final given = argument == null
-        ? null
-        : contextNamed(argument.unParenthesized);
-    if (given == null) return null;
-    calls.add((call: call, ctx: given, queued: false));
   }
   return calls;
+}
+
+/// The local name [function], a literal or a name, is kept under, as
+/// [_keptName] tells, but not by an assignment whose value is used as well,
+/// `(pending = launch)(ctx)`: that use is not followed.
+Element? _keptOnce(Expression function) {
+  final kept = _keptName(function);
+  if (kept is! LocalFunctionElement && kept is! LocalVariableElement) {
+    return null;
+  }
+  final write = _outerParentheses(function).parent;
+  return write is AssignmentExpression && write.parent is! ExpressionStatement
+      ? null
+      : kept;
 }
 
 /// Whether [call] calls a member of solo that takes a job body: `child` or
