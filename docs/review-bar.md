@@ -76,3 +76,7 @@ decision N”.
   rule takes a returned `Future<X>` for the value by its static type, and
   telling the widened one would take following names past decision 198 or a
   report at every returned future.
+- Work of a rule that grows exponentially only on source where the analyzer
+  without the rule grows as fast, and the rule takes a few percent of the
+  analysis, such as `Map<D, D>` nested deep (2026-12-18). Turning the rule off
+  would not make the analysis faster for the user.
