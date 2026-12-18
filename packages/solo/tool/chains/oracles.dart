@@ -126,12 +126,19 @@ extension WorldOracles on World {
             '${t.ran ? clock() - t.bodyStartedAt : 'no body'} of ${limit}s',
       );
     }
+    // The rules may also come first at the very moment of the deadline:
+    // another job's deadline, its timer made earlier, writes a state they
+    // turn down before this job's own timer runs.
     if (t.deadlineHit) {
+      final rules = outcome is Cancelled && outcome.reason is RulesCancelReason;
+      final sameMoment =
+          limit != null &&
+          t.markedAt == t.bodyStartedAt + Duration(seconds: limit);
       final ok =
           outcome is Cancelled &&
           (t.askedBefore ||
               outcome.reason is TimeoutCancelReason ||
-              (t.deadlineHeld && outcome.reason is RulesCancelReason));
+              (rules && (t.deadlineHeld || sameMoment)));
       if (!ok) {
         violate(
           'S15',

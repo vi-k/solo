@@ -1,2 +1,6 @@
 # Seeds the push tier runs besides 0..C-1: one a full run broke, kept here
 # once its violation is understood. Format: a seed, then a note.
+20261216217347 S15: the rules come at the moment of the deadline, first
+20261220620630 S15: the rules come at the moment of the deadline, first
+20261227097541 S15: the rules come at the moment of the deadline, first
+20261227443071 S15: the rules come at the moment of the deadline, first

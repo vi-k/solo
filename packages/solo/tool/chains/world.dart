@@ -46,6 +46,9 @@ final class Tracked {
   bool held = false;
   CancelReason? markReason;
   String? markedDuring;
+
+  /// When it was marked, on the scenario's clock.
+  Duration? markedAt;
   int inSection = 0;
   final arrived = <int>{};
   final disposed = <int, int>{};
@@ -256,7 +259,9 @@ final class World {
       }
       t.markReason = c.reason;
       if (c.reason is RulesCancelReason) t.revoked = true;
-      t.markedDuring = event;
+      t
+        ..markedDuring = event
+        ..markedAt = clock();
       log('${t.name} accepts ${c.reason.name}');
     });
   }
