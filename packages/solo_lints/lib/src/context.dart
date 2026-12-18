@@ -1761,8 +1761,10 @@ class _MethodFinder extends RecursiveAstVisitor<void> {
 /// to `enqueue`, or to `child` of a context written right in a start of it,
 /// `ctx.run(ctx.child(step))` with nothing else given to `run`, which such a
 /// function whose value is a future too returns, through `await` and the
-/// branches of a condition. A child held in a name may be read again, and
-/// what `run` is given besides may wait for its value.
+/// branches of a condition.
+///
+/// A child held in a name may be read again, and what `run` is given besides
+/// may wait for its value.
 bool valueLeavesTheQueue(AstNode function) => _valueLeaves(function, {});
 
 bool _valueLeaves(AstNode function, Set<AstNode> path) {
