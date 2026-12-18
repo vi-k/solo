@@ -175,13 +175,20 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 
   /// Whether a value of [type] may be a [waited] future at run time: its
-  /// type is one, `Future<Never>` included, or a type above it says
-  /// nothing, `Future<Object>` or `dynamic`.
+  /// type is one, `Future<Never>` included, a type above it says nothing,
+  /// `Future<Object>` or `dynamic`, or a type parameter in it may stand for
+  /// a future, `Future<T>`.
   bool _mayBe(DartType? type, DartType waited) {
-    if (type == null || type is DynamicType) return true;
+    if (type == null || type is DynamicType || _hasTypeParameter(type)) {
+      return true;
+    }
     final types = context.typeSystem;
     return types.isSubtypeOf(type, waited) || types.isSubtypeOf(waited, type);
   }
+
+  static bool _hasTypeParameter(DartType type) =>
+      type is TypeParameterType ||
+      (type is InterfaceType && type.typeArguments.any(_hasTypeParameter));
 
   static bool _isFuture(DartType? type) =>
       type is InterfaceType && type.isDartAsyncFuture;

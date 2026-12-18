@@ -1477,6 +1477,66 @@ $_syncer
     return enqueue<int, Object>(runLoose);
   }
 
+  Job<Future<String>> disposed() {
+    Future<Future<String>> runIt(SoloContext<int, int> ctx) => ctx.run(
+      ctx.child<Future<String>>((c) async => sync(10).value),
+      dispose: (f) async {
+        await f;
+      },
+    );
+    return enqueue<int, Future<String>>(runIt);
+  }
+
+  Job<Future<String>> readAgain() {
+    Future<Future<String>> runIt(SoloContext<int, int> ctx) {
+      final kid = ctx.child<Future<String>>((c) async => sync(11).value);
+      ctx.onDispose(() async {
+        await (await kid.value);
+      });
+      return ctx.run(kid);
+    }
+
+    return enqueue<int, Future<String>>(runIt);
+  }
+
+  Job<T> load<T>(T x) => enqueue<int, T>((ctx) async => x);
+
+  Job<Future<Object>> send<T extends Object>(T x) {
+    Future<Future<Object>> runIt(SoloContext<int, int> ctx) async =>
+        load<T>(x).value;
+    return enqueue<int, Future<Object>>(runIt);
+  }
+
+  Future<Future<String>> twice(SoloContext<int, int> c) async =>
+      sync(12).value;
+
+  Job<Future<String>> either() {
+    Future<Future<String>> runIt(SoloContext<int, int> ctx) {
+      if (flag) return ctx.run(ctx.child<Future<String>>(twice));
+      return ctx.run(ctx.child<Future<String>>(twice));
+    }
+
+    return enqueue<int, Future<String>>(runIt);
+  }
+
+  Job<Future<String>> picked() => enqueue<int, Future<String>>(
+    (ctx) => flag
+        ? ctx.run(ctx.child<Future<String>>((c) async => sync(14).value))
+        : other,
+  );
+
+  Job<Future<String>> awaited() => enqueue<int, Future<String>>(
+    (ctx) async =>
+        await ctx.run(ctx.child<Future<String>>((c) async => sync(15).value)),
+  );
+
+  Job<Future<String>> keptName() {
+    Future<Future<String>> runIt(SoloContext<int, int> ctx) async =>
+        sync(16).value;
+    final kept = runIt;
+    return enqueue<int, Future<String>>(kept);
+  }
+
   var flag = true;
   late Future<Future<String>> other;
 }
@@ -1488,6 +1548,9 @@ $_syncer
       '[[fail()]].value;',
       'async =>\n      [[sync(8)]]',
       'async =>\n      [[sync(9)]]',
+      '(c) async => [[sync(10)]]',
+      '(c) async => [[sync(11)]]',
+      '[[load<T>(x)]].value',
     ],
   );
 

@@ -1758,60 +1758,112 @@ class _MethodFinder extends RecursiveAstVisitor<void> {
 
 /// Whether the value of the job [function] makes, a function or a method,
 /// leaves the queue unwaited by any job of it: every place gives [function]
-/// to `enqueue`, or to `child` of a context whose every start, `ctx.run(kid)`,
-/// is returned right there by such a function whose value is a future too.
+/// to `enqueue`, or to `child` of a context written right in a start of it,
+/// `ctx.run(ctx.child(step))` with nothing else given to `run`, which such a
+/// function whose value is a future too returns, through `await` and the
+/// branches of a condition. A child held in a name may be read again, and
+/// what `run` is given besides may wait for its value.
 bool valueLeavesTheQueue(AstNode function) => _valueLeaves(function, {});
 
-bool _valueLeaves(AstNode function, Set<AstNode> seen) {
-  if (!seen.add(function)) return false;
+bool _valueLeaves(AstNode function, Set<AstNode> path) {
+  if (path.contains(function)) return false;
   final given = _placesGiven(function);
   if (given == null || given.isEmpty) return false;
-  for (final place in given) {
-    final call = _callTaking(place);
-    if (call == null || !_takesBody(call)) return false;
-    final name = call.methodName.name;
-    if (name == 'enqueue') continue;
-    if (name != 'child') return false;
-    final starts = _startsOf(call);
-    if (starts == null || starts.isEmpty) return false;
-    for (final start in starts) {
-      if (start.queued || start.call.methodName.name != 'run') return false;
-      final outer = _outerParentheses(start.call);
-      final body = outer.thisOrAncestorOfType<FunctionBody>();
+  path.add(function);
+  try {
+    for (final place in given) {
+      final call = _callTaking(place);
+      if (call == null || !_takesBody(call)) return false;
+      final name = call.methodName.name;
+      if (name == 'enqueue') continue;
+      if (name != 'child') return false;
+      final run = _outerParentheses(call).parent?.parent;
+      if (run is! MethodInvocation ||
+          run.methodName.name != 'run' ||
+          run.argumentList.arguments.length != 1 ||
+          !identical(
+            firstPositional(run.argumentList)?.unParenthesized,
+            call,
+          ) ||
+          contextNamed(run.realTarget?.unParenthesized) == null) {
+        return false;
+      }
+      final body = run.thisOrAncestorOfType<FunctionBody>();
       final around = body?.parent;
       if (body == null ||
           around == null ||
-          !returnedValues(body).any((value) => identical(value, outer)) ||
+          !_returnedLeaves(body).any((value) => identical(value, run)) ||
           !_valueIsAFuture(around) ||
-          !_valueLeaves(around, seen)) {
+          !_valueLeaves(around, path)) {
         return false;
       }
     }
+    return true;
+  } finally {
+    path.remove(function);
   }
-  return true;
+}
+
+/// The values [body] returns, through parentheses, the branches of a
+/// condition and, in an async body, `await`.
+Iterable<Expression> _returnedLeaves(FunctionBody body) sync* {
+  Iterable<Expression> leaves(Expression value) sync* {
+    final node = value.unParenthesized;
+    if (node is ConditionalExpression) {
+      yield* leaves(node.thenExpression);
+      yield* leaves(node.elseExpression);
+    } else if (node is AwaitExpression && body.isAsynchronous) {
+      yield* leaves(node.expression);
+    } else {
+      yield node;
+    }
+  }
+
+  for (final value in returnedValues(body)) {
+    yield* leaves(value);
+  }
 }
 
 /// The expressions [function] is given as: a literal itself, every read of
 /// the local name it is kept under, every use of a method's name; `null`
 /// where a place is not followed.
 List<Expression>? _placesGiven(AstNode function) {
+  final List<Expression> first;
   if (function is FunctionExpression) {
-    final kept = _keptName(function);
-    if (kept == null) return [_outerParentheses(function)];
-    final given = [for (final read in _readsOf(kept, function)) _asGiven(read)];
-    return given.any((place) => _keptName(place) != null) ? null : given;
-  }
-  if (function is! MethodDeclaration) return null;
-  final element = function.declaredFragment?.element.baseElement;
-  if (element == null) return null;
-  final uses = _References(element);
-  function.root.accept(uses);
-  if (uses.found.any(
-    (use) => _ofAnotherObject(use) || _fromAnotherDeclaration(use, function),
-  )) {
+    first = [_outerParentheses(function)];
+  } else if (function is MethodDeclaration) {
+    final element = function.declaredFragment?.element.baseElement;
+    if (element == null) return null;
+    final uses = _References(element);
+    function.root.accept(uses);
+    if (uses.found.any(
+      (use) => _ofAnotherObject(use) || _fromAnotherDeclaration(use, function),
+    )) {
+      return null;
+    }
+    first = [for (final use in uses.found) _asGiven(_wholeName(use))];
+  } else {
     return null;
   }
-  return [for (final use in uses.found) _asGiven(_wholeName(use))];
+  // A place that keeps the function under a local name gives it through
+  // every read of that name, `final kept = step;`.
+  final places = <Expression>[];
+  final names = <Element>{};
+  final pending = [...first];
+  while (pending.isNotEmpty) {
+    final place = pending.removeLast();
+    final kept = _keptName(place);
+    if (kept == null) {
+      places.add(place);
+    } else if (kept is! LocalFunctionElement && kept is! LocalVariableElement) {
+      return null;
+    } else if (names.add(kept)) {
+      final reads = _readsOf(kept, place);
+      if (reads.isEmpty) return null;
+      pending.addAll(reads.map(_asGiven));
+    }
+  }
+  return places;
 }
 
 /// Whether the value of the job of [function] is a future: it returns a
