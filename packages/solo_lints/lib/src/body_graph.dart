@@ -198,7 +198,9 @@ final class _BodyGraph {
     final runs = <GraphRun>[];
     for (final use in uses.found) {
       bodyGraphSteps++;
-      if (_ofAnotherObject(use)) return null;
+      if (_ofAnotherObject(use) || _fromAnotherDeclaration(use, method)) {
+        return null;
+      }
       // Each place as that of a literal written there: a name held in a
       // variable may be given anywhere, so it runs nowhere known.
       final places = _classify(_asGiven(_wholeName(use)), method, named: true);

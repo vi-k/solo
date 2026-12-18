@@ -1,5 +1,9 @@
 ## Unreleased
 
+- `await_own_queue` leaves alone an inherited method a subclass gives by its
+  plain name, `enqueue(step)`: it runs with `this` of the subclass, where what
+  it calls may be overridden, as with `super.step`. Before, the rule read the
+  methods of the base class and reported a deadlock an override did not have.
 - `await_own_queue` sees the lane of a child or a `job(...)` that a local
   function starts on the context every call of it gives, `launch(ctx)` in the
   body that makes the job, by its name or another local name it is kept under.

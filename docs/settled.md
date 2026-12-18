@@ -1106,7 +1106,10 @@ and the rule, which reads the ones of the base class, reported a deadlock on a
 job that an override queues on another controller. A miss is cheaper than a
 false report of a rule that is on by default. The owner's decision.
 (2026-12-15; review of the lints, round 2, finding 2, and round 3, finding 6;
-task 7.)
+task 7.) The same holds for an inherited method given by its plain name,
+`enqueue(step)` or `ctx.child(step)` in a subclass of the file: it runs with
+`this` of that subclass too. (2026-12-18; task 47, round 5, finding 2; task
+50.)
 
 **198. A wait counts for the own queue only where the file proves it.** A body
 runs on the controller where it is written right there as the argument of

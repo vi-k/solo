@@ -1409,11 +1409,7 @@ QueuedBody? _queuedByEveryPlace(MethodDeclaration method, Element ctx) {
   final places = <QueuedBody>[];
   for (final use in uses.found) {
     if (_ofAnotherObject(use)) return null;
-    // A static method given from another class is queued there.
-    if (method.isStatic &&
-        _declarationInUnit(use) != _declarationInUnit(method)) {
-      return null;
-    }
+    if (_fromAnotherDeclaration(use, method)) return null;
     final here = _queuedAt(_wholeName(use), ctx);
     if (here == null) return null;
     places.add(here);
@@ -1424,6 +1420,13 @@ QueuedBody? _queuedByEveryPlace(MethodDeclaration method, Element ctx) {
     return lanes.length == 1 ? lanes.single : null;
   });
 }
+
+/// Whether [use] names [method] in another declaration of the unit: a static
+/// method given from another class is queued there, and an inherited one runs
+/// with `this` of the class that gives it, where what it calls on `this` may
+/// be overridden.
+bool _fromAnotherDeclaration(SimpleIdentifier use, MethodDeclaration method) =>
+    _declarationInUnit(use) != _declarationInUnit(method);
 
 /// Whether [use] names the method on another object: `other._read` runs
 /// with `other` for `this`, and what `super.step` calls may be overridden.

@@ -1349,6 +1349,52 @@ class Derived extends Base {
 }
 ''', []);
 
+  // An inherited body given by its name is not followed either: it runs with
+  // `this` of the class that gives it, where what it calls may be overridden,
+  // given right there, to a child or through a local function. The class that
+  // declares the method and gives it is followed. Task 50 of the tracker.
+  Future<void> test_inherited_body_given_by_its_name() => assertAt(
+    '''
+import 'package:solo/solo.dart';
+
+class Base extends Solo<int> {
+  Base() : super(0);
+
+  Job<int> sync() => enqueue<int, int>((ctx) async => 1);
+
+  Future<int> step(SoloContext<int, int> ctx) async => sync().value;
+
+  Future<int> own(SoloContext<int, int> ctx) async => sync().value;
+
+  Job<int> mine() => enqueue<int, int>(own);
+
+  Future<int> lone(SoloContext<int, int> ctx) async => sync().value;
+}
+
+class Derived extends Base {
+  final other = Base();
+
+  @override
+  Job<int> sync() => other.sync();
+
+  Job<int> given() => enqueue<int, int>(step);
+
+  Job<int> alone() => enqueue<int, int>(lone);
+
+  Job<int> child() => enqueue<int, int>((ctx) async {
+    return ctx.run(ctx.child<int>(step));
+  });
+
+  Job<int> local() {
+    Future<int> runStep(SoloContext<int, int> ctx) =>
+        ctx.run(ctx.child<int>(step));
+    return enqueue<int, int>(runStep);
+  }
+}
+''',
+    ['async => [[sync()]].value;\n\n  Job<int> mine'],
+  );
+
   // A check of `isClosed` does not quiet the rule: while the queue drains, a
   // job taken before, `close()` and `cancelAll()` still wait for the running
   // job.
