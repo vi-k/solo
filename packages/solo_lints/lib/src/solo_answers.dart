@@ -4,6 +4,7 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:async_job_lints/plugin_api.dart';
 
 import 'context.dart';
+import 'rules/ignore_failure_hides_bugs.dart';
 
 /// What the rules of async_job_lints ask about solo.
 final class SoloAnswers extends PluginOnTop {
@@ -41,6 +42,33 @@ final class SoloAnswers extends PluginOnTop {
     if (!awaited || nobodyWaitsAt(waited)) return false;
     return _silences(waited, {}, site: waited, inText: _readInText(waited)) ||
         _handsBack(waited, {});
+  }
+
+  /// `ignore_failure_hides_bugs` reports `ignoreFailure()` on the job of
+  /// [dropped], `job.done`, where the job names the errors it expects, as that
+  /// rule follows it: a method or a function that returns it, `enqueue` or
+  /// `job` with `isExpectedError`, `add` of such an accumulator.
+  ///
+  /// The rule is asked within the unit of [dropped]: a job made in another
+  /// part of its library is not followed.
+  @override
+  bool reportsIgnoreFailure(Expression dropped) {
+    final job = switch (dropped.unParenthesized) {
+      PropertyAccess(:final realTarget, :final propertyName)
+          when propertyName.name == 'done' =>
+        realTarget,
+      _ => null,
+    };
+    final unit = dropped.root;
+    final library = unit is CompilationUnit
+        ? unit.declaredFragment?.element
+        : null;
+    if (job == null || library == null) return false;
+    return hidesBugsWhenIgnored(
+      job,
+      typeSystem: library.typeSystem,
+      units: [unit as CompilationUnit],
+    );
   }
 
   /// A wait for the own queue, the own lane or the own pool, as

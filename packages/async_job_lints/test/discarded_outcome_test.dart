@@ -664,6 +664,53 @@ Future<void> body(DeskContext ctx) async {
     ]);
   }
 
+  // Where the plugin on top reports `ignoreFailure()` on the job, the advice
+  // leaves the call out, the wait too where a wait never ends; a chain is
+  // asked about by the future it goes on from as well. Task 48 of the
+  // tracker.
+  Future<void> test_no_ignore_failure_advised() async {
+    const code =
+        '''
+$deskApi
+Future<void> body(DeskContext ctx) async {
+  kept().done;
+  ownKept().done;
+  kept().done.whenComplete(() {});
+  other().done;
+  ctx.join(() => kept().done);
+}
+''';
+    await assertDiagnostics(code, [
+      lint(
+        code.indexOf('kept().done;') + 7,
+        4,
+        correctionContains: "or don't read 'done', so that",
+      ),
+      lint(
+        code.indexOf('ownKept().done;') + 10,
+        4,
+        correctionContains:
+            "Don't read 'done', so that the failure goes its "
+            'route; a wait',
+      ),
+      lint(
+        code.indexOf('kept().done.whenComplete'),
+        'kept().done.whenComplete(() {})'.length,
+        correctionContains: "or don't read 'done', so that",
+      ),
+      lint(
+        code.indexOf('other().done;') + 8,
+        4,
+        correctionContains: "or call 'ignoreFailure()'",
+      ),
+      lint(
+        code.indexOf('ctx.join(() => kept().done)'),
+        'ctx.join(() => kept().done)'.length,
+        correctionContains: "or don't read 'done', so that",
+      ),
+    ]);
+  }
+
   // A done a body returns, and one in a body that does not name its context,
   // are asked about too, as awaited when returned, and so is a done the
   // action of a waiting call written right there returns. A done any other
@@ -806,8 +853,10 @@ Future<void> named(DeskContext ctx) async {
     expect(onTop.questionsIn(result.unit), [
       'silencesOutcome(own().done, awaited: false) -> false',
       'waitNeverEnds(own().done) -> true',
+      'reportsIgnoreFailure(own().done) -> false',
       'silencesOutcome(other().done, awaited: false) -> false',
       'waitNeverEnds(other().done) -> false',
+      'reportsIgnoreFailure(other().done) -> false',
     ]);
   }
 
@@ -829,6 +878,9 @@ Future<void> body(DeskContext ctx) async {
       'waitNeverEnds($chain.whenComplete(() {})) -> false',
       'waitNeverEnds($chain) -> false',
       'waitNeverEnds(other().done) -> false',
+      'reportsIgnoreFailure($chain.whenComplete(() {})) -> false',
+      'reportsIgnoreFailure($chain) -> false',
+      'reportsIgnoreFailure(other().done) -> false',
     ]);
   }
 
@@ -853,8 +905,10 @@ Future<void> named(DeskContext ctx) async {
       'silencesOutcome(own().done, awaited: true) -> true',
       'silencesOutcome(other().done, awaited: true) -> false',
       'waitNeverEnds(other().done) -> false',
+      'reportsIgnoreFailure(other().done) -> false',
       'silencesOutcome(later().done, awaited: true) -> false',
       'waitNeverEnds(later().done) -> false',
+      'reportsIgnoreFailure(later().done) -> false',
     ]);
   }
 
@@ -891,12 +945,16 @@ Future<void> named(DeskContext ctx) async {
       'silencesOutcome(own().done, awaited: true) -> true',
       'silencesOutcome(other().done, awaited: false) -> false',
       'waitNeverEnds(other().done) -> false',
+      'reportsIgnoreFailure(other().done) -> false',
       'silencesOutcome(other().done, awaited: true) -> false',
       'waitNeverEnds(other().done) -> false',
+      'reportsIgnoreFailure(other().done) -> false',
       'silencesOutcome(later().done, awaited: true) -> false',
       'waitNeverEnds(later().done) -> false',
+      'reportsIgnoreFailure(later().done) -> false',
       'silencesWait(own().done, awaited: false) -> false',
       'waitNeverEnds(own().done) -> true',
+      'reportsIgnoreFailure(own().done) -> false',
     ]);
   }
 }

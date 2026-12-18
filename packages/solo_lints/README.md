@@ -285,9 +285,10 @@ with `isExpectedError`, or from the `add` of a `collect` or `accumulate` field
 with one, also through a method or function of the same library whose body is
 `=>` or a single `return`, when nobody uses the job afterwards: the call
 itself, or a cascade whose value is dropped, as the `onPressed` of a button is.
-The page of common mistakes has no section for this one. It is a lint rather
-than a warning because a job whose outcome nobody needs, with the reporting
-left to the hooks, may call `ignoreFailure()` on purpose: see
+On such a job `discarded_outcome` does not advise `ignoreFailure()` either. The
+page of common mistakes has no section for this one. It is a lint rather than a
+warning because a job whose outcome nobody needs, with the reporting left to
+the hooks, may call `ignoreFailure()` on purpose: see
 [Answering for every failure](https://github.com/vi-k/solo/blob/main/packages/solo/doc/mistakes.md#answering-for-every-failure).
 
 ### stale_emit

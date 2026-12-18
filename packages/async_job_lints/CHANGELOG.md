@@ -10,6 +10,12 @@
   reports in such a body all the same, asks the plugin on top there as in one
   that names its context `_`.
 - `discarded_outcome` asks the plugin on top a new question,
+  `PluginOnTop.reportsIgnoreFailure`, about each outcome it reports, `false` by
+  default, and of a waiting call about the one value its action written right
+  there returns too. Where the answer is `true`, it does not advise
+  `ignoreFailure()`, with codes of its own: the plugin reports the call on that
+  job.
+- `discarded_outcome` asks the plugin on top a new question,
   `PluginOnTop.waitNeverEnds`, about each outcome it reports, `false` by
   default. Where the answer is `true`, it advises to leave `done` unread or to
   call `ignoreFailure()`, with a code of its own: a wait for the job there may

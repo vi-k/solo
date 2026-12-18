@@ -747,6 +747,67 @@ final class Desk extends Solo<int> {
     ]);
   }
 
+  // A job that names its expected errors: ignore_failure_hides_bugs reports
+  // `ignoreFailure()` on it, so the advice leaves the call out, the wait too
+  // in the own queue. A held job and a predicate that may be null are not
+  // followed by that rule, and keep the call in the advice. Task 48 of the
+  // tracker.
+  Future<void> test_no_ignore_failure_advised_on_expected_errors() async {
+    const code = '''
+import 'package:solo/solo.dart';
+
+final class Desk extends Solo<int> {
+  Desk() : super(0);
+
+  late final Desk other;
+
+  bool Function(Object)? maybe;
+
+  Job<void> save() => enqueue<int, void>(
+    (ctx) async {},
+    isExpectedError: (e) => e is FormatException,
+  );
+
+  Job<void> plain() => enqueue<int, void>((ctx) async {}, isExpectedError: maybe);
+
+  Job<void> dropped() => enqueue<int, void>((ctx) async {
+    save().done;
+    other.save().done;
+    plain().done;
+    final held = other.save();
+    held.done;
+    ctx.join(() => other.save().done);
+  });
+
+  void outside() {
+    other.save().done;
+  }
+}
+''';
+    const noWait = "Don't read 'done', so that the failure goes its route; a";
+    const kept = "or don't read 'done'";
+    const call = "or call 'ignoreFailure()'";
+    await assertDiagnostics(code, [
+      for (final (at, advice) in [
+        ('save().done;\n    other', noWait),
+        ('other.save().done;\n    plain', kept),
+        ('plain().done;', call),
+        ('held.done;', call),
+        ('other.save().done;\n  }', kept),
+      ])
+        lint(
+          code.indexOf(at) + at.indexOf('done'),
+          4,
+          correctionContains: advice,
+        ),
+      lint(
+        code.indexOf('ctx.join(() => other.save().done)'),
+        'ctx.join(() => other.save().done)'.length,
+        correctionContains: kept,
+      ),
+    ]);
+  }
+
   // A condition waited for, held in a final variable, handed back by a
   // cleanup or picking an action: await_own_queue reports a branch of it,
   // so this rule keeps quiet. Task 34 of the tracker.

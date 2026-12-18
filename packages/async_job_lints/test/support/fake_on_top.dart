@@ -12,10 +12,17 @@ final class FakeOnTop extends PluginOnTop {
   bool silencesWait(Expression waited, {required bool awaited}) =>
       awaited && waited.toSource().startsWith('own()');
 
-  /// A wait for `own()` never ends.
+  /// A wait for `own()` and for `ownKept()` never ends.
   @override
   bool waitNeverEnds(Expression dropped) =>
-      dropped.toSource().startsWith('own()');
+      dropped.toSource().startsWith('own()') ||
+      dropped.toSource().startsWith('ownKept()');
+
+  /// `ignoreFailure()` on `kept()` and on `ownKept()` is reported.
+  @override
+  bool reportsIgnoreFailure(Expression dropped) =>
+      dropped.toSource().startsWith('kept()') ||
+      dropped.toSource().startsWith('ownKept()');
 
   /// `tick()`, `level` and `tock` of `DeskContext`.
   @override
@@ -81,6 +88,13 @@ final class RecordingOnTop extends PluginOnTop {
   );
 
   @override
+  bool reportsIgnoreFailure(Expression dropped) => _note(
+    dropped,
+    'reportsIgnoreFailure(${dropped.toSource()})',
+    const FakeOnTop().reportsIgnoreFailure(dropped),
+  );
+
+  @override
   bool isCheckpoint(Element member, DartType context) =>
       const FakeOnTop().isCheckpoint(member, context);
 
@@ -123,6 +137,10 @@ Job<int> own() => Job<int>((ctx) => ctx.join(commit));
 Job<int> other() => Job<int>((ctx) => ctx.join(commit));
 
 Job<int> later() => Job<int>((ctx) => ctx.join(commit));
+
+Job<int> kept() => Job<int>((ctx) => ctx.join(commit));
+
+Job<int> ownKept() => Job<int>((ctx) => ctx.join(commit));
 
 ChildJob<int> queued() => Job.deferred<int>((ctx) => ctx.join(commit));
 ''';

@@ -69,6 +69,18 @@ base class PluginOnTop {
   /// made from another, `job.done.whenComplete(...)`, it asks about both.
   bool waitNeverEnds(Expression dropped) => false;
 
+  /// Whether the plugin reports `ignoreFailure()` called on the job whose
+  /// outcome [dropped] is, a future of it: on a job that names the errors it
+  /// expects, say, where the call hides its bugs too.
+  ///
+  /// `discarded_outcome` asks about each outcome it reports, after
+  /// [waitNeverEnds], to leave `ignoreFailure()` out of its advice: `true`
+  /// makes it advise to read the outcome or to leave `done` unread. Of a
+  /// future made from another, `job.done.whenComplete(...)`, it asks about
+  /// both, and of a waiting call, `ctx.join(() => job.done)`, about the one
+  /// value its action written right there returns as well.
+  bool reportsIgnoreFailure(Expression dropped) => false;
+
   /// Whether [member] of a context typed [context] throws the job's
   /// `Cancelled` once the job has accepted one, as `check` and `join` of
   /// `JobContext` do, which the rules know.

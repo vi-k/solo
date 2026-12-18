@@ -5,6 +5,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
+import 'package:analyzer/dart/element/type_system.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:async_job_lints/plugin_api.dart';
 
@@ -66,7 +67,10 @@ class _Visitor extends SimpleAstVisitor<void> {
       final cascade = node.thisOrAncestorOfType<CascadeExpression>();
       if (cascade == null || !_dropped(cascade)) return;
     }
-    final owner = _Reduction(context).ownerOf(job);
+    final owner = _Reduction(
+      context.typeSystem,
+      context.allUnits.map((unit) => unit.unit),
+    ).ownerOf(job);
     if (owner == null) return;
     rule.reportAtNode(node.methodName, arguments: [owner]);
   }
@@ -95,16 +99,29 @@ bool _dropped(CascadeExpression cascade) {
   return type is VoidType;
 }
 
+/// Whether `ignore_failure_hides_bugs` reports `ignoreFailure()` on [job]
+/// called right there and dropped, `job.ignoreFailure();`: [job] reduces to a
+/// job that names its expected errors, as the rule follows it through the
+/// methods and the functions of [units].
+bool hidesBugsWhenIgnored(
+  Expression job, {
+  required TypeSystem typeSystem,
+  required Iterable<CompilationUnit> units,
+}) => _Reduction(typeSystem, units).ownerOf(job) != null;
+
 /// Follows the expression of a job to the call that makes it, within the
 /// library under analysis.
 class _Reduction {
-  final RuleContext context;
+  final TypeSystem typeSystem;
+
+  /// The units of the library under analysis.
+  final Iterable<CompilationUnit> units;
 
   /// The methods and functions this reduction has gone through, against
   /// recursion.
   final Set<Element> _seen = {};
 
-  _Reduction(this.context);
+  _Reduction(this.typeSystem, this.units);
 
   /// The name for the predicate of [job]: the method or function nearest to
   /// [job] the reduction goes through, otherwise the call that takes
@@ -175,15 +192,15 @@ class _Reduction {
   /// do not count.
   bool _names(MethodInvocation call) {
     final type = namedValue(call.argumentList, 'isExpectedError')?.staticType;
-    return type != null && context.typeSystem.isNonNullable(type);
+    return type != null && typeSystem.isNonNullable(type);
   }
 
   /// The declaration of [element] in the library under analysis, if it is
   /// there: the analyzer gives a rule no bodies of other libraries.
   AstNode? _declarationOf(Element element) {
     final finder = _DeclarationFinder(element);
-    for (final unit in context.allUnits) {
-      unit.unit.accept(finder);
+    for (final unit in units) {
+      unit.accept(finder);
       if (finder.found != null) return finder.found;
     }
     return null;

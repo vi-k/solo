@@ -39,6 +39,33 @@ class DiscardedOutcome extends MultiAnalysisRule {
     uniqueName: 'LintCode.discarded_outcome_no_wait',
   );
 
+  /// The diagnostic for an outcome of a job on which the plugin on top
+  /// reports `ignoreFailure()`, as [PluginOnTop.reportsIgnoreFailure] tells:
+  /// it does not advise the call.
+  static const LintCode keptCode = LintCode(
+    'discarded_outcome',
+    "The outcome is dropped here, and reading 'done' took the failure off its "
+        'route: nothing answers for a failure of this job.',
+    correctionMessage:
+        "Read the outcome, await 'value' to have the failure thrown, or don't "
+        "read 'done', so that the failure goes its route.",
+    severity: DiagnosticSeverity.WARNING,
+    uniqueName: 'LintCode.discarded_outcome_kept',
+  );
+
+  /// [noWaitCode] for a job on which the plugin on top reports
+  /// `ignoreFailure()`: it advises neither a wait nor the call.
+  static const LintCode noWaitKeptCode = LintCode(
+    'discarded_outcome',
+    "The outcome is dropped here, and reading 'done' took the failure off its "
+        'route: nothing answers for a failure of this job.',
+    correctionMessage:
+        "Don't read 'done', so that the failure goes its route; a wait for the "
+        'job here may never end.',
+    severity: DiagnosticSeverity.WARNING,
+    uniqueName: 'LintCode.discarded_outcome_no_wait_kept',
+  );
+
   /// Creates the rule.
   ///
   /// A wait in a job body that [onTop] silences is left alone.
@@ -54,7 +81,12 @@ class DiscardedOutcome extends MultiAnalysisRule {
   final PluginOnTop onTop;
 
   @override
-  List<DiagnosticCode> get diagnosticCodes => const [code, noWaitCode];
+  List<DiagnosticCode> get diagnosticCodes => const [
+    code,
+    noWaitCode,
+    keptCode,
+    noWaitKeptCode,
+  ];
 
   @override
   void registerNodeProcessors(
@@ -197,25 +229,63 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (_keptByThen(dropped)) return;
     final job = _jobOf(dropped);
     if (job != null && _answeredNearby(job, dropped)) return;
+    final onTop = rule.onTop;
+    final noWait = _askedOfChain(dropped, onTop.waitNeverEnds);
+    final kept = _askedOfChain(
+      dropped,
+      onTop.reportsIgnoreFailure,
+      intoActions: true,
+    );
     rule.reportAtNode(
       _doneName(dropped) ?? dropped,
-      diagnosticCode: _waitNeverEnds(dropped)
-          ? DiscardedOutcome.noWaitCode
-          : DiscardedOutcome.code,
+      diagnosticCode: switch ((noWait, kept)) {
+        (true, true) => DiscardedOutcome.noWaitKeptCode,
+        (true, false) => DiscardedOutcome.noWaitCode,
+        (false, true) => DiscardedOutcome.keptCode,
+        (false, false) => DiscardedOutcome.code,
+      },
     );
   }
 
-  /// Whether the plugin on top names a wait for [dropped], or for a future of
-  /// an outcome it goes on from, `job.done` of `job.done.whenComplete(...)`:
-  /// who waits for the one waits for the other.
-  bool _waitNeverEnds(Expression dropped) {
+  /// Whether the plugin on top answers [question] with `true` about
+  /// [dropped], or about a future of an outcome it goes on from, `job.done`
+  /// of `job.done.whenComplete(...)`: who waits for the one waits for the
+  /// other, and both are of the same job.
+  ///
+  /// With [intoActions], of a waiting call it asks also about the one value
+  /// its action written right there returns, `job.done` of
+  /// `ctx.join(() => job.done)`, and goes on from that: the call hands back
+  /// the outcome of that job.
+  static bool _askedOfChain(
+    Expression dropped,
+    bool Function(Expression future) question, {
+    bool intoActions = false,
+  }) {
     var future = dropped;
     while (true) {
-      if (rule.onTop.waitNeverEnds(future)) return true;
+      if (question(future)) return true;
       final from = future is MethodInvocation ? future.realTarget : null;
-      if (from == null || !_isOutcomeFuture(from.staticType)) return false;
-      future = from.unParenthesized;
+      if (from != null && _isOutcomeFuture(from.staticType)) {
+        future = from.unParenthesized;
+        continue;
+      }
+      final returned = intoActions ? _returnedByAction(future) : null;
+      if (returned == null) return false;
+      future = returned;
     }
+  }
+
+  /// The one value the action written right there of the waiting call
+  /// [node] returns, `job.done` of `ctx.join(() => job.done)`.
+  static Expression? _returnedByAction(Expression node) {
+    if (node is! MethodInvocation) return null;
+    final ctx = contextNamed(node.realTarget);
+    if (ctx == null || !callsOn(node, ctx, waitingCalls)) return null;
+    final argument = firstPositional(node.argumentList);
+    final action = argument == null ? null : functionOf(argument);
+    if (action == null) return null;
+    final values = returnedValues(action.body);
+    return values.length == 1 ? values.single.unParenthesized : null;
   }
 
   /// Whether [dropped] is `then` on a future of an outcome whose callback
@@ -269,16 +339,8 @@ class _Visitor extends SimpleAstVisitor<void> {
   static Element? _jobOf(Expression dropped) {
     final direct = _receiverOfDone(dropped);
     if (direct != null) return direct;
-    if (dropped is! MethodInvocation) return null;
-    final ctx = contextNamed(dropped.realTarget);
-    if (ctx == null || !callsOn(dropped, ctx, waitingCalls)) return null;
-    final argument = firstPositional(dropped.argumentList);
-    final action = argument == null ? null : functionOf(argument);
-    if (action == null) return null;
-    final values = returnedValues(action.body);
-    return values.length == 1
-        ? _receiverOfDone(values.single.unParenthesized)
-        : null;
+    final returned = _returnedByAction(dropped);
+    return returned == null ? null : _receiverOfDone(returned);
   }
 
   /// The local variable or parameter [node] reads `done` of.
