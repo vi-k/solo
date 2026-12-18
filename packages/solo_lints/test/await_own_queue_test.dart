@@ -1406,7 +1406,8 @@ class Derived extends Base {
   // a branch of a condition. A body of a plain value still waits for the
   // future it returns, and so does a child or an action, whose value its
   // parent may wait for; a `Future<Never>` is a future of any value, and a
-  // type parameter is taken by its bound. Task 51 of the tracker.
+  // type parameter may stand for `Never`, whatever its bound. Task 51 of the
+  // tracker.
   Future<void> test_returned_future_as_the_value() => assertAt(
     '''
 $_syncer
@@ -1496,6 +1497,14 @@ $_syncer
   Job<Future<T>> ordered<T extends Comparable<T>>(T x) =>
       enqueue<int, Future<T>>((ctx) async => load<T>(x).value);
 
+  Job<Object> object() => enqueue<int, Object>((ctx) async => 0);
+
+  Job<Future<Object>> asObject() =>
+      enqueue<int, Future<Object>>((ctx) async => object().value);
+
+  Job<Future<T?>> maybe<T>(T x) =>
+      enqueue<int, Future<T?>>((ctx) async => load<T?>(x).value);
+
   Job<Future<String>> keptName() {
     Future<Future<String>> runIt(SoloContext<int, int> ctx) async =>
         sync(16).value;
@@ -1516,6 +1525,10 @@ $_syncer
       '(c) async => [[sync(10)]]',
       '(c) async => [[sync(11)]]',
       '[[load<T>(x)]].value',
+      '[[load<T>(x)]]',
+      '[[load<T>(x)]]',
+      '[[object()]].value',
+      '[[load<T?>(x)]]',
     ],
   );
 

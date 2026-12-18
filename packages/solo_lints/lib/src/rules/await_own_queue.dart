@@ -177,39 +177,32 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   /// Whether a value of [type] may be a [waited] future at run time: its
   /// type is one, `Future<Never>` included, or a type above it says
-  /// nothing, `Future<Object>` or `dynamic`. A type parameter is taken by
-  /// its bound: `Future<T>` may be one, `List<T>` and `Future<T>` of
-  /// `T extends num` may not.
+  /// nothing, `Future<Object>` or `dynamic`. A type parameter may stand for
+  /// `Never`, whatever its bound, so `Future<T>` may be one, and `List<T>`
+  /// may not.
   bool _mayBe(DartType? type, DartType waited) {
     if (type == null || type is DynamicType) return true;
-    final upper = _upper(type, {});
+    final lowest = _lowest(type);
     final types = context.typeSystem;
-    return types.isSubtypeOf(upper, waited) || types.isSubtypeOf(waited, upper);
+    return types.isSubtypeOf(lowest, waited) ||
+        types.isSubtypeOf(waited, lowest);
   }
 
-  /// [type] with each type parameter in it put by its bound; one met again
-  /// in its own bound, `T extends Comparable<T>`, says nothing.
-  DartType _upper(DartType type, Set<TypeParameterElement> seen) {
-    switch (type) {
-      case TypeParameterType(:final element):
-        if (!seen.add(element)) return context.typeProvider.dynamicType;
-        try {
-          return _upper(type.bound, seen);
-        } finally {
-          seen.remove(element);
-        }
-      case InterfaceType(:final element, :final typeArguments)
-          when typeArguments.isNotEmpty:
-        return element.instantiate(
-          typeArguments: [
-            for (final argument in typeArguments) _upper(argument, seen),
-          ],
-          nullabilitySuffix: type.nullabilitySuffix,
-        );
-      default:
-        return type;
-    }
-  }
+  /// [type] with each type parameter in it, `T` or `T?`, put as `Never`,
+  /// the lowest type it may stand for. The bounds are not read: that is
+  /// linear in [type], however the bounds nest.
+  DartType _lowest(DartType type) => switch (type) {
+    TypeParameterType() => context.typeProvider.neverType,
+    InterfaceType(:final element, :final typeArguments)
+        when typeArguments.isNotEmpty =>
+      element.instantiate(
+        typeArguments: [
+          for (final argument in typeArguments) _lowest(argument),
+        ],
+        nullabilitySuffix: type.nullabilitySuffix,
+      ),
+    _ => type,
+  };
 
   static bool _isFuture(DartType? type) =>
       type is InterfaceType && type.isDartAsyncFuture;
