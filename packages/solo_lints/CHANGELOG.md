@@ -2,8 +2,9 @@
 
 - `await_own_queue` sees the lane of a child or a `job(...)` that a local
   function starts on the context every call of it gives, `launch(ctx)` in the
-  body that makes the job. Before, the lane was not known, and the rule kept
-  quiet about a deadlock in the lane.
+  body that makes the job, by its name or another local name it is kept under.
+  Before, the lane was not known, and the rule kept quiet about a deadlock in
+  the lane.
 - `discarded_outcome` does not advise `ignoreFailure()` on a job that
   `ignore_failure_hides_bugs` reports it on, one that names its expected errors
   with `isExpectedError`: the advice is to read the outcome or to leave `done`

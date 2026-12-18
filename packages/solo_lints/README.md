@@ -177,8 +177,9 @@ declared in another file (a superclass there or another part of the library), a
 job from a field or a parameter, a method or a job given to two lanes, the rule
 is quiet. A child, a handler of `each` and a `job(...)` the body's context runs
 are in the lane of that body, also when a local function runs it on a context
-every call of that function gives it, `launch(ctx)`, and a handler of an
-accumulator is in the lane the accumulator is made of. A body that names its
+every call of that function gives it, `launch(ctx)`, by its name or another
+local name it is kept under; a generator's call runs nothing, and a handler of
+an accumulator is in the lane the accumulator is made of. A body that names its
 context `_` is a body all the same; one that assigns to its context,
 `ctx = parent;`, runs in the queue too, but what it gives to that context, a
 cleanup, a child or an action, is not seen, since the name may stand for the

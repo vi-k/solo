@@ -975,6 +975,62 @@ $_twoLanes
 
     return _likes.enqueue<int, void>(step);
   }
+  Job<void> literalOnlyRoundUnknown() => _likes.enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(140).done;
+    });
+    // ignore: unused_element
+    Future<void> launch(SoloContext<int, void> c, int n) async {
+      if (n > 0) return launch(c, n - 1);
+      await c.run(kid);
+    }
+  });
+
+  Job<void> literalAssignedAndCalledUnknown() =>
+      _likes.enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(141).done;
+    });
+    Future<void> launch(SoloContext<int, void> c) async {
+      await c.run(kid);
+    }
+
+    Future<void> Function(SoloContext<int, void>)? pending;
+    await (pending = launch)(_launchCtx ?? ctx);
+    await pending(ctx);
+  });
+
+  Job<void> literalGivenAFieldUnknown() => _likes.enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(142).done;
+    });
+    Future<void> launch(SoloContext<int, void> c) async {
+      await c.run(kid);
+    }
+
+    await launch(ctx);
+    await launch(_launchCtx ?? ctx);
+  });
+
+  Job<void> literalForwardedTwice(bool flag) =>
+      _likes.enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(143).done;
+    });
+    Future<void> launch(SoloContext<int, void> c) async {
+      await c.run(kid);
+    }
+
+    Future<void> forward(SoloContext<int, void> c) async {
+      if (flag) {
+        await launch(c);
+        return;
+      }
+      await launch(c);
+    }
+
+    await forward(ctx);
+  });
 }
 ''';
 
@@ -4429,6 +4485,7 @@ class BodyGraphTest extends RuleTest {
     '[[save(133)]]',
     '[[save(134)]]',
     '[[save(135)]]',
+    '[[save(143)]]',
   ]);
 
   @override
@@ -5051,7 +5108,7 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] post(6)',
     '[[await]] post(10',
     '[[await]] post(12',
-    '[[await]] save(14',
+    '[[await]] save(14)',
     '[[await]] save(25',
     '[[await]] save(27',
     '[[await]] save(30',
@@ -5062,10 +5119,15 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] post(68',
     '[[await]] save(69',
     '[[await]] save(125',
-    '[[await]] launch(_',
+    '[[await]] launch(_launchCtx ?? ctx);\n   ',
     '[[await]] save(130',
     '[[await]] save(136',
     '[[await]] save(137',
+    '[[await]] save(140',
+    '[[await]] save(141',
+    '[[await]] (pending = launch)(_',
+    '[[await]] save(142',
+    '[[await]] launch(_launchCtx ?? ctx);\n  }',
   ]);
 
   Future<void> test_named() => assertAt(_named, ['[[await]] save(11)']);
@@ -5303,6 +5365,9 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     '130).[[done]]',
     '136).[[done]]',
     '137).[[done]]',
+    '140).[[done]]',
+    '141).[[done]]',
+    '142).[[done]]',
   ]);
 
   Future<void> test_named() => assertAt(_named, [
