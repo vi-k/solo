@@ -70,3 +70,9 @@ decision N”.
   back before it could run, `remove()` in a `finally` over the whole body
   (2026-12-17). Such a registration does nothing, and silence at any `remove()`
   would lose the deadlock of a cleanup taken back only on success.
+- Silence of `await_own_queue` on a `Future<Never>` of a job of its queue that
+  a variable or a declared type widens to `Future<X>`, so that the static type
+  hides that an `async` body of a future value waits for it (2026-12-18). The
+  rule takes a returned `Future<X>` for the value by its static type, and
+  telling the widened one would take following names past decision 198 or a
+  report at every returned future.
