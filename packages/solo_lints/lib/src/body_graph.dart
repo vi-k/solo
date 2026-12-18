@@ -728,7 +728,11 @@ final class _BodyGraph {
         ),
       ];
     }
-    if (named && _contextOfBody(function) != null) {
+    // A method called with a context it is handed is not followed: what it
+    // calls on `this` may be overridden where it runs (decision 117).
+    if (named &&
+        function is FunctionExpression &&
+        _contextOfBody(function) != null) {
       final invocation = _invocationOf(given);
       if (invocation != null) {
         final owner = _functionAround(invocation);

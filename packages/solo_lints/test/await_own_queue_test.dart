@@ -1352,7 +1352,8 @@ class Derived extends Base {
   // An inherited body given by its name is not followed either: it runs with
   // `this` of the class that gives it, where what it calls may be overridden,
   // given right there, to a child or through a local function. The class that
-  // declares the method and gives it is followed. Task 50 of the tracker.
+  // declares the method and gives it is followed; one it calls with a context
+  // it is handed is not, as decision 117 says. Task 50 of the tracker.
   Future<void> test_inherited_body_given_by_its_name() => assertAt(
     '''
 import 'package:solo/solo.dart';
@@ -1367,6 +1368,10 @@ class Base extends Solo<int> {
   Future<int> own(SoloContext<int, int> ctx) async => sync().value;
 
   Job<int> mine() => enqueue<int, int>(own);
+
+  Future<int> called(SoloContext<int, int> ctx) async => sync().value;
+
+  Job<int> outer() => enqueue<int, int>((ctx) => called(ctx));
 
   Future<int> lone(SoloContext<int, int> ctx) async => sync().value;
 }
@@ -1658,8 +1663,9 @@ $_syncer
   // A method runs where a literal written in its place would, and where the
   // reading of the queue puts it when the graph does not know the place: a
   // child started in a callback, each place by the one that knows it. A
-  // generator method runs for who listens, and one called in a cleanup runs
-  // there. Task 47 of the tracker.
+  // generator method runs for who listens, and one called with a context it
+  // is handed, here in a cleanup, is not followed (decision 117). Tasks 47 and
+  // 50 of the tracker.
   Future<void> test_method_read_as_a_literal_in_its_place() {
     const code =
         '''
@@ -1720,11 +1726,6 @@ $_syncer
         code.indexOf('await alias') + 'await '.length,
         'alias'.length,
         correctionContains: "Run the job with 'ctx.run'",
-      ),
-      lint(
-        code.indexOf('sync(3)'),
-        'sync(3)'.length,
-        correctionContains: "Don't wait for 'sync' in a cleanup",
       ),
       lint(
         code.indexOf('sync(4)'),
