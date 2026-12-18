@@ -788,6 +788,95 @@ $_twoLanes
 
     return _likes.enqueue<int, void>(step);
   }
+  Job<void> childLaunchedByLocal() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final kid = ctx.child<void>((c) async {
+        await save(120).done;
+      });
+      Future<void> launch(SoloContext<int, void> c) async {
+        await c.run(kid);
+      }
+
+      await launch(ctx);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> jobLaunchedByLocal() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final made = _likes.job<int, void>((c) async {
+        await save(121).done;
+      });
+      Future<void> launch(SoloContext<int, void> c) async {
+        await c.run(made);
+      }
+
+      await launch(ctx);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> launchedInALiteral() => _likes.enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>((c) async {
+      await save(122).done;
+    });
+    Future<void> launch(SoloContext<int, void> c) async {
+      await c.run(kid);
+    }
+
+    await launch(ctx);
+  });
+
+  Job<void> launchKeptUnknown() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final kid = ctx.child<void>((c) async {
+        await save(123).done;
+      });
+      Future<void> launch(SoloContext<int, void> c) async {
+        await c.run(kid);
+      }
+
+      final kept = launch;
+      await kept(ctx);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> launchRecursiveUnknown() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final kid = ctx.child<void>((c) async {
+        await save(124).done;
+      });
+      Future<void> launch(SoloContext<int, void> c, int n) async {
+        if (n > 0) return launch(c, n - 1);
+        await c.run(kid);
+      }
+
+      await launch(ctx, 1);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+  SoloContext<int, void>? _launchCtx;
+
+  Job<void> launchGivenAFieldUnknown() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      _launchCtx = ctx;
+      final kid = ctx.child<void>((c) async {
+        await save(125).done;
+      });
+      Future<void> launch(SoloContext<int, void> c) async {
+        await c.run(kid);
+      }
+
+      await launch(_launchCtx ?? ctx);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
 }
 ''';
 
@@ -4234,6 +4323,9 @@ class BodyGraphTest extends RuleTest {
     '[[save(62)]]',
     '[[save(65)]]',
     '[[save(67)]]',
+    '[[save(120)]]',
+    '[[save(121)]]',
+    '[[save(122)]]',
   ]);
 
   @override
@@ -4866,6 +4958,10 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] post(66',
     '[[await]] post(68',
     '[[await]] save(69',
+    '[[await]] save(123',
+    '[[await]] save(124',
+    '[[await]] save(125',
+    '[[await]] launch(_',
   ]);
 
   Future<void> test_named() => assertAt(_named, ['[[await]] save(11)']);
@@ -5083,14 +5179,14 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
 
   // Task 46.
   Future<void> test_in_lanes() => assertAt(_inLanes, [
-    '21).[[done]]',
+    'post(21).[[done]]',
     'post(2).[[done]]',
     'post(4).[[done]]',
     'post(6).[[done]]',
     '10).[[done]]',
     '12).[[done]]',
     '14).[[done]]',
-    '25).[[done]]',
+    'save(25).[[done]]',
     '27).[[done]]',
     '30).[[done]]',
     '29).[[done]]',
@@ -5099,6 +5195,9 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     '66).[[done]]',
     '68).[[done]]',
     '69).[[done]]',
+    '123).[[done]]',
+    '124).[[done]]',
+    '125).[[done]]',
   ]);
 
   Future<void> test_named() => assertAt(_named, [

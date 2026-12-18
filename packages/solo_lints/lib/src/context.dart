@@ -772,18 +772,72 @@ bool _isReadOfAJob(SimpleIdentifier member) {
 /// makes it: a start on the context of that body, or on the context of a
 /// body that runs in the same job, a child written right there and started
 /// in place, `ctx.run(ctx.child((inner) async { await inner.run(kid); }))`.
-bool _startsInTheJob(_Start start, MethodInvocation made) {
+///
+/// The context of a local function every place of whose name calls it,
+/// giving it a context there, `launch(ctx)`, stands for the contexts given:
+/// the start counts when a start on each of them at its call does. [seen]
+/// holds such functions, so one that calls itself ends the walk.
+bool _startsInTheJob(
+  _Start start,
+  MethodInvocation made, [
+  Set<AstNode>? seen,
+]) {
   if (start.queued) return false;
   final maker = _jobBodyAround(made);
   if (maker == null) return false;
   if (start.ctx == _contextOfBody(maker)) return true;
   var inChain = false;
-  var ctxInChain = false;
+  AstNode? owner;
   for (final body in _bodiesOfTheJob(start.call)) {
     if (identical(body, maker)) inChain = true;
-    if (_contextOfBody(body) == start.ctx) ctxInChain = true;
+    if (_contextOfBody(body) == start.ctx) owner ??= body;
   }
-  return inChain && ctxInChain;
+  if (inChain && owner != null) return true;
+  if (owner is! FunctionExpression) return false;
+  final asked = seen ?? <AstNode>{};
+  if (!asked.add(owner)) return false;
+  final calls = _callsGivingTheContext(owner, start.ctx);
+  return calls != null &&
+      calls.every((call) => _startsInTheJob(call, made, asked));
+}
+
+/// The calls of the local function [body] that give its context [ctx], its
+/// first positional parameter, `launch(ctx)`, each as a start on the context
+/// given there; `null` when a
+/// place of its name does anything else or gives anything but a context.
+List<_Start>? _callsGivingTheContext(FunctionExpression body, Element? ctx) {
+  final declaration = body.parent;
+  final element = declaration is FunctionDeclaration
+      ? declaration.declaredFragment?.element
+      : null;
+  final parameters = body.parameters?.parameters;
+  if (element is! LocalFunctionElement || ctx == null || parameters == null) {
+    return null;
+  }
+  // The context is the first positional parameter, as of a job body.
+  final first = parameters.firstOrNull;
+  if (first == null ||
+      !first.isPositional ||
+      first.declaredFragment?.element != ctx) {
+    return null;
+  }
+  final uses = _References(element);
+  body.root.accept(uses);
+  if (uses.found.isEmpty) return null;
+  final calls = <_Start>[];
+  for (final use in uses.found) {
+    final call = use.parent;
+    if (call is! MethodInvocation || !identical(call.methodName, use)) {
+      return null;
+    }
+    final argument = firstPositional(call.argumentList);
+    final given = argument == null
+        ? null
+        : contextNamed(argument.unParenthesized);
+    if (given == null) return null;
+    calls.add((call: call, ctx: given, queued: false));
+  }
+  return calls;
 }
 
 /// Whether [call] calls a member of solo that takes a job body: `child` or
