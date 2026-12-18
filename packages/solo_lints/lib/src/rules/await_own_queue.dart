@@ -125,7 +125,7 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// A job body written as a method too.
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
-    if (jobContextOfMethod(node, wildcard: true) == null) {
+    if (jobContextOfMethod(node, wildcard: true, assigned: true) == null) {
       return;
     }
     returnedValues(node.body).forEach(_check);

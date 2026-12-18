@@ -1609,6 +1609,85 @@ $_syncer
     ]);
   }
 
+  // A method runs where a literal written in its place would, and where the
+  // reading of the queue puts it when the graph does not know the place: a
+  // child started in a callback, each place by the one that knows it. A
+  // generator method runs for who listens, and one called in a cleanup runs
+  // there. Task 47 of the tracker.
+  Future<void> test_method_read_as_a_literal_in_its_place() {
+    const code =
+        '''
+$_syncer
+  Job<void> later() => enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>(_work);
+    await Future.microtask(() => ctx.run(kid));
+  });
+
+  Future<void> _work(SoloContext<int, int> c) async {
+    final first = sync(1).done;
+    final alias = first;
+    await alias;
+  }
+
+  Job<Stream<int>> listened() {
+    Future<Stream<int>> step(SoloContext<int, int> ctx) async => _items(ctx);
+    return enqueue<int, Stream<int>>(step);
+  }
+
+  Stream<int> _items(SoloContext<int, int> c) async* {
+    await sync(2).done;
+    yield 1;
+  }
+
+  Job<void> tidy() {
+    Future<void> step(SoloContext<int, int> ctx) async {
+      ctx.onDispose(() => _finish(ctx));
+    }
+
+    return enqueue<int, void>(step);
+  }
+
+  Future<void> _finish(SoloContext<int, int> c) async {
+    await sync(3).done;
+  }
+
+  Job<void> deferred() => enqueue<int, void>((ctx) async {
+    final kid = ctx.child<void>(_both);
+    await Future.microtask(() => ctx.run(kid));
+  });
+
+  Job<void> direct() {
+    Future<void> step(SoloContext<int, int> ctx) async {
+      await ctx.run(ctx.child<void>(_both));
+    }
+
+    return enqueue<int, void>(step);
+  }
+
+  Future<void> _both(SoloContext<int, int> c) async {
+    await sync(4).done;
+  }
+}
+''';
+    return assertDiagnostics(code, [
+      lint(
+        code.indexOf('await alias') + 'await '.length,
+        'alias'.length,
+        correctionContains: "Run the job with 'ctx.run'",
+      ),
+      lint(
+        code.indexOf('sync(3)'),
+        'sync(3)'.length,
+        correctionContains: "Don't wait for 'sync' in a cleanup",
+      ),
+      lint(
+        code.indexOf('sync(4)'),
+        'sync(4)'.length,
+        correctionContains: "Run the job with 'ctx.run'",
+      ),
+    ]);
+  }
+
   // An action and a cleanup in parentheses wait all the same: positional and
   // named, one level of parentheses or more. Task 29 of the tracker.
   Future<void> test_parenthesized_action_and_cleanup() => assertAt(

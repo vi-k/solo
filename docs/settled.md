@@ -1121,6 +1121,9 @@ here, a child whose start by the context is seen, the action or cleanup of a
 waiting call that is waited for, a cleanup, a call with the context. A function
 runs in the queue when every place of it does, a cycle of functions when every
 way into it from outside does, and a cycle with no way in runs nowhere known. A
+method given by its name to a place of a body written in such a function runs
+where a body written in its place would, when every place of its name is one
+the reading above takes; the bodies written in that method are not followed. A
 job counts by the place that makes it, a function every way to the waiting one
 goes through, and not by where the group, the condition or the name that holds
 it is written. A wait in a function the file shows nobody waits for, the action

@@ -1031,6 +1031,389 @@ $_twoLanes
 
     await forward(ctx);
   });
+
+  Job<void> handlerMethodInLane() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.each(Stream.fromIterable([1]), _laneHandlerSaves);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _laneHandlerSaves(SoloContext<int, void> c, int event) async {
+    await save(85).done;
+  }
+
+  Job<void> handlerMethodInLaneOtherFree() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.each(Stream.fromIterable([1]), _laneHandlerPosts);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _laneHandlerPosts(SoloContext<int, void> c, int event) async {
+    await post(86).done;
+  }
+
+  Job<void> childMethodInTwoLanesUnknown() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(ctx.child<void>(_twoLaneChild));
+    }
+
+    _posts.enqueue<int, void>(step);
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _twoLaneChild(SoloContext<int, void> c) async {
+    await save(87).done;
+  }
+  Job<void> methodInTwoPlacesUnknown() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(ctx.child<void>(_twoPlaces));
+    }
+
+    _posts.enqueue<int, void>(_twoPlaces);
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _twoPlaces(SoloContext<int, void> c) async {
+    await save(88).done;
+  }
+
+  Job<void> childMethodNeverStartedFree() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final kid = ctx.child<void>(_neverStarted);
+      kid.hashCode;
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _neverStarted(SoloContext<int, void> c) async {
+    await save(89).done;
+  }
+
+  Job<void> literalInChildMethodUnknown() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(ctx.child<void>(_holdsALiteral));
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _holdsALiteral(SoloContext<int, void> c) async {
+    await c.run(c.child<void>((d) async {
+      await save(90).done;
+    }));
+  }
+  Job<void> methodQueuedAndAChild() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(ctx.child<void>(_bothWays));
+    }
+
+    _likes.enqueue<int, void>(_bothWays);
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _bothWays(SoloContext<int, void> c) async {
+    await save(91).done;
+  }
+  Job<void> childStartedByOther() {
+    Future<void> step(SoloContext<int, void> a) async {
+      _posts.enqueue<int, void>((b) async {
+        await b.run(a.child<void>(_startedByB));
+      });
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _startedByB(SoloContext<int, void> c) async {
+    await save(92).done;
+    await post(93).done;
+  }
+
+  SoloContext<int, void>? _parentCtx;
+
+  Job<void> assigningChildMethod() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      _parentCtx = ctx;
+      await ctx.run(ctx.child<void>(_assigns));
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _assigns(SoloContext<int, void> c) async {
+    c = _parentCtx!;
+    await save(94).done;
+  }
+
+  Job<void> inUnstartedChildFree() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final pending = ctx.child<void>((inner) async {
+        await ctx.run(ctx.child<void>(_inUnstarted));
+      });
+      pending.cancel();
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _inUnstarted(SoloContext<int, void> c) async {
+    await save(95).done;
+  }
+
+  Job<void> childOrJobInALane(bool flag) {
+    Future<void> step(SoloContext<int, int> ctx) async {
+      if (flag) {
+        await ctx.run(ctx.child<void>(_childOrJob));
+      } else {
+        await ctx.run(_likes.job<int, void>(_childOrJob));
+      }
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _childOrJob(SoloContext<int, int> c) async {
+    await save(96).done;
+  }
+
+  Job<void> childMethodInAJob() {
+    Future<void> step(SoloContext<int, int> a) async {
+      await a.run(
+        _likes.job<int, void>((b) async {
+          await b.run(b.child<void>(_inJobChild));
+        }),
+      );
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _inJobChild(SoloContext<int, int> c) async {
+    await save(97).done;
+  }
+  Job<void> startedAndReturnedMethod() {
+    Future<Object> step(SoloContext<int, int> ctx) async {
+      final made = _likes.job<int, void>(_returnedJob);
+      ctx.start(made);
+      return made;
+    }
+
+    return _likes.enqueue<int, Object>(step);
+  }
+
+  Future<void> _returnedJob(SoloContext<int, int> c) async {
+    await save(98).done;
+  }
+
+  Job<void> jobInOtherJoinUnknown() {
+    Future<void> step(SoloContext<int, void> a) async {
+      final other = _posts.enqueue<int, void>((b) async {
+        await a.join(() async {
+          await b.run(_likes.job<int, void>(_crossedJob));
+        });
+      });
+      await other.done;
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _crossedJob(SoloContext<int, int> c) async {
+    await post(99).done;
+  }
+  Job<void> namedActionChild() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      Future<void> action() async {
+        await ctx.run(ctx.child<void>(_actionChild));
+      }
+
+      await ctx.join(action);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _actionChild(SoloContext<int, void> c) async {
+    await save(100).done;
+  }
+
+  Job<void> namedActionHandler() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      Future<void> action() async {
+        await ctx.each(Stream.fromIterable([1]), _actionHandler);
+      }
+
+      await ctx.join(action);
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _actionHandler(SoloContext<int, void> c, int event) async {
+    await save(101).done;
+  }
+
+  Job<void> childOfParentInChild() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(
+        ctx.child<void>((inner) async {
+          await ctx.run(ctx.child<void>(_parentsChild));
+        }),
+      );
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _parentsChild(SoloContext<int, void> c) async {
+    await save(102).done;
+  }
+
+  Job<void> assigningReturns() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      _parentCtx = ctx;
+      await ctx.run(ctx.child<void>(_assignsAndReturns));
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _assignsAndReturns(SoloContext<int, void> c) {
+    c = _parentCtx!;
+    return save(103).done;
+  }
+  Job<void> childOfNamedChild() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      Future<void> inner(SoloContext<int, void> c) async {
+        await c.run(ctx.child<void>(_namedChildsChild));
+      }
+
+      await ctx.run(ctx.child<void>(inner));
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _namedChildsChild(SoloContext<int, void> c) async {
+    await save(106).done;
+  }
+
+  Job<void> handlerOfNamedChild() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      Future<void> inner(SoloContext<int, void> c) async {
+        await ctx.each(Stream.fromIterable([1]), _namedChildsHandler);
+      }
+
+      await ctx.run(ctx.child<void>(inner));
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _namedChildsHandler(SoloContext<int, void> c, int e) async {
+    await save(107).done;
+  }
+
+  Job<void> parentJoinInChild() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(
+        ctx.child<void>((inner) async {
+          await ctx.join(() async {
+            await ctx.run(ctx.child<void>(_joinedChild));
+          });
+        }),
+      );
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _joinedChild(SoloContext<int, void> c) async {
+    await save(108).done;
+  }
+
+  Job<void> literalOfNamedChild() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      Future<void> inner(SoloContext<int, void> c) async {
+        await c.run(ctx.child<void>((d) async {
+          await save(109).done;
+        }));
+      }
+
+      await ctx.run(ctx.child<void>(inner));
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> handlerOfParentInChildAction() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(
+        ctx.child<void>((inner) async {
+          await inner.join(() async {
+            await ctx.each(Stream.fromIterable([1]), _parentsHandlerInAction);
+          });
+        }),
+      );
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _parentsHandlerInAction(SoloContext<int, void> c, int e) async {
+    await save(104).done;
+  }
+
+  Job<void> literalChildOfParentInChildAction() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(
+        ctx.child<void>((inner) async {
+          await inner.join(() async {
+            await ctx.run(ctx.child<void>((c) async {
+              await save(105).done;
+            }));
+          });
+        }),
+      );
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Job<void> methodHeldInALocalUnknown() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      final body = _heldMethod;
+      await ctx.run(ctx.child<void>(body));
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _heldMethod(SoloContext<int, void> c) async {
+    await save(110).done;
+  }
+
+  Job<void> methodsInACycleUnknown() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(ctx.child<void>(_cycleA));
+    }
+
+    return _likes.enqueue<int, void>(step);
+  }
+
+  Future<void> _cycleA(SoloContext<int, void> c) async {
+    if (c.hashCode == 0) await c.run(c.child<void>(_cycleB));
+    await save(111).done;
+  }
+
+  Future<void> _cycleB(SoloContext<int, void> c) async {
+    await c.run(c.child<void>(_cycleA));
+  }
 }
 ''';
 
@@ -3709,6 +4092,65 @@ $_desk
       await save(73).done;
     }
   }
+
+  Job<void> runsAChildMethod() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(ctx.child<void>(_childSaves));
+    }
+
+    return enqueue<int, void>(step);
+  }
+
+  Future<void> _childSaves(SoloContext<int, void> c) async {
+    await save(80).done;
+  }
+
+  Job<void> runsAHandlerMethod() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.each(Stream.fromIterable([1]), _handlerSaves);
+    }
+
+    return enqueue<int, void>(step);
+  }
+
+  Future<void> _handlerSaves(SoloContext<int, void> c, int event) async {
+    await save(81).done;
+  }
+
+  Job<void> runsAMethodKeptUnknown() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(ctx.child<void>(_keptSaves));
+    }
+
+    final kept = _keptSaves;
+    kept.hashCode;
+    return enqueue<int, void>(step);
+  }
+
+  Future<void> _keptSaves(SoloContext<int, void> c) async {
+    await save(82).done;
+  }
+
+  Job<void> runsAMethodNowhereFree() {
+    Future<void> step(SoloContext<int, void> ctx) async {
+      await ctx.run(ctx.child<void>(_strayChildSaves));
+    }
+
+    step.hashCode;
+    return enqueue<int, void>((ctx) async {});
+  }
+
+  Future<void> _strayChildSaves(SoloContext<int, void> c) async {
+    await save(83).done;
+  }
+
+  Job<void> runsAMethodInLiteral() => enqueue<int, void>((ctx) async {
+    await ctx.run(ctx.child<void>(_literalChildSaves));
+  });
+
+  Future<void> _literalChildSaves(SoloContext<int, void> c) async {
+    await save(84).done;
+  }
 }
 
 extension Handing on Job<void> {
@@ -4486,6 +4928,23 @@ class BodyGraphTest extends RuleTest {
     '[[save(134)]]',
     '[[save(135)]]',
     '[[save(143)]]',
+    '[[save(85)]]',
+    '[[save(91)]]',
+    '[[post(93)]]',
+    '[[save(94)]]',
+    '[[save(96)]]',
+    '[[save(97)]]',
+    '[[save(98)]]',
+    '[[save(100)]]',
+    '[[save(101)]]',
+    '[[save(102)]]',
+    '[[save(103)]]',
+    '[[save(106)]]',
+    '[[save(107)]]',
+    '[[save(108)]]',
+    '[[save(109)]]',
+    '[[save(104)]]',
+    '[[save(105)]]',
   ]);
 
   @override
@@ -4822,6 +5281,9 @@ $_desk
     '[[save(71)]]',
     '[[save(72)]]',
     '[[save(73)]]',
+    '[[save(80)]]',
+    '[[save(81)]]',
+    '[[save(84)]]',
   ]);
 
   // Task 28, found while working on task 42.
@@ -5128,6 +5590,21 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] (pending = launch)(_',
     '[[await]] save(142',
     '[[await]] launch(_launchCtx ?? ctx);\n  }',
+    '[[await]] post(8',
+    '[[await]] save(87',
+    '[[await]] save(88',
+    '[[await]] save(89',
+    '[[await]] save(90',
+    '[[await]] save(92',
+    '[[await]] ctx.run(ctx.child<void>(_i',
+    '[[await]] save(95',
+    '[[await]] a.j',
+    '[[await]] o',
+    '[[await]] post(99',
+    '[[await]] ctx.run(ctx.child<void>(_p',
+    '[[await]] ctx.join(() a',
+    '[[await]] save(110',
+    '[[await]] save(111',
   ]);
 
   Future<void> test_named() => assertAt(_named, ['[[await]] save(11)']);
@@ -5228,6 +5705,8 @@ class BareAwaitOnBodyGraphTest extends RuleTest {
     '[[await]] mine1',
     '[[await]] save(214',
     '[[await]] save(215',
+    '[[await]] save(82',
+    '[[await]] save(83',
   ]);
 
   // Task 28, found while working on task 42.
@@ -5349,7 +5828,7 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'post(2).[[done]]',
     'post(4).[[done]]',
     'post(6).[[done]]',
-    '10).[[done]]',
+    'post(10).[[done]]',
     '12).[[done]]',
     '14).[[done]]',
     'save(25).[[done]]',
@@ -5368,6 +5847,17 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     '140).[[done]]',
     '141).[[done]]',
     '142).[[done]]',
+    '86).[[done]]',
+    '87).[[done]]',
+    '88).[[done]]',
+    '89).[[done]]',
+    '90).[[done]]',
+    '92).[[done]]',
+    '95).[[done]]',
+    'other.[[done]]',
+    '99).[[done]]',
+    '110).[[done]]',
+    '111).[[done]]',
   ]);
 
   Future<void> test_named() => assertAt(_named, [
@@ -5502,6 +5992,8 @@ class DiscardedOutcomeOnBodyGraphTest extends RuleTest {
     'await [[saving12]]',
     '214).[[done]]',
     '215).[[done]]',
+    '82).[[done]]',
+    '83).[[done]]',
   ]);
 
   // Task 28, found while working on task 42.

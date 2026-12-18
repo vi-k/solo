@@ -218,29 +218,33 @@ child: `ctx.onDispose(tidy)` written in `ctx.child((child) async {...})`. A
 function given by a name runs here when every place of it does, and so do the
 bodies written in it; bodies that start each other run here when every way into
 them from outside does, and bodies that only start each other, with no way in,
-are left alone. A job counts by the place that makes it, whatever brings it to
-the wait: a group, a list or a record, a condition or a second name, held in
-the body or in one that starts it. It counts where a function every way to the
-waiting one goes through makes it, or where the initializer of a `late`
-variable does: one read only in the body, itself or through another such
-variable, and declared in the function that gives the body to `enqueue` or
-`job` in its one place, outside a loop. Where one place of a name is not seen
-or is not of this queue, as with a body given to a method of your own, a name
-written in a way the file does not show, a child handed to a helper, a waiting
-call nobody waits for or a generator, which runs for the one who listens, the
-rule keeps quiet, about a deadlock too. A child written right there and a job
-made by `job(...)` run in the queue only where the file shows them started: by
-`run`, `start` or `runAll` of the context of the job, or by `enqueueJob` here.
-One held in a variable is left alone, since the body may start it anywhere,
-unless the variable is final and the body only starts it, reads it or cancels
-it. A `job(...)` a function returns is taken with no start to be seen: its
-caller starts it, as with a method of the controller. A job the parent made
-counts for a child the parent starts in its own job, not for one it only queues
-with `enqueueJob`: that child is a job of its own, and the rule is quiet there
-about a deadlock too, as with `first: true`. `Future.wait` with an `eagerError`
-other than `false`, as the literal or a constant, is left alone too: a failure
-of another future may end it. `bare_await`, which reports the other plain waits
-of a body, is quiet on the waits this rule reports. See
+are left alone. A method given by its name to a place of a body written in such
+a function, `ctx.child(_save)` in `step`, runs where a body written in its
+place would, when every place of its name is one the rule follows so; the
+bodies written in that method are left alone. A job counts by the place that
+makes it, whatever brings it to the wait: a group, a list or a record, a
+condition or a second name, held in the body or in one that starts it. It
+counts where a function every way to the waiting one goes through makes it, or
+where the initializer of a `late` variable does: one read only in the body,
+itself or through another such variable, and declared in the function that
+gives the body to `enqueue` or `job` in its one place, outside a loop. Where
+one place of a name is not seen or is not of this queue, as with a body given
+to a method of your own, a name written in a way the file does not show, a
+child handed to a helper, a waiting call nobody waits for or a generator, which
+runs for the one who listens, the rule keeps quiet, about a deadlock too. A
+child written right there and a job made by `job(...)` run in the queue only
+where the file shows them started: by `run`, `start` or `runAll` of the context
+of the job, or by `enqueueJob` here. One held in a variable is left alone,
+since the body may start it anywhere, unless the variable is final and the body
+only starts it, reads it or cancels it. A `job(...)` a function returns is
+taken with no start to be seen: its caller starts it, as with a method of the
+controller. A job the parent made counts for a child the parent starts in its
+own job, not for one it only queues with `enqueueJob`: that child is a job of
+its own, and the rule is quiet there about a deadlock too, as with
+`first: true`. `Future.wait` with an `eagerError` other than `false`, as the
+literal or a constant, is left alone too: a failure of another future may end
+it. `bare_await`, which reports the other plain waits of a body, is quiet on
+the waits this rule reports. See
 [Steps as children](https://github.com/vi-k/solo/blob/main/packages/solo/doc/mistakes.md#steps-as-children).
 
 ### key_per_request

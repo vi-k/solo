@@ -152,10 +152,75 @@ final class _BodyGraph {
   /// Where [function], a function or a method, runs.
   GraphRun? runOf(AstNode function) {
     if (function is FunctionExpression) return _runs[function];
-    final known = function is MethodDeclaration
-        ? queuedBodyOf(function.body) ?? queuedAssigning(function)
-        : null;
-    return known == null ? null : (lane: known.lane, cleanup: false);
+    if (function is! MethodDeclaration) return null;
+    final known = queuedBodyOf(function.body) ?? queuedAssigning(function);
+    // Known without a lane, the method may still have one the graph sees.
+    if (known != null && (known.lane != null || !_solved)) {
+      return (lane: known.lane, cleanup: false);
+    }
+    if (!_solved) return null;
+    // A place [queuedBodyOf] reads in the queue the graph may not know, a
+    // child started in a callback: the queue holds without a lane.
+    return _methodRun(function) ??
+        (known == null ? null : (lane: null, cleanup: false));
+  }
+
+  /// Whether every function has its answer: a method given to a function of
+  /// the graph is asked only then, so the answers of the graph never wait for
+  /// a method.
+  var _solved = false;
+
+  /// The answers of methods [_methodRun] gave.
+  final _methodRuns = <MethodDeclaration, ({GraphRun? run})>{};
+
+  /// Where [method], a job body written as a method [queuedBodyOf] does not
+  /// know or knows without a lane, runs: by the places of its name, each
+  /// taken as the place of a literal written there is, so that a method runs
+  /// where such a literal would. A method asked again on the way, one whose
+  /// place is in a method that gives it back, is not known.
+  GraphRun? _methodRun(MethodDeclaration method) {
+    final known = _methodRuns[method];
+    if (known != null) return known.run;
+    _methodRuns[method] = (run: null);
+    final run = _findMethodRun(method);
+    _methodRuns[method] = (run: run);
+    return run;
+  }
+
+  GraphRun? _findMethodRun(MethodDeclaration method) {
+    final ctx = jobContextOfMethod(method, wildcard: true, assigned: true);
+    final element = method.declaredFragment?.element.baseElement;
+    // A call of a generator runs nothing: its body runs for who listens.
+    if (ctx == null || element == null || method.body.isGenerator) return null;
+    final uses = _References(element);
+    method.root.accept(uses);
+    if (uses.found.isEmpty) return null;
+    final runs = <GraphRun>[];
+    for (final use in uses.found) {
+      bodyGraphSteps++;
+      if (_ofAnotherObject(use)) return null;
+      // Each place as that of a literal written there: a name held in a
+      // variable may be given anywhere, so it runs nowhere known.
+      final places = _classify(_asGiven(_wholeName(use)), method, named: true);
+      final values = [for (final place in places) _valueOf(place)];
+      if (values.every((value) => value != null)) {
+        runs.addAll(values.nonNulls);
+        continue;
+      }
+      // A place the graph does not know the reading of the queue may, a
+      // child started in a callback.
+      final here = _queuedAt(_wholeName(use), ctx);
+      if (here == null) return null;
+      runs.add((lane: here.lane, cleanup: false));
+    }
+    final lanes = <Element?>{};
+    var cleanup = false;
+    for (final run in runs) {
+      lanes.add(run.lane);
+      cleanup = cleanup || run.cleanup;
+    }
+    // Queued in two lanes, it runs in either: which is not known.
+    return (lane: lanes.length == 1 ? lanes.single : null, cleanup: cleanup);
   }
 
   /// Whether [made] runs within the job that runs the function around
@@ -307,6 +372,7 @@ final class _BodyGraph {
     _Cycles(this).run();
     _order.forEach(_answer);
     _dominate();
+    _solved = true;
   }
 
   /// The answer of [queuedBodyOf] for a body it knows.
@@ -601,7 +667,7 @@ final class _BodyGraph {
   /// [function].
   List<_Place> _classify(
     Expression given,
-    FunctionExpression function, {
+    AstNode function, {
     required bool named,
   }) {
     bodyGraphSteps++;
@@ -660,7 +726,7 @@ final class _BodyGraph {
         ),
       ];
     }
-    if (named && jobContextOf(function, wildcard: true) != null) {
+    if (named && _contextOfBody(function) != null) {
       final invocation = _invocationOf(given);
       if (invocation != null) {
         final owner = _functionAround(invocation);

@@ -9,6 +9,10 @@
   `ignore_failure_hides_bugs` reports it on, one that names its expected errors
   with `isExpectedError`: the advice is to read the outcome or to leave `done`
   unread. Before, following the advice led to the other warning.
+- `await_own_queue` follows a method given by its name to a place of a body
+  written in a body given by a local name, `ctx.child(_save)` in a `step` given
+  to `enqueue`: it runs where a body written in its place would. Before, the
+  rule kept quiet in such a method, about a deadlock too.
 - `await_own_queue` sees the lane of a child, of a handler of `each` and of a
   `job(...)` started in the job of a body queued in a lane, and of a handler of
   `collect` or `accumulate` of a lane: a wait there for a job of the same lane
