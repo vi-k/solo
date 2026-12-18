@@ -1402,9 +1402,11 @@ class Derived extends Base {
 
   // An async body whose value is a future returns a future of the queue as
   // that value, and nobody waits for it before the queue goes on: given
-  // right there, by its name, to a child or through a local function. A body
-  // of a plain value still waits for the future it returns. Task 51 of the
-  // tracker.
+  // right there, by its name, to a child or through a local function, or in
+  // a branch of a condition. A body of a plain value still waits for the
+  // future it returns, and so does one whose value a parent may wait for, a
+  // child or an action; a `Future<Never>` is a future of any value. Task 51
+  // of the tracker.
   Future<void> test_returned_future_as_the_value() => assertAt(
     '''
 $_syncer
@@ -1428,9 +1430,65 @@ $_syncer
   }
 
   Job<String> plain() => enqueue<int, String>((ctx) async => sync(4).value);
+
+  Job<void> awaitedChild() => enqueue<int, void>((ctx) async {
+    final inner = await ctx.run(
+      ctx.child<Future<String>>((child) async => sync(5).value),
+    );
+    await inner;
+  });
+
+  Job<void> awaitedAction() => enqueue<int, void>((ctx) async {
+    final inner = await ctx.join<Future<String>>(() async => sync(6).value);
+    await inner;
+  });
+
+  Job<Never> fail() => enqueue<int, Never>((ctx) async => throw Exception());
+
+  Future<Future<String>> failStep(SoloContext<int, int> ctx) async =>
+      fail().value;
+
+  Job<Future<String>> failing() => enqueue<int, Future<String>>(failStep);
+
+  Future<Future<String>> choose(SoloContext<int, int> ctx) async =>
+      flag ? sync(7).value : other;
+
+  Job<Future<String>> chosen() => enqueue<int, Future<String>>(choose);
+
+  Future<Future<String>> held(SoloContext<int, int> ctx) async =>
+      sync(8).value;
+
+  Job<Future<String>> awaitedInside() {
+    Future<Future<String>> runHeld(SoloContext<int, int> ctx) async {
+      final inner = await ctx.run(ctx.child<Future<String>>(held));
+      await inner;
+      return other;
+    }
+
+    return enqueue<int, Future<String>>(runHeld);
+  }
+
+  Future<Future<String>> loose(SoloContext<int, int> ctx) async =>
+      sync(9).value;
+
+  Job<Object> asObject() {
+    Future<Object> runLoose(SoloContext<int, int> ctx) =>
+        ctx.run(ctx.child<Future<String>>(loose));
+    return enqueue<int, Object>(runLoose);
+  }
+
+  var flag = true;
+  late Future<Future<String>> other;
 }
 ''',
-    ['async => [[sync(4)]]'],
+    [
+      'async => [[sync(4)]]',
+      '(child) async => [[sync(5)]]',
+      'async => [[sync(6)]]',
+      '[[fail()]].value;',
+      'async =>\n      [[sync(8)]]',
+      'async =>\n      [[sync(9)]]',
+    ],
   );
 
   // A check of `isClosed` does not quiet the rule: while the queue drains, a

@@ -1755,3 +1755,77 @@ class _MethodFinder extends RecursiveAstVisitor<void> {
     if (node.declaredFragment?.element == method) found = node;
   }
 }
+
+/// Whether the value of the job [function] makes, a function or a method,
+/// leaves the queue unwaited by any job of it: every place gives [function]
+/// to `enqueue`, or to `child` of a context whose every start, `ctx.run(kid)`,
+/// is returned right there by such a function whose value is a future too.
+bool valueLeavesTheQueue(AstNode function) => _valueLeaves(function, {});
+
+bool _valueLeaves(AstNode function, Set<AstNode> seen) {
+  if (!seen.add(function)) return false;
+  final given = _placesGiven(function);
+  if (given == null || given.isEmpty) return false;
+  for (final place in given) {
+    final call = _callTaking(place);
+    if (call == null || !_takesBody(call)) return false;
+    final name = call.methodName.name;
+    if (name == 'enqueue') continue;
+    if (name != 'child') return false;
+    final starts = _startsOf(call);
+    if (starts == null || starts.isEmpty) return false;
+    for (final start in starts) {
+      if (start.queued || start.call.methodName.name != 'run') return false;
+      final outer = _outerParentheses(start.call);
+      final body = outer.thisOrAncestorOfType<FunctionBody>();
+      final around = body?.parent;
+      if (body == null ||
+          around == null ||
+          !returnedValues(body).any((value) => identical(value, outer)) ||
+          !_valueIsAFuture(around) ||
+          !_valueLeaves(around, seen)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/// The expressions [function] is given as: a literal itself, every read of
+/// the local name it is kept under, every use of a method's name; `null`
+/// where a place is not followed.
+List<Expression>? _placesGiven(AstNode function) {
+  if (function is FunctionExpression) {
+    final kept = _keptName(function);
+    if (kept == null) return [_outerParentheses(function)];
+    final given = [for (final read in _readsOf(kept, function)) _asGiven(read)];
+    return given.any((place) => _keptName(place) != null) ? null : given;
+  }
+  if (function is! MethodDeclaration) return null;
+  final element = function.declaredFragment?.element.baseElement;
+  if (element == null) return null;
+  final uses = _References(element);
+  function.root.accept(uses);
+  if (uses.found.any(
+    (use) => _ofAnotherObject(use) || _fromAnotherDeclaration(use, function),
+  )) {
+    return null;
+  }
+  return [for (final use in uses.found) _asGiven(_wholeName(use))];
+}
+
+/// Whether the value of the job of [function] is a future: it returns a
+/// future of a future.
+bool _valueIsAFuture(AstNode function) {
+  final returned = switch (function) {
+    FunctionExpression() => function.declaredFragment?.element.returnType,
+    MethodDeclaration() => function.declaredFragment?.element.returnType,
+    _ => null,
+  };
+  return returned is InterfaceType &&
+      returned.isDartAsyncFuture &&
+      switch (returned.typeArguments.firstOrNull) {
+        final InterfaceType value => value.isDartAsyncFuture,
+        _ => false,
+      };
+}

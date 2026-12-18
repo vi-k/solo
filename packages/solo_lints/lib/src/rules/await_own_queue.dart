@@ -92,7 +92,7 @@ class AwaitOwnQueue extends MultiAnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    final visitor = _Visitor(this);
+    final visitor = _Visitor(this, context);
     registry
       ..addAwaitExpression(this, visitor)
       ..addFunctionExpression(this, visitor)
@@ -103,7 +103,9 @@ class AwaitOwnQueue extends MultiAnalysisRule {
 class _Visitor extends SimpleAstVisitor<void> {
   final AwaitOwnQueue rule;
 
-  _Visitor(this.rule);
+  _Visitor(this.rule, this.context);
+
+  final RuleContext context;
 
   @override
   void visitAwaitExpression(AwaitExpression node) => _check(node.expression);
@@ -120,10 +122,7 @@ class _Visitor extends SimpleAstVisitor<void> {
         graphRunOf(node.body) == null) {
       return;
     }
-    _waitedReturns(
-      node.body,
-      node.declaredFragment?.element.returnType,
-    ).forEach(_check);
+    _waitedReturns(node, node.body).forEach(_check);
   }
 
   /// A job body written as a method too.
@@ -132,46 +131,60 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (jobContextOfMethod(node, wildcard: true, assigned: true) == null) {
       return;
     }
-    _waitedReturns(
-      node.body,
-      node.declaredFragment?.element.returnType,
-    ).forEach(_check);
+    _waitedReturns(node, node.body).forEach(_check);
   }
 
-  /// The values [body] returns that its caller waits for. An async body whose
-  /// value is a future itself, `Future<Future<int>> step(...) async`, gives a
-  /// returned `Future<int>` as that value and does not wait for it: only a
-  /// future of a future is waited.
-  static Iterable<Expression> _waitedReturns(
-    FunctionBody body,
-    DartType? returned,
-  ) {
+  /// The values [function] returns that its job waits for. An async body
+  /// whose value is a future, `Future<Future<int>> step(...) async`, waits
+  /// for a returned value only when it is a future of that value, as Dart
+  /// does: a returned `Future<int>` is the value itself. Taken so only where
+  /// that value leaves the queue, as [valueLeavesTheQueue] tells: a parent
+  /// may wait for it. Each branch of a condition is taken by its own type.
+  Iterable<Expression> _waitedReturns(AstNode function, FunctionBody body) {
     final values = returnedValues(body);
+    final returned = switch (function) {
+      FunctionExpression() => function.declaredFragment?.element.returnType,
+      MethodDeclaration() => function.declaredFragment?.element.returnType,
+      _ => null,
+    };
+    final value = _valueOf(returned);
     if (!body.isAsynchronous ||
         body.isGenerator ||
         !_isFuture(returned) ||
-        !_isFuture(_valueOf(returned))) {
+        !_isFuture(value) ||
+        !valueLeavesTheQueue(function)) {
       return values;
     }
-    return values.where((value) {
-      final type = value.staticType;
-      return !_isFuture(type) || _isFutureOrAny(_valueOf(type));
-    });
+    final waited = context.typeProvider.futureType(value!);
+    return [
+      for (final returnedValue in values)
+        for (final branch in _branches(returnedValue))
+          if (_mayBe(branch.staticType, waited)) branch,
+    ];
+  }
+
+  /// [value] or, for a condition, each branch of it.
+  static Iterable<Expression> _branches(Expression value) sync* {
+    final node = value.unParenthesized;
+    if (node is ConditionalExpression) {
+      yield* _branches(node.thenExpression);
+      yield* _branches(node.elseExpression);
+    } else {
+      yield node;
+    }
+  }
+
+  /// Whether a value of [type] may be a [waited] future at run time: its
+  /// type is one, `Future<Never>` included, or a type above it says
+  /// nothing, `Future<Object>` or `dynamic`.
+  bool _mayBe(DartType? type, DartType waited) {
+    if (type == null || type is DynamicType) return true;
+    final types = context.typeSystem;
+    return types.isSubtypeOf(type, waited) || types.isSubtypeOf(waited, type);
   }
 
   static bool _isFuture(DartType? type) =>
       type is InterfaceType && type.isDartAsyncFuture;
-
-  /// Whether a value of [type] may be a future: a future, `FutureOr`, or a
-  /// type that says nothing, `dynamic` or `Object`.
-  static bool _isFutureOrAny(DartType? type) =>
-      type == null ||
-      type is DynamicType ||
-      type is TypeParameterType ||
-      (type is InterfaceType &&
-          (type.isDartAsyncFuture ||
-              type.isDartAsyncFutureOr ||
-              type.isDartCoreObject));
 
   static DartType? _valueOf(DartType? future) =>
       future is InterfaceType ? future.typeArguments.firstOrNull : null;
