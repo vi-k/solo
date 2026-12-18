@@ -1758,72 +1758,20 @@ class _MethodFinder extends RecursiveAstVisitor<void> {
 
 /// Whether the value of the job [function] makes, a function or a method,
 /// leaves the queue unwaited by any job of it: every place gives [function]
-/// to `enqueue`, or to `child` of a context written right in a start of it,
-/// `ctx.run(ctx.child(step))` with nothing else given to `run`, which such a
-/// function whose value is a future too returns, through `await` and the
-/// branches of a condition.
+/// to `enqueue`.
 ///
-/// A child held in a name may be read again, and what `run` is given besides
-/// may wait for its value.
-bool valueLeavesTheQueue(AstNode function) => _valueLeaves(function, {});
-
-bool _valueLeaves(AstNode function, Set<AstNode> path) {
-  if (path.contains(function)) return false;
+/// A child is not followed: its parent may wait for its value, and to tell
+/// that it does not takes every reader of the child.
+bool valueLeavesTheQueue(AstNode function) {
   final given = _placesGiven(function);
-  if (given == null || given.isEmpty) return false;
-  path.add(function);
-  try {
-    for (final place in given) {
-      final call = _callTaking(place);
-      if (call == null || !_takesBody(call)) return false;
-      final name = call.methodName.name;
-      if (name == 'enqueue') continue;
-      if (name != 'child') return false;
-      final run = _outerParentheses(call).parent?.parent;
-      if (run is! MethodInvocation ||
-          run.methodName.name != 'run' ||
-          run.argumentList.arguments.length != 1 ||
-          !identical(
-            firstPositional(run.argumentList)?.unParenthesized,
-            call,
-          ) ||
-          contextNamed(run.realTarget?.unParenthesized) == null) {
-        return false;
-      }
-      final body = run.thisOrAncestorOfType<FunctionBody>();
-      final around = body?.parent;
-      if (body == null ||
-          around == null ||
-          !_returnedLeaves(body).any((value) => identical(value, run)) ||
-          !_valueIsAFuture(around) ||
-          !_valueLeaves(around, path)) {
-        return false;
-      }
-    }
-    return true;
-  } finally {
-    path.remove(function);
-  }
-}
-
-/// The values [body] returns, through parentheses, the branches of a
-/// condition and, in an async body, `await`.
-Iterable<Expression> _returnedLeaves(FunctionBody body) sync* {
-  Iterable<Expression> leaves(Expression value) sync* {
-    final node = value.unParenthesized;
-    if (node is ConditionalExpression) {
-      yield* leaves(node.thenExpression);
-      yield* leaves(node.elseExpression);
-    } else if (node is AwaitExpression && body.isAsynchronous) {
-      yield* leaves(node.expression);
-    } else {
-      yield node;
-    }
-  }
-
-  for (final value in returnedValues(body)) {
-    yield* leaves(value);
-  }
+  return given != null &&
+      given.isNotEmpty &&
+      given.every((place) {
+        final call = _callTaking(place);
+        return call != null &&
+            _takesBody(call) &&
+            call.methodName.name == 'enqueue';
+      });
 }
 
 /// The expressions [function] is given as: a literal itself, every read of
@@ -1866,20 +1814,4 @@ List<Expression>? _placesGiven(AstNode function) {
     }
   }
   return places;
-}
-
-/// Whether the value of the job of [function] is a future: it returns a
-/// future of a future.
-bool _valueIsAFuture(AstNode function) {
-  final returned = switch (function) {
-    FunctionExpression() => function.declaredFragment?.element.returnType,
-    MethodDeclaration() => function.declaredFragment?.element.returnType,
-    _ => null,
-  };
-  return returned is InterfaceType &&
-      returned.isDartAsyncFuture &&
-      switch (returned.typeArguments.firstOrNull) {
-        final InterfaceType value => value.isDartAsyncFuture,
-        _ => false,
-      };
 }

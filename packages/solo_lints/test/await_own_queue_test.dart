@@ -1401,12 +1401,12 @@ class Derived extends Base {
   );
 
   // An async body whose value is a future returns a future of the queue as
-  // that value, and nobody waits for it before the queue goes on: given
-  // right there, by its name, to a child or through a local function, or in
+  // that value, and nobody waits for it before the queue goes on: given to
+  // `enqueue` right there, by its name or under a second local name, or in
   // a branch of a condition. A body of a plain value still waits for the
-  // future it returns, and so does one whose value a parent may wait for, a
-  // child or an action; a `Future<Never>` is a future of any value. Task 51
-  // of the tracker.
+  // future it returns, and so does a child or an action, whose value its
+  // parent may wait for; a `Future<Never>` is a future of any value, and a
+  // type parameter is taken by its bound. Task 51 of the tracker.
   Future<void> test_returned_future_as_the_value() => assertAt(
     '''
 $_syncer
@@ -1455,28 +1455,6 @@ $_syncer
 
   Job<Future<String>> chosen() => enqueue<int, Future<String>>(choose);
 
-  Future<Future<String>> held(SoloContext<int, int> ctx) async =>
-      sync(8).value;
-
-  Job<Future<String>> awaitedInside() {
-    Future<Future<String>> runHeld(SoloContext<int, int> ctx) async {
-      final inner = await ctx.run(ctx.child<Future<String>>(held));
-      await inner;
-      return other;
-    }
-
-    return enqueue<int, Future<String>>(runHeld);
-  }
-
-  Future<Future<String>> loose(SoloContext<int, int> ctx) async =>
-      sync(9).value;
-
-  Job<Object> asObject() {
-    Future<Object> runLoose(SoloContext<int, int> ctx) =>
-        ctx.run(ctx.child<Future<String>>(loose));
-    return enqueue<int, Object>(runLoose);
-  }
-
   Job<Future<String>> disposed() {
     Future<Future<String>> runIt(SoloContext<int, int> ctx) => ctx.run(
       ctx.child<Future<String>>((c) async => sync(10).value),
@@ -1507,28 +1485,16 @@ $_syncer
     return enqueue<int, Future<Object>>(runIt);
   }
 
-  Future<Future<String>> twice(SoloContext<int, int> c) async =>
-      sync(12).value;
+  Job<List<T>> list<T>(T x) => enqueue<int, List<T>>((ctx) async => [x]);
 
-  Job<Future<String>> either() {
-    Future<Future<String>> runIt(SoloContext<int, int> ctx) {
-      if (flag) return ctx.run(ctx.child<Future<String>>(twice));
-      return ctx.run(ctx.child<Future<String>>(twice));
-    }
+  Job<Future<List<T>>> listed<T>(T x) =>
+      enqueue<int, Future<List<T>>>((ctx) async => list<T>(x).value);
 
-    return enqueue<int, Future<String>>(runIt);
-  }
+  Job<Future<T>> number<T extends num>(T x) =>
+      enqueue<int, Future<T>>((ctx) async => load<T>(x).value);
 
-  Job<Future<String>> picked() => enqueue<int, Future<String>>(
-    (ctx) => flag
-        ? ctx.run(ctx.child<Future<String>>((c) async => sync(14).value))
-        : other,
-  );
-
-  Job<Future<String>> awaited() => enqueue<int, Future<String>>(
-    (ctx) async =>
-        await ctx.run(ctx.child<Future<String>>((c) async => sync(15).value)),
-  );
+  Job<Future<T>> ordered<T extends Comparable<T>>(T x) =>
+      enqueue<int, Future<T>>((ctx) async => load<T>(x).value);
 
   Job<Future<String>> keptName() {
     Future<Future<String>> runIt(SoloContext<int, int> ctx) async =>
@@ -1542,12 +1508,11 @@ $_syncer
 }
 ''',
     [
+      'async =>\n      [[sync(3)]]',
       'async => [[sync(4)]]',
       '(child) async => [[sync(5)]]',
       'async => [[sync(6)]]',
       '[[fail()]].value;',
-      'async =>\n      [[sync(8)]]',
-      'async =>\n      [[sync(9)]]',
       '(c) async => [[sync(10)]]',
       '(c) async => [[sync(11)]]',
       '[[load<T>(x)]].value',

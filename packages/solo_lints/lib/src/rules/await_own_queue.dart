@@ -137,9 +137,10 @@ class _Visitor extends SimpleAstVisitor<void> {
   /// The values [function] returns that its job waits for. An async body
   /// whose value is a future, `Future<Future<int>> step(...) async`, waits
   /// for a returned value only when it is a future of that value, as Dart
-  /// does: a returned `Future<int>` is the value itself. Taken so only where
-  /// that value leaves the queue, as [valueLeavesTheQueue] tells: a parent
-  /// may wait for it. Each branch of a condition is taken by its own type.
+  /// does: a returned `Future<int>` is the value itself. Taken so only for
+  /// a body given to `enqueue`, as [valueLeavesTheQueue] tells: a parent may
+  /// wait for the value of a child. Each branch of a condition is taken by
+  /// its own type.
   Iterable<Expression> _waitedReturns(AstNode function, FunctionBody body) {
     final values = returnedValues(body);
     final returned = switch (function) {
@@ -175,20 +176,40 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 
   /// Whether a value of [type] may be a [waited] future at run time: its
-  /// type is one, `Future<Never>` included, a type above it says nothing,
-  /// `Future<Object>` or `dynamic`, or a type parameter in it may stand for
-  /// a future, `Future<T>`.
+  /// type is one, `Future<Never>` included, or a type above it says
+  /// nothing, `Future<Object>` or `dynamic`. A type parameter is taken by
+  /// its bound: `Future<T>` may be one, `List<T>` and `Future<T>` of
+  /// `T extends num` may not.
   bool _mayBe(DartType? type, DartType waited) {
-    if (type == null || type is DynamicType || _hasTypeParameter(type)) {
-      return true;
-    }
+    if (type == null || type is DynamicType) return true;
+    final upper = _upper(type, {});
     final types = context.typeSystem;
-    return types.isSubtypeOf(type, waited) || types.isSubtypeOf(waited, type);
+    return types.isSubtypeOf(upper, waited) || types.isSubtypeOf(waited, upper);
   }
 
-  static bool _hasTypeParameter(DartType type) =>
-      type is TypeParameterType ||
-      (type is InterfaceType && type.typeArguments.any(_hasTypeParameter));
+  /// [type] with each type parameter in it put by its bound; one met again
+  /// in its own bound, `T extends Comparable<T>`, says nothing.
+  DartType _upper(DartType type, Set<TypeParameterElement> seen) {
+    switch (type) {
+      case TypeParameterType(:final element):
+        if (!seen.add(element)) return context.typeProvider.dynamicType;
+        try {
+          return _upper(type.bound, seen);
+        } finally {
+          seen.remove(element);
+        }
+      case InterfaceType(:final element, :final typeArguments)
+          when typeArguments.isNotEmpty:
+        return element.instantiate(
+          typeArguments: [
+            for (final argument in typeArguments) _upper(argument, seen),
+          ],
+          nullabilitySuffix: type.nullabilitySuffix,
+        );
+      default:
+        return type;
+    }
+  }
 
   static bool _isFuture(DartType? type) =>
       type is InterfaceType && type.isDartAsyncFuture;

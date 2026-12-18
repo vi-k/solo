@@ -149,9 +149,8 @@ context as a `SoloContext` or as a `JobContext` (a method whose first parameter
 is the context is such a body when every place gives it by its name to this
 queue), what the body returns included, but for a future an `async` body of a
 future value returns as that value, `Future<Future<int>> step(...) async`,
-which nobody waits for when the body is given to `enqueue` or is a child such a
-body returns written right in `run`, with nothing else given to it,
-`ctx.run(ctx.child(step))`, at the actions that body waits for through `join`,
+which nobody waits for when the body is given to `enqueue` (a child's parent
+may wait for its value), at the actions that body waits for through `join`,
 `abandonable` and `uncancellable`, and at its cleanup, which the queue waits
 for as well, one registered from `onCancel`, from `onCancel:` of `join` or from
 `unattended` work that is not `async` included. A wait in a function nobody
