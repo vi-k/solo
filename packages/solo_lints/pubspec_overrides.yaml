@@ -1,8 +1,0 @@
-# Until solo 2.2.2, the next async_job release and async_job_lints 0.3.0 are published.
-dependency_overrides:
-  async_job:
-    path: ../async_job
-  async_job_lints:
-    path: ../async_job_lints
-  solo:
-    path: ../solo
