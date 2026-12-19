@@ -1,3 +1,27 @@
+## 2.1.1
+
+This package re-exports `solo`, so the changes of `solo` 2.2.2 and of the core
+under it are this package's too: see
+[the `solo` changelog](https://github.com/vi-k/solo/blob/main/packages/solo/CHANGELOG.md).
+
+### Changed
+
+- Requires `solo` 2.2.2 (`^2.2.2`).
+
+### Documentation
+
+- The README says at the start of Outcomes that a job is not a `Future`:
+  `await controller.load()` compiles and waits for nothing, and removing the
+  `await`, as `await_only_futures` suggests, keeps the bug. It also says that a
+  call `ctx.abandonable` walked away from runs on and its failure rides on no
+  outcome, so `load` names `ApiException` in `isExpectedError` for that too.
+  The example names the failure of its service in `isExpectedError` the same
+  way.
+- [A device app](doc/device-app.md) catches a list of cameras the platform
+  fails to give at the call and shows `Broken` with Retry, lets go of a camera
+  opened after a `close()` with `onDiscard`, and follows no camera errors once
+  the bloc is closed.
+
 ## 2.1.0
 
 This package re-exports `solo`, so the changes of `solo` 2.2.0 and of the core
