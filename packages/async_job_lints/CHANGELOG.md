@@ -1,4 +1,4 @@
-## Unreleased
+## 0.3.0
 
 - The context in parentheses, `(ctx).run(kid)`, is the context for every rule.
   `bare_await` reported a wait through it, and the other rules left it alone.

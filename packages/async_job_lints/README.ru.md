@@ -28,7 +28,7 @@
 
 ```yaml
 plugins:
-  async_job_lints: ^0.2.4
+  async_job_lints: ^0.3.0
 ```
 
 Плагин сервер анализа скачивает сам, поэтому в `pubspec.yaml` он
@@ -46,7 +46,7 @@ plugins:
 ```yaml
 plugins:
   async_job_lints:
-    version: ^0.2.4
+    version: ^0.3.0
     diagnostics:
       catch_without_check: true
       async_on_cancel: true
@@ -71,7 +71,7 @@ include: ../analysis_options.yaml
 
 plugins:
   async_job_lints:
-    version: ^0.2.4
+    version: ^0.3.0
     diagnostics:
       bare_await: true
       discarded_outcome: false

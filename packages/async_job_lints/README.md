@@ -27,7 +27,7 @@ workspace:
 
 ```yaml
 plugins:
-  async_job_lints: ^0.2.4
+  async_job_lints: ^0.3.0
 ```
 
 The analysis server fetches the plugin itself, so it is not a dependency in
@@ -46,7 +46,7 @@ name:
 ```yaml
 plugins:
   async_job_lints:
-    version: ^0.2.4
+    version: ^0.3.0
     diagnostics:
       catch_without_check: true
       async_on_cancel: true
@@ -71,7 +71,7 @@ include: ../analysis_options.yaml
 
 plugins:
   async_job_lints:
-    version: ^0.2.4
+    version: ^0.3.0
     diagnostics:
       bare_await: true
       discarded_outcome: false
