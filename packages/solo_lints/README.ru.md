@@ -29,7 +29,7 @@
 
 ```yaml
 plugins:
-  solo_lints: ^0.4.0
+  solo_lints: ^0.5.0
 ```
 
 Плагин сервер анализа скачивает сам, поэтому в `pubspec.yaml` он
@@ -48,7 +48,7 @@ plugins:
 ```yaml
 plugins:
   solo_lints:
-    version: ^0.4.0
+    version: ^0.5.0
     diagnostics:
       catch_without_check: true
       async_on_cancel: true
@@ -77,7 +77,7 @@ include: ../analysis_options.yaml
 
 plugins:
   solo_lints:
-    version: ^0.4.0
+    version: ^0.5.0
     diagnostics:
       key_per_request: true
       discarded_outcome: false

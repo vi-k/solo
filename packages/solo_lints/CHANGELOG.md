@@ -1,4 +1,4 @@
-## Unreleased
+## 0.5.0
 
 - `await_own_queue` takes a future that an `async` body of a future value
   returns, `Future<Future<int>> step(...) async => save().value`, for the value
@@ -155,8 +155,8 @@
   `_like<int>`, to a call that queues it there, `_likes.enqueue(_like)`, or to
   `child` or `each` of a body that runs there; `await_own_queue` also checks
   what such a method returns.
-- The rules of the core are those of the next `async_job_lints`, with the new
-  lint `async_on_cancel`, turned on by name, and methods as job bodies.
+- The rules of the core are those of `async_job_lints` 0.3.0, with the new lint
+  `async_on_cancel`, turned on by name, and methods as job bodies.
 - The recognizers of solo moved here from `async_job_lints`, whose rules now
   ask this plugin about solo. No diagnostic changes by that.
 - The README gives a `test/analysis_options.yaml` that turns
