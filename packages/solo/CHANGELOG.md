@@ -1,4 +1,4 @@
-## Unreleased
+## 2.2.2
 
 ### Fixed
 
@@ -28,6 +28,12 @@
   outcome of `Done` became `Cancelled(rules)`, and the cascade cancelled its
   children too, the reader among them. The read now throws the refusal of the
   rules into the code that read, and the job keeps the outcome its body chose.
+
+### Changed
+
+- Requires `async_job` 1.1.3 (`>=1.1.3 <1.2.0`). The promise below, that a
+  debug callback leaves the engine consistent whatever it calls, needs the
+  fixes of `Job.debug` in that version.
 
 ### Documentation
 
