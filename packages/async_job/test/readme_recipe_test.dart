@@ -660,7 +660,7 @@ void main() {
     }
   });
 
-  test('the entry stays within 95 lines through the Quick start and 131 '
+  test('the entry stays within 96 lines through the Quick start and 132 '
       'before Guides', () {
     final lines = read('README.md').split('\n');
     final quickStart = lines.indexOf('## Quick start');
@@ -672,10 +672,11 @@ void main() {
       (line) => line.startsWith('## '),
       quickStart + 1,
     );
-    expect(next, lessThanOrEqualTo(95));
+    expect(next, lessThanOrEqualTo(96));
     // 125 until the yaml that turns on the lints of the plugin, the plain
-    // `await` of the Quick start and the read in its trace came in.
-    expect(guides, lessThanOrEqualTo(131));
+    // `await` of the Quick start and the read in its trace came in, and
+    // 131 until the plugin had a third lint to turn on.
+    expect(guides, lessThanOrEqualTo(132));
   });
 
   group('walking away from a call', () {
@@ -1761,6 +1762,7 @@ void main() {
               r'    version: \^\d+\.\d+\.\d+\n'
               r'    diagnostics:\n'
               r'      catch_without_check: true\n'
+              r'      async_on_cancel: true\n'
               r'      bare_await: true$',
             ),
           ),

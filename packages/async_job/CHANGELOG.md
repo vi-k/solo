@@ -1,3 +1,11 @@
+## Unreleased
+
+### Documentation
+
+- The README asks for `async_job_lints: ^0.3.0` and turns on its three lints by
+  name, `async_on_cancel` among them: a callback of `onCancel` that returns a
+  future.
+
 ## 1.1.3
 
 ### Fixed

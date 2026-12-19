@@ -27,15 +27,16 @@ dart pub add async_job
 The analyzer plugin [async_job_lints](https://pub.dev/packages/async_job_lints)
 reports mistakes that compile, run and often pass a first test, such as a wait
 in cleanup that never happens or a resource lost to a cancellation. Naming it
-in `analysis_options.yaml` turns on its warnings, and its two lints are turned
-on by name:
+in `analysis_options.yaml` turns on its warnings, and its three lints are
+turned on by name:
 
 ```yaml
 plugins:
   async_job_lints:
-    version: ^0.2.1
+    version: ^0.3.0
     diagnostics:
       catch_without_check: true
+      async_on_cancel: true
       bare_await: true
 ```
 

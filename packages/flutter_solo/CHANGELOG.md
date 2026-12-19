@@ -1,3 +1,10 @@
+## Unreleased
+
+### Documentation
+
+- The README asks for `solo_lints: ^0.5.0`, which carries the rules of
+  `async_job_lints` 0.3.0 and sees more waits for the own queue.
+
 ## 2.1.1
 
 This package re-exports `solo`, so the changes of `solo` 2.2.2 and of the core
